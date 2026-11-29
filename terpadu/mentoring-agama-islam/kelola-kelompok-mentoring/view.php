@@ -16,21 +16,56 @@ use Mentoring\S3Client;
 use Mentoring\Storage;
 use Mentoring\Watobot;
 
+$renderError = static function (int $statusCode, string $title, string $message): never {
+    http_response_code($statusCode);
+    header('Content-Type: text/html; charset=utf-8');
+    $safeTitle = htmlspecialchars($title, ENT_QUOTES, 'UTF-8');
+    $safeMsg = htmlspecialchars($message, ENT_QUOTES, 'UTF-8');
+    echo <<<HTML
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{$safeTitle} — Laporan Mentoring</title>
+    <link rel="icon" type="image/jpeg" href="public/assets/img/favicon.jpeg">
+    <style>
+        body { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; background: #0f172a; color: #f8fafc; min-height: 100vh; margin: 0; display: flex; align-items: center; justify-content: center; padding: 24px; }
+        .err-card { max-width: 480px; width: 100%; background: #1e293b; border: 1px solid #334155; border-radius: 16px; padding: 28px; text-align: center; }
+        .err-code { display: inline-block; padding: 4px 12px; border-radius: 999px; background: rgba(239,68,68,0.15); color: #fca5a5; font-size: 0.8rem; font-weight: 700; margin-bottom: 12px; }
+        h1 { font-size: 1.25rem; margin: 0 0 10px; }
+        p { color: #94a3b8; font-size: 0.92rem; line-height: 1.6; margin: 0 0 20px; }
+        a.btn { display: inline-block; padding: 10px 18px; border-radius: 10px; background: #0284c7; color: #fff; text-decoration: none; font-weight: 600; font-size: 0.9rem; }
+    </style>
+</head>
+<body>
+    <div class="err-card">
+        <span class="err-code">HTTP {$statusCode}</span>
+        <h1>{$safeTitle}</h1>
+        <p>{$safeMsg}</p>
+        <a class="btn" href="./">Kembali ke Form Pelaporan</a>
+    </div>
+</body>
+</html>
+HTML;
+    exit;
+};
+
 $id = trim($_GET['id'] ?? '');
 if (empty($id)) {
-    die("ID Laporan tidak ditentukan.");
+    $renderError(400, 'ID Laporan Tidak Ditentukan', 'Parameter ID laporan tidak ditemukan pada URL.');
 }
 
 $pointer = Storage::findPointer('laporan', $id);
 if (!$pointer) {
-    die("Laporan tidak ditemukan di registry lokal.");
+    $renderError(404, 'Laporan Tidak Ditemukan', 'Laporan dengan ID tersebut tidak ditemukan di registry lokal.');
 }
 
 // Unduh dan dekripsi data laporan
 $s3 = new S3Client();
 $encryptedCiphertext = $s3->getObject($pointer['s3_path']);
 if (!$encryptedCiphertext) {
-    die("Gagal mengambil file laporan dari storage.");
+    $renderError(502, 'Gagal Mengambil Laporan', 'File laporan tidak dapat diambil dari penyimpanan S3. Silakan coba lagi nanti.');
 }
 
 $report = Crypto::decryptData(
@@ -42,7 +77,7 @@ $report = Crypto::decryptData(
 );
 
 if (!$report) {
-    die("Gagal mendekripsi data laporan.");
+    $renderError(500, 'Gagal Mendekripsi Laporan', 'Data laporan rusak atau kunci dekripsi tidak cocok.');
 }
 
 // Foto dokumentasi disajikan lewat media.php (signed GET; Blomp menolak GET anonim).

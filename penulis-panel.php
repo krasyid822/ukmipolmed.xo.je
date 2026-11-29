@@ -195,7 +195,7 @@ if ($csrfOk && $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_post'
     }
     $gdriveFolder = $gdriveFolders[0]['id'] ?? '';
     $gdriveView = $gdriveFolders[0]['view'] ?? 'grid';
-    $igFix = !empty($_POST['ig_embed_fix']);
+    $igFix = true;
     $embedsRaw = $_POST['embeds'] ?? '';
     $embeds = [];
     if (is_array($embedsRaw)) {
@@ -222,7 +222,7 @@ if ($csrfOk && $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_post'
             $base = $slug; $n = 2;
             while (isset($taken[$slug])) { $slug = $base . '-' . $n; $n++; }
         }
-        $now = date('c');
+        $now = gmdate('c');
         $found = false;
         $oldRefs = [];
         foreach ($cfg['posts'] as $i => $p) {
@@ -361,7 +361,7 @@ if ($csrfOk && $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_post'
                         'file_key' => $paFileKey,
                         'task_image' => $paTask,
                         'responses' => [],
-                        'created_at' => date('c'),
+                        'created_at' => gmdate('c'),
                     ];
                     assessments_save($ad);
                 }
@@ -497,7 +497,7 @@ if ($csrfOk && $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['create_ass
             'file_key' => $fileKey,
             'task_image' => $taskImg,
             'responses' => [],
-            'created_at' => date('c'),
+            'created_at' => gmdate('c'),
         ];
         if (assessments_save($d)) $msg = 'Asesmen dibuat.'; else $err = 'Gagal menyimpan asesmen.';
     }
@@ -552,7 +552,7 @@ $myPosts = [];
 foreach ($all as $p) {
     if (trim((string) ($p['author_id'] ?? '')) === $aid) $myPosts[] = $p;
 }
-usort($myPosts, fn($x, $y) => strcmp((string) ($y['created_at'] ?? ''), (string) ($x['created_at'] ?? '')));
+usort($myPosts, fn($x, $y) => (strtotime((string) ($y['created_at'] ?? '')) ?: 0) <=> (strtotime((string) ($x['created_at'] ?? '')) ?: 0));
 
 $editing = null;
 $editSlug = isset($_GET['edit']) ? trim((string) $_GET['edit']) : '';
@@ -701,7 +701,6 @@ $profileView = isset($_GET['profile']);
           </div>
           <button type="button" id="add-embed" class="btn" style="margin-top:6px;">+ Tambah embed</button>
           <p class="muted" style="font-size:12px;margin:6px 0 0;">Tempatkan [[EMBED0]]/[[GDRIVE0]] di konten sesuai posisi. Tanpa token → muncul di akhir.</p>
-          <label style="display:flex;align-items:center;gap:8px;margin-top:8px;"><input type="checkbox" name="ig_embed_fix" value="1" <?php echo !empty($editing['ig_embed_fix']) ? 'checked' : ''; ?>> Perbaiki layout embed Instagram</label>
         </div>
         <?php endif; ?>
         <div class="row">
@@ -793,5 +792,6 @@ $profileView = isset($_GET['profile']);
 </div>
 <?php require __DIR__ . '/components/penulis-panel-scripts.php'; ?>
 <?php require __DIR__ . '/components/soft-save.php'; ?>
+<?php require __DIR__ . '/components/bug-report-inject.php'; ?>
 </body>
 </html>

@@ -239,6 +239,74 @@ function comment_embed_host_ok(string $host): bool
 	return false;
 }
 
+function comment_embed_normalize_host(string $entry): string
+{
+	$entry = strtolower(trim($entry));
+	if ($entry === '' || strpos($entry, '*') !== false || preg_match('/\s/', $entry)) return '';
+	if (preg_match('#^[a-z][a-z0-9+.-]*://#i', $entry) || strpos($entry, '//') === 0) {
+		$host = (string) parse_url(strpos($entry, '//') === 0 ? 'https:' . $entry : $entry, PHP_URL_HOST);
+	} else {
+		$host = explode('/', $entry, 2)[0];
+		$host = explode(':', $host, 2)[0];
+	}
+	$host = trim($host, ". \t\n\r\0\x0B");
+	if ($host === '' || filter_var($host, FILTER_VALIDATE_IP) !== false) return '';
+	if (strpos($host, '.') === false) return '';
+	if (!preg_match('/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/', $host)) {
+		return '';
+	}
+	return $host;
+}
+
+function comment_embed_default_script_hosts(): array
+{
+	static $cached = null;
+	if ($cached !== null) return $cached;
+	$hosts = [];
+	$defaultPath = dirname(__DIR__) . '/default.json';
+	if (is_readable($defaultPath)) {
+		$d = json_decode((string) file_get_contents($defaultPath), true);
+		if (is_array($d) && !empty($d['embed_script_allowlist']) && is_array($d['embed_script_allowlist'])) {
+			foreach ($d['embed_script_allowlist'] as $h) {
+				$norm = comment_embed_normalize_host((string) $h);
+				if ($norm !== '') $hosts[$norm] = true;
+			}
+		}
+	}
+	if (empty($hosts)) {
+		foreach (['www.instagram.com', 'instagram.com', 'platform.twitter.com', 'platform.x.com', 'www.tiktok.com', 'connect.facebook.net'] as $h) {
+			$hosts[$h] = true;
+		}
+	}
+	$cached = array_keys($hosts);
+	return $cached;
+}
+
+function comment_embed_script_hosts(array $customHosts = []): array
+{
+	$merged = [];
+	foreach (comment_embed_default_script_hosts() as $h) {
+		$merged[$h] = true;
+	}
+	foreach ($customHosts as $h) {
+		$norm = comment_embed_normalize_host((string) $h);
+		if ($norm !== '') $merged[$norm] = true;
+	}
+	return array_keys($merged);
+}
+
+function comment_embed_script_host_ok(string $host, array $allowedHosts): bool
+{
+	$host = strtolower(trim($host));
+	if ($host === '') return false;
+	foreach ($allowedHosts as $allowed) {
+		if ($host === $allowed) return true;
+		$suffix = '.' . $allowed;
+		if (strlen($host) > strlen($suffix) && substr($host, -strlen($suffix)) === $suffix) return true;
+	}
+	return false;
+}
+
 function comment_embed_url_ok(string $tag, string $attr, string $value): bool
 {
 	$value = trim($value);
@@ -281,11 +349,46 @@ function comment_embed_rel_safe(DOMElement $node): void
 	$node->setAttribute('rel', implode(' ', array_unique($rel)));
 }
 
-function comment_embed_clean_node(DOMNode $node, array $allowed): void
+function comment_embed_clean_node(DOMNode $node, array $allowed, bool $allowScripts = false, array $scriptHosts = []): void
 {
 	if ($node instanceof DOMElement) {
 		$tag = strtolower($node->tagName);
-		if (in_array($tag, ['script', 'style', 'object', 'embed', 'form', 'input', 'button', 'select', 'textarea', 'link', 'meta', 'base', 'svg', 'math'], true)) {
+		if ($tag === 'script') {
+			if (!$allowScripts) {
+				if ($node->parentNode) $node->parentNode->removeChild($node);
+				return;
+			}
+			$src = trim($node->getAttribute('src'));
+			if (strpos($src, '//') === 0) $src = 'https:' . $src;
+			$parts = $src !== '' ? parse_url($src) : false;
+			$scheme = is_array($parts) ? strtolower((string) ($parts['scheme'] ?? '')) : '';
+			$host = is_array($parts) ? strtolower((string) ($parts['host'] ?? '')) : '';
+			if ($scheme !== 'https' || !comment_embed_script_host_ok($host, $scriptHosts)) {
+				if ($node->parentNode) $node->parentNode->removeChild($node);
+				return;
+			}
+			while ($node->firstChild) {
+				$node->removeChild($node->firstChild);
+			}
+			$attrs = [];
+			foreach ($node->attributes as $attr) $attrs[] = $attr->name;
+			foreach ($attrs as $name) {
+				$lname = strtolower($name);
+				if ($lname === 'src') {
+					$node->setAttribute('src', $src);
+					continue;
+				}
+				if (in_array($lname, ['async', 'defer', 'charset', 'crossorigin', 'referrerpolicy'], true)) {
+					continue;
+				}
+				if (preg_match('/^data-[a-z0-9_-]+$/', $lname)) {
+					continue;
+				}
+				$node->removeAttribute($name);
+			}
+			return;
+		}
+		if (in_array($tag, ['style', 'object', 'embed', 'form', 'input', 'button', 'select', 'textarea', 'link', 'meta', 'base', 'svg', 'math'], true)) {
 			if ($node->parentNode) $node->parentNode->removeChild($node);
 			return;
 		}
@@ -298,7 +401,7 @@ function comment_embed_clean_node(DOMNode $node, array $allowed): void
 					$parent->insertBefore($node->firstChild, $node);
 				}
 				$parent->removeChild($node);
-				foreach ($moved as $child) comment_embed_clean_node($child, $allowed);
+				foreach ($moved as $child) comment_embed_clean_node($child, $allowed, $allowScripts, $scriptHosts);
 			}
 			return;
 		}
@@ -321,18 +424,19 @@ function comment_embed_clean_node(DOMNode $node, array $allowed): void
 		}
 	}
 	foreach (iterator_to_array($node->childNodes) as $child) {
-		comment_embed_clean_node($child, $allowed);
+		comment_embed_clean_node($child, $allowed, $allowScripts, $scriptHosts);
 	}
 }
 
-function comment_embed_sanitize($html): string
+function comment_embed_sanitize($html, array $options = []): string
 {
 	$html = trim((string) $html);
 	if ($html === '') return '';
+	$maxLength = isset($options['max_length']) ? max(1000, (int) $options['max_length']) : 6000;
 	if (function_exists('mb_substr')) {
-		$html = mb_substr($html, 0, 6000, 'UTF-8');
+		$html = mb_substr($html, 0, $maxLength, 'UTF-8');
 	} else {
-		$html = substr($html, 0, 6000);
+		$html = substr($html, 0, $maxLength);
 	}
 	if (!class_exists('DOMDocument')) {
 		// Fail-closed: sanitizer berbasis regex tidak cukup aman untuk HTML
@@ -358,7 +462,9 @@ function comment_embed_sanitize($html): string
 		}
 	}
 	if (!$root) return '';
-	comment_embed_clean_node($root, $allowed);
+	$allowScripts = !empty($options['allow_scripts']);
+	$scriptHosts = is_array($options['script_hosts'] ?? null) ? $options['script_hosts'] : [];
+	comment_embed_clean_node($root, $allowed, $allowScripts, $scriptHosts);
 	$out = '';
 	foreach (iterator_to_array($root->childNodes) as $child) {
 		$out .= $doc->saveHTML($child);
@@ -414,7 +520,7 @@ function save_comment(string $slug, string $name, string $body, ?string $parentI
 		'id' => $id,
 		'name' => $name,
 		'body' => $body,
-		'created_at' => date('c'),
+		'created_at' => gmdate('c'),
 		'replies' => [],
 		'client_token' => $clientToken ?? null,
 	];
@@ -740,7 +846,7 @@ function comment_set_status(string $slug, string $commentId, string $status): ar
 	}
 	return comment_moderate_apply($slug, $commentId, function (array &$c) use ($status) {
 		$c['status'] = $status;
-		$c['moderated_at'] = date('c');
+		$c['moderated_at'] = gmdate('c');
 		return true;
 	});
 }
@@ -757,7 +863,7 @@ function comment_update_body(string $slug, string $commentId, string $body): arr
 		}
 		$c['body'] = $body;
 		$c['edited_by_admin'] = true;
-		$c['edited_at'] = date('c');
+		$c['edited_at'] = gmdate('c');
 		return true;
 	});
 	if ($invalid) return ['ok' => false, 'error' => 'Isi komentar tidak boleh kosong.'];
@@ -799,7 +905,7 @@ function comment_update_content(
 			$c['embed'] = $embedHtml;
 		}
 		$c['edited_by_admin'] = true;
-		$c['edited_at'] = date('c');
+		$c['edited_at'] = gmdate('c');
 		return true;
 	});
 	if ($invalid) return ['ok' => false, 'error' => 'Isi komentar, stiker, atau embed tidak boleh kosong semua.'];

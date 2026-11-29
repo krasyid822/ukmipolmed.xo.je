@@ -8,34 +8,49 @@ declare(strict_types=1);
 require_once __DIR__ . '/bootstrap.php';
 
 use Mentoring\AdminAuth;
+use Mentoring\Biometric;
 use Mentoring\BirthdayReminder;
 use Mentoring\MasterData;
 
+Biometric::startSession();
+AdminAuth::guard();
+
 $from = (($_GET['from'] ?? $_POST['from'] ?? '') === 'master') ? 'master' : 'form';
+
+if (empty($_SESSION['ultah_csrf_token']) || !is_string($_SESSION['ultah_csrf_token'])) {
+    $_SESSION['ultah_csrf_token'] = bin2hex(random_bytes(32));
+}
+$csrfToken = $_SESSION['ultah_csrf_token'];
+
 $backUrl = $from === 'master' ? 'master/' : './';
 $backLabel = $from === 'master' ? '← Kembali ke Data Master' : '← Kembali ke Form Pelaporan';
 
 $errorMessage = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $action = (string)($_POST['action'] ?? '');
-    $suffix = $from === 'master' ? '&from=master' : '';
+    $providedCsrf = (string)($_POST['_csrf'] ?? '');
+    if ($providedCsrf === '' || !hash_equals($csrfToken, $providedCsrf)) {
+        $errorMessage = 'Token CSRF tidak valid. Muat ulang halaman lalu coba lagi.';
+    } else {
+        $action = (string)($_POST['action'] ?? '');
+        $suffix = $from === 'master' ? '&from=master' : '';
 
-    if ($action === 'suspend') {
-        $durationValue = (int)($_POST['duration_value'] ?? 0);
-        $durationUnit = (string)($_POST['duration_unit'] ?? 'hari');
-        $seconds = $durationUnit === 'jam' ? $durationValue * 3600 : $durationValue * 86400;
+        if ($action === 'suspend') {
+            $durationValue = (int)($_POST['duration_value'] ?? 0);
+            $durationUnit = (string)($_POST['duration_unit'] ?? 'hari');
+            $seconds = $durationUnit === 'jam' ? $durationValue * 3600 : $durationValue * 86400;
 
-        if ($durationValue < 1 || $seconds > BirthdayReminder::MAX_SUSPEND_SECONDS) {
-            $errorMessage = 'Durasi tunda harus antara 1 jam hingga maksimal 7 hari.';
-        } else {
-            BirthdayReminder::setSuspend($seconds);
-            header('Location: ultah?msg=suspended' . $suffix, true, 303);
+            if ($durationValue < 1 || $seconds > BirthdayReminder::MAX_SUSPEND_SECONDS) {
+                $errorMessage = 'Durasi tunda harus antara 1 jam hingga maksimal 7 hari.';
+            } else {
+                BirthdayReminder::setSuspend($seconds);
+                header('Location: ultah?msg=suspended' . $suffix, true, 303);
+                exit;
+            }
+        } elseif ($action === 'unsuspend') {
+            BirthdayReminder::clearSuspend();
+            header('Location: ultah?msg=unsuspended' . $suffix, true, 303);
             exit;
         }
-    } elseif ($action === 'unsuspend') {
-        BirthdayReminder::clearSuspend();
-        header('Location: ultah?msg=unsuspended' . $suffix, true, 303);
-        exit;
     }
 }
 
@@ -47,7 +62,7 @@ $flashMessage = match ($msg) {
 };
 
 $master = MasterData::loadAll();
-if ($from === 'master' && AdminAuth::isAdmin() && AdminAuth::allowedGender() !== null) {
+if (AdminAuth::allowedGender() !== null) {
     $master = AdminAuth::filterMasterData($master);
 }
 $today = new DateTimeImmutable('now', new DateTimeZone('Asia/Jakarta'));
@@ -132,6 +147,7 @@ $tanggalLabel = (int)$today->format('j') . ' ' . ($bulanIndo[(int)$today->format
                     Pengingat sedang ditunda hingga <b><?= htmlspecialchars($untilLabel) ?></b>.
                 </span>
                 <form method="POST" action="ultah" style="margin: 0;">
+                    <input type="hidden" name="_csrf" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
                     <input type="hidden" name="action" value="unsuspend">
                     <input type="hidden" name="from" value="<?= htmlspecialchars($from, ENT_QUOTES, 'UTF-8') ?>">
                     <button type="submit" style="background: #10b981; color: #0f172a; border: none; padding: 8px 14px; border-radius: 8px; font-weight: 700; font-size: 0.85rem; cursor: pointer;">
@@ -142,6 +158,7 @@ $tanggalLabel = (int)$today->format('j') . ' ' . ($bulanIndo[(int)$today->format
         <?php endif; ?>
 
         <form method="POST" action="ultah">
+            <input type="hidden" name="_csrf" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
             <input type="hidden" name="action" value="suspend">
             <input type="hidden" name="from" value="<?= htmlspecialchars($from, ENT_QUOTES, 'UTF-8') ?>">
             <div class="form-grid">

@@ -56,9 +56,15 @@ if (preg_match('#^/index(?:\.php)?/?$#', $uri)) {
     return true;
 }
 if (preg_match('#^/([A-Za-z0-9_-]+)\.php$#', $uri, $m)) {
-    $qs = (string) ($_SERVER['QUERY_STRING'] ?? '');
-    header('Location: /' . $m[1] . ($qs !== '' ? '?' . $qs : ''), true, 301);
-    return true;
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
+        $qs = (string) ($_SERVER['QUERY_STRING'] ?? '');
+        header('Location: /' . $m[1] . ($qs !== '' ? '?' . $qs : ''), true, 301);
+        return true;
+    }
+    if (is_file(__DIR__ . '/' . $m[1] . '.php')) {
+        require __DIR__ . '/' . $m[1] . '.php';
+        return true;
+    }
 }
 
 // Petakan URL tanpa ekstensi ke file .php yang sesuai.

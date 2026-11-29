@@ -44,6 +44,85 @@ class ReportRepository {
     }
 
     /**
+     * Daftar tempat pelaksanaan yang paling sering dipakai dari riwayat laporan.
+     * Melakukan lazy backfill dari S3 jika pointer lama belum memiliki field `tempat`.
+     *
+     * @return array<int, array{tempat: string, count: int}>
+     */
+    public static function frequentPlaces(int $limit = 30): array {
+        $pointers = Storage::getPointers('laporan');
+        $groups = [];
+
+        foreach ($pointers as $p) {
+            if (!is_array($p) || empty($p['id'])) {
+                continue;
+            }
+
+            if (array_key_exists('tempat', $p)) {
+                $rawTempat = (string)$p['tempat'];
+            } else {
+                $rawTempat = '';
+                try {
+                    $report = self::load((string)$p['id']);
+                    if ($report !== null) {
+                        $rawTempat = (string)($report['tempat'] ?? '');
+                        Storage::savePointer('laporan', array_merge($p, [
+                            'tempat' => trim($rawTempat),
+                        ]));
+                    }
+                } catch (\Throwable $e) {
+                    $rawTempat = '';
+                }
+            }
+
+            $norm = preg_replace('/\s+/', ' ', trim($rawTempat)) ?? '';
+            if ($norm === '') {
+                continue;
+            }
+
+            $key = mb_strtolower($norm);
+            $createdAt = (string)($p['created_at'] ?? '');
+
+            if (!isset($groups[$key])) {
+                $groups[$key] = [
+                    'count' => 0,
+                    'latest_at' => $createdAt,
+                    'variants' => [],
+                ];
+            }
+
+            $groups[$key]['count']++;
+            if ($createdAt !== '' && strcmp($createdAt, $groups[$key]['latest_at']) > 0) {
+                $groups[$key]['latest_at'] = $createdAt;
+            }
+            $groups[$key]['variants'][$norm] = ($groups[$key]['variants'][$norm] ?? 0) + 1;
+        }
+
+        $result = [];
+        foreach ($groups as $g) {
+            arsort($g['variants']);
+            $display = (string)array_key_first($g['variants']);
+            $result[] = [
+                'tempat' => $display,
+                'count' => $g['count'],
+                'latest_at' => $g['latest_at'],
+            ];
+        }
+
+        usort($result, static function (array $a, array $b): int {
+            return ($b['count'] <=> $a['count'])
+                ?: strcmp($b['latest_at'], $a['latest_at'])
+                ?: strcasecmp($a['tempat'], $b['tempat']);
+        });
+
+        $sliced = array_slice($result, 0, max(1, $limit));
+        return array_map(static fn(array $item): array => [
+            'tempat' => $item['tempat'],
+            'count' => $item['count'],
+        ], $sliced);
+    }
+
+    /**
      * Unduh & dekripsi satu laporan lengkap berdasarkan ID.
      */
     public static function load(string $id): ?array {
@@ -144,6 +223,7 @@ class ReportRepository {
             'tim_id' => (string)($report['tim_id'] ?? ($pointer['tim_id'] ?? '')),
             'nama_tim' => (string)($report['nama_tim'] ?? ''),
             'tanggal' => (string)($report['tanggal'] ?? ''),
+            'tempat' => (string)($report['tempat'] ?? ''),
             'tema' => (string)($report['tema'] ?? ''),
             's3_path' => $laporanPath,
             'dokumentasi_path' => $dokPath,

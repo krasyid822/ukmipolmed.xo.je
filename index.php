@@ -374,8 +374,8 @@ $logoAbsoluteUrl = $canonicalBase . '/logo-ukmi.png';
     <meta property="og:description" content="<?php echo e($divisionCount); ?> divisi: mentoring, tilawah, media, keputrian & ekonomi. Daftar, cek agenda, dan lihat dokumentasi.">
     <meta property="og:url" content="<?php echo e($canonicalUrl); ?>">
     <meta property="og:image" content="<?php echo e($logoAbsoluteUrl); ?>">
-    <meta property="og:image:width" content="512">
-    <meta property="og:image:height" content="512">
+    <meta property="og:image:width" content="150">
+    <meta property="og:image:height" content="150">
     <meta property="og:image:alt" content="Logo UKMI Politeknik Negeri Medan">
     <meta property="og:site_name" content="Unit Kegiatan Mahasiswa Islam Politeknik Negeri Medan">
     <link rel="icon" type="image/png" sizes="192x192" href="/logo-ukmi.png">
@@ -420,7 +420,7 @@ $logoAbsoluteUrl = $canonicalBase . '/logo-ukmi.png';
             ],
         ],
     ];
-    $faqJson = json_encode($faqSchema, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
+    $faqJson = json_encode($faqSchema, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_QUOT | JSON_PRETTY_PRINT);
     ?>
     <script type="application/ld+json"><?php echo $faqJson; ?></script>
     <?php
@@ -518,10 +518,10 @@ $logoAbsoluteUrl = $canonicalBase . '/logo-ukmi.png';
         ];
     }
     ?>
-    <script type="application/ld+json"><?php echo json_encode($websiteSchema, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT); ?></script>
-    <script type="application/ld+json"><?php echo json_encode($breadcrumbSchema, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT); ?></script>
+    <script type="application/ld+json"><?php echo json_encode($websiteSchema, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_QUOT | JSON_PRETTY_PRINT); ?></script>
+    <script type="application/ld+json"><?php echo json_encode($breadcrumbSchema, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_QUOT | JSON_PRETTY_PRINT); ?></script>
     <?php foreach ($eventSchemaItems as $evSchema): ?>
-    <script type="application/ld+json"><?php echo json_encode($evSchema, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT); ?></script>
+    <script type="application/ld+json"><?php echo json_encode($evSchema, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_QUOT | JSON_PRETTY_PRINT); ?></script>
     <?php endforeach; ?>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -541,5 +541,6 @@ $logoAbsoluteUrl = $canonicalBase . '/logo-ukmi.png';
 
     <?php require __DIR__ . '/components/beranda-scripts.php'; ?>
     <?php require __DIR__ . '/components/beranda-adhan.php'; ?>
+<?php require __DIR__ . '/components/bug-report-inject.php'; ?>
 </body>
 </html>

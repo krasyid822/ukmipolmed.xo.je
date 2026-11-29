@@ -6,6 +6,19 @@
 			loadBlogViews();
 		});
 
+		(function () {
+			if (typeof Intl === 'undefined' || !Intl.DateTimeFormat) return;
+			const fmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+			function formatLocalTimes(root) {
+				(root || document).querySelectorAll('time.js-local-time[datetime]').forEach((el) => {
+					const d = new Date(el.getAttribute('datetime'));
+					if (!isNaN(d.getTime())) el.textContent = fmt.format(d);
+				});
+			}
+			window.__ukmiFormatLocalTimes = formatLocalTimes;
+			formatLocalTimes(document);
+		})();
+
 		// Keyboard komentar: emoji, stiker GIF S3, dan embed HTML
 		(function(){
 			const EMOJI = ['😀','😁','😂','🤣','😊','😍','🥰','😘','😎','🤔','😅','😇','🙂','😉','😢','😭','😡','🥺','😴','🤗','😱','🤩','😋','😌','👍','👎','👏','🙏','🤲','🤝','💪','🫶','❤️','🧡','💛','💚','💙','💜','🔥','🎉','✨','💯','🌟','🌙','🕌','🕋','📖','☪️','🤲🏻','🌸','🍃'];
@@ -356,14 +369,28 @@
 				current.replaceWith(fresh);
 				if (typeof window.__ukmiBootComments === 'function') window.__ukmiBootComments();
 				if (typeof window.__ukmiApplyPendingDelete === 'function') window.__ukmiApplyPendingDelete();
+				if (typeof window.__ukmiFormatLocalTimes === 'function') window.__ukmiFormatLocalTimes(fresh);
 				window.scrollTo(0, y);
 			}
 
 			function submitCommentForm(form) {
 				if (form.dataset.ajaxBusy === '1') return;
 				form.dataset.ajaxBusy = '1';
+				const isDelete = form.classList && form.classList.contains('delete-comment-form');
 				const button = form.querySelector('button[type="submit"]');
-				if (button) button.disabled = true;
+				const origBtnHtml = button ? button.innerHTML : '';
+				if (button) {
+					button.disabled = true;
+					button.textContent = isDelete ? 'Menghapus...' : 'Mengirim...';
+				}
+				let statusEl = form.querySelector('.comment-inline-status');
+				if (!statusEl && button && button.parentNode) {
+					statusEl = document.createElement('span');
+					statusEl.className = 'comment-inline-status';
+					statusEl.style.cssText = 'margin-left:8px;font-size:13px;color:var(--muted);';
+					button.parentNode.appendChild(statusEl);
+				}
+				if (statusEl) statusEl.textContent = isDelete ? 'Menghapus komentar...' : 'Mengirim komentar...';
 				fetch(form.getAttribute('action') || window.location.href, {
 					method: 'POST',
 					body: new FormData(form),
@@ -377,7 +404,11 @@
 					.then(refreshCard)
 					.catch(function () {
 						form.dataset.ajaxBusy = '';
-						if (button) button.disabled = false;
+						if (button) {
+							button.disabled = false;
+							button.innerHTML = origBtnHtml;
+						}
+						if (statusEl) statusEl.textContent = '';
 						nativeSubmit.call(form);
 					});
 			}

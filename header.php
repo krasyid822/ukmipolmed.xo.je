@@ -5,7 +5,7 @@
 		<div class="brand">
 			<div class="brand-main">
 				<a class="logo-pulse" href="https://share.google/BuCPuMmJQqGoRqHQp" target="_blank" rel="noopener" aria-label="Lokasi &amp; Profil UKMI POLMED">
-					<img class="logo" src="/logo-ukmi.png" alt="Logo UKMI POLMED">
+					<img class="logo" src="/logo-ukmi.png" alt="Logo UKMI POLMED" width="150" height="150">
 				</a>
 				<?php echo ukmi_brand_auto('span', 'brand-title'); ?>
 			</div>

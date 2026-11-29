@@ -25,8 +25,8 @@ final class MasterSchema {
     public const MENTORING_EXPERIENCE = ['Belum pernah mentoring', 'Sudah pernah mentoring', 'Alumni Pesantren'];
 
     private const GENDERS = ['Laki-laki', 'Perempuan'];
-    private const MENTOR_STATUS = ['Aktif', 'Non-aktif'];
-    private const TEAM_STATUS = ['Aktif', 'Non-aktif'];
+    private const MENTOR_STATUS = ['Aktif', 'Peringatan', 'Tidak Aktif'];
+    private const TEAM_STATUS = ['Aktif', 'Peringatan', 'Tidak Aktif'];
     private const MENTEE_STATUS = ['Aktif', 'Peringatan', 'Tidak Aktif'];
     private const BUSY_STATUS = ['Kuliah', 'Bekerja', 'Kuliah & Bekerja'];
     private const SCHEDULES = ['Pagi', 'Sore', 'Tidak Menentu'];
@@ -72,6 +72,9 @@ final class MasterSchema {
                 }
                 if (in_array($collection, ['registrants', 'mentees', 'archived_mentees'], true) && isset($row['nama_lengkap'])) {
                     $data[$collection][$index]['nama_lengkap'] = self::normalizeName((string)$row['nama_lengkap']);
+                }
+                if (in_array($collection, ['mentors', 'archived_mentors', 'teams'], true) && ($row['status'] ?? '') === 'Non-aktif') {
+                    $data[$collection][$index]['status'] = 'Tidak Aktif';
                 }
                 if (in_array($collection, ['registrants', 'mentees', 'archived_mentees', 'mentors', 'archived_mentors'], true)) {
                     foreach (['tempat_lahir', 'alamat_sekarang', 'alamat_orang_tua'] as $textField) {

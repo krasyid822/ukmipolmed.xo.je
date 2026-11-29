@@ -84,7 +84,7 @@ final class BirthdayReminder {
             if (!is_array($mentor)) {
                 continue;
             }
-            if (($mentor['status'] ?? 'Aktif') === 'Non-aktif') {
+            if (($mentor['status'] ?? 'Aktif') === 'Tidak Aktif') {
                 continue;
             }
             $item = self::matchBirthday($mentor, 'Mentor', '', $todayYear, $todayMonth, $todayDay, $isLeapYear);

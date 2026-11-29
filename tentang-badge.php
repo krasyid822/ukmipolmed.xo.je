@@ -105,5 +105,6 @@ $pageDesc = 'Penjelasan arti badge Diedit oleh Admin UKMI POLMED pada komentar b
 
 		<p class="footer-note">Halaman ini adalah bagian dari komitmen transparansi moderasi UKMI Politeknik Negeri Medan.</p>
 	</main>
+<?php require __DIR__ . '/components/bug-report-inject.php'; ?>
 </body>
 </html>

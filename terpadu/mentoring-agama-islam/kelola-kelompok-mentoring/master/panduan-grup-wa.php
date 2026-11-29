@@ -167,6 +167,7 @@ $h = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
     </div>
 </div>
 
+<script src="../public/assets/js/modal.js?v=2"></script>
 <script>
 function buildCommands(apiKey) {
     const key = (apiKey || '').trim() || 'ISI_API_KEY_ANDA';
@@ -188,7 +189,9 @@ async function copyCmd(id, btn) {
         btn.textContent = 'Tersalin!';
         setTimeout(() => { btn.textContent = old; }, 1600);
     } catch (e) {
-        window.prompt('Salin perintah berikut:', text);
+        if (window.Modal && typeof window.Modal.info === 'function') {
+            window.Modal.info('Salin perintah berikut secara manual:\n\n' + text, 'Salin Perintah');
+        }
     }
 }
 
@@ -250,7 +253,9 @@ function renderGroupResults(query) {
                 btn.textContent = 'Tersalin!';
                 setTimeout(() => { btn.textContent = 'Salin ID'; }, 1600);
             } catch (err) {
-                window.prompt('Salin ID grup berikut:', g.id);
+                if (window.Modal && typeof window.Modal.info === 'function') {
+                    window.Modal.info('Salin ID grup berikut secara manual:\n\n' + g.id, 'Salin ID Grup');
+                }
             }
         });
 

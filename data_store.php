@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/embed_meta_helper.php';
 // data_store.php — penyimpanan data situs sebagai pecahan kecil di S3.
 //
 // Layout (prefix S3 ukmipolmed/data_json/):
@@ -256,10 +257,11 @@ function data_store_post_read($slug, $withComments = true)
 function data_store_summary(array $post, int $limit = 180): string
 {
     $summary = trim((string) ($post['summary'] ?? ''));
-    if ($summary !== '') return $summary;
+    if ($summary !== '') return embed_meta_replace_tokens_plain($summary, $post);
 
     $body = (string) ($post['body'] ?? '');
     if ($body === '') return '';
+    $body = embed_meta_replace_tokens_plain($body, $post);
 
     $plain = '';
     if (is_readable(__DIR__ . '/lib/Parsedown.php')) {
@@ -307,12 +309,13 @@ function data_store_index_entry(array $post, bool $archived): array
         'archived' => $archived,
         'comments_count' => count($comments),
         'comments_bytes' => $commentsJson === false ? 0 : strlen($commentsJson),
+        'embed_meta' => embed_meta_for_post_flat($post),
     ];
 }
 
 function data_store_split(array $data)
 {
-    $metaKeys = ['user', 'key', 'session_version', 'fb_app_id', 'yel_yel'];
+    $metaKeys = ['user', 'key', 'session_version', 'fb_app_id', 'yel_yel', 'embed_script_allowlist'];
     $siteKeys = ['agenda', 'agendas', 'agenda_archive', 'registration', 'docs', 'docs_settings', 'shortcut_cards', 'divisions', 'hero_cards'];
     $logKeys = ['logs', 'logs_archive'];
     $known = array_merge($metaKeys, $siteKeys, $logKeys, ['posts', 'posts_archived', 'faqs']);

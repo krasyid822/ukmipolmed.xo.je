@@ -128,7 +128,9 @@ foreach ($modRows as $row) {
 }
 
 usort($modRows, function ($a, $b) {
-	return strcmp((string) ($b['comment']['created_at'] ?? ''), (string) ($a['comment']['created_at'] ?? ''));
+	$ta = strtotime((string) ($a['comment']['created_at'] ?? '')) ?: 0;
+	$tb = strtotime((string) ($b['comment']['created_at'] ?? '')) ?: 0;
+	return $tb <=> $ta;
 });
 ?>
 <div class="section" style="margin-top:10px;">

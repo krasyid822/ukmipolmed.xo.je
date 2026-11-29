@@ -392,5 +392,6 @@ $isFileMode = $assessment && !empty($assessment['key_cells']);
     <?php endif; ?>
   <?php endif; ?>
 </div>
+<?php require __DIR__ . '/components/bug-report-inject.php'; ?>
 </body>
 </html>

@@ -170,3 +170,19 @@ function mentoring_loading_overlay(): void
 {
     require __DIR__ . '/src/loading_overlay.php';
 }
+
+// Injeksi pintasan bug report lintas halaman dari proyek utama (hanya untuk output HTML web)
+if (PHP_SAPI !== 'cli' && !defined('UKMI_TERPADU_BUG_REPORT_OB')) {
+    define('UKMI_TERPADU_BUG_REPORT_OB', true);
+    ob_start(static function (string $buffer): string {
+        if (stripos($buffer, '</body>') === false || str_contains($buffer, 'bug-report-widget.js')) {
+            return $buffer;
+        }
+        $pos = strripos($buffer, '</body>');
+        if ($pos === false) {
+            return $buffer;
+        }
+        $tag = '<script defer src="/components/bug-report-widget.js?v=1"></script>' . "\n";
+        return substr($buffer, 0, $pos) . $tag . substr($buffer, $pos);
+    });
+}

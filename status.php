@@ -429,6 +429,7 @@ if ($view === 'ui') {
 			</div>
 		</main>
 		<?php require __DIR__ . '/components/status-scripts.php'; ?>
+<?php require __DIR__ . '/components/bug-report-inject.php'; ?>
 	</body>
 	</html><?php
 	exit;

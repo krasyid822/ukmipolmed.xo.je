@@ -1,6 +1,40 @@
 <?php
 require_once __DIR__ . '/../s3_gc_helper.php';
 if (($adminComponentMode ?? '') === 'handle') {
+	if ($loggedIn && isset($_POST['save_embed_script_allowlist'])) {
+		$rawAllow = (string) ($_POST['embed_script_allowlist_custom'] ?? '');
+		$lines = preg_split('/[\r\n,]+/', $rawAllow);
+		$cleanHosts = [];
+		$invalidCount = 0;
+		foreach ($lines as $line) {
+			$entry = strtolower(trim((string) $line));
+			if ($entry === '') continue;
+			if (strpos($entry, '*') !== false || preg_match('/\s/', $entry)) {
+				$invalidCount++;
+				continue;
+			}
+			if (preg_match('#^[a-z][a-z0-9+.-]*://#i', $entry) || strpos($entry, '//') === 0) {
+				$h = (string) parse_url(strpos($entry, '//') === 0 ? 'https:' . $entry : $entry, PHP_URL_HOST);
+			} else {
+				$h = explode('/', $entry, 2)[0];
+				$h = explode(':', $h, 2)[0];
+			}
+			$h = trim($h, ". \t\n\r\0\x0B");
+			if ($h === '' || filter_var($h, FILTER_VALIDATE_IP) !== false || strpos($h, '.') === false || !preg_match('/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/', $h)) {
+				$invalidCount++;
+				continue;
+			}
+			$cleanHosts[$h] = true;
+		}
+		$config['embed_script_allowlist'] = array_keys($cleanHosts);
+		$encoded = json_encode($config, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
+		if ($encoded === false || store_save_raw($configPath, $encoded) === false) {
+			$error = 'Gagal menyimpan allowlist script embed.';
+		} else {
+			$message = 'Allowlist script embed disimpan (' . count($cleanHosts) . ' domain tambahan' . ($invalidCount > 0 ? ', ' . $invalidCount . ' entri tidak valid diabaikan' : '') . ').';
+			appendLog($config, $configPath, 'embed-script-allowlist-updated', $maxLogs, $archiveLimitDays);
+		}
+	}
 	if ($loggedIn && isset($_POST['blog_edit_idx'])) {
 		$reqIdx = (int) $_POST['blog_edit_idx'];
 		if (isset($posts[$reqIdx])) {
@@ -51,7 +85,7 @@ if (($adminComponentMode ?? '') === 'handle') {
 		if (isset($posts[$aIdx])) {
 			$archivedItem = $posts[$aIdx];
 			$archivedItem['archived'] = true;
-			$archivedItem['archived_at'] = date('c');
+			$archivedItem['archived_at'] = gmdate('c');
 			$postsArchived = is_array($config['posts_archived'] ?? null) ? array_values($config['posts_archived']) : [];
 			$postsArchived = array_slice($postsArchived, 0, $maxPostArchive - 1);
 			array_unshift($postsArchived, $archivedItem);
@@ -134,7 +168,7 @@ if (($adminComponentMode ?? '') === 'handle') {
 		$authorId = trim((string) ($_POST['blog_author_id'] ?? ''));
 		$focalX = isset($_POST['blog_focal_x']) ? max(0, min(100, (float) $_POST['blog_focal_x'])) : 50;
 		$focalY = isset($_POST['blog_focal_y']) ? max(0, min(100, (float) $_POST['blog_focal_y'])) : 50;
-		$igFix = isset($_POST['blog_ig_embed_fix']) && $_POST['blog_ig_embed_fix'] === '1';
+		$igFix = true;
 		$gdriveIds = $_POST['blog_gdrive_id'] ?? [];
 		$gdriveViews = $_POST['blog_gdrive_view'] ?? [];
 		$gdriveFolders = [];
@@ -149,7 +183,7 @@ if (($adminComponentMode ?? '') === 'handle') {
 		$gdriveFolder = $gdriveFolders[0]['id'] ?? '';
 		$gdriveView = $gdriveFolders[0]['view'] ?? 'grid';
 		$idx = isset($_POST['blog_edit_idx']) ? (int) $_POST['blog_edit_idx'] : -1;
-		$now = date('c');
+		$now = gmdate('c');
 		$created = ($idx >= 0 && isset($posts[$idx])) ? ($posts[$idx]['created_at'] ?? $now) : $now;
 		$slug = makeSlug($slugInput !== '' ? $slugInput : $title);
 
@@ -299,13 +333,6 @@ if (($adminComponentMode ?? '') === 'handle') {
 					<span class="slider"></span>
 				</label>
 			</label>
-			<label style="display:flex; align-items:center; gap:10px; margin-top:8px;">
-				<span>Perbaiki layout embed Instagram (wrapper)</span>
-				<label class="toggle">
-					<input type="checkbox" id="blog_ig_embed_fix" name="blog_ig_embed_fix" value="1" <?php echo !empty($blogDraft['ig_embed_fix']) ? 'checked' : ''; ?>>
-					<span class="slider"></span>
-				</label>
-			</label>
 			<div style="margin-top:10px;">
 				<label>Google Drive Folder (bisa lebih dari satu) — token [[GDRIVE0]], [[GDRIVE1]], ...</label>
 				<div id="gdrive_list">
@@ -354,6 +381,38 @@ if (($adminComponentMode ?? '') === 'handle') {
 		</div>
 		<p class="muted-text" style="margin:4px 0 0;">Klik Edit pada daftar untuk memuat postingan ke formulir. Simpan akan overwrite entri terpilih atau menambah baru jika kosong.</p>
 	</form>
+	<?php
+	$defaultAllowlist = [];
+	$defaultJsonPath = __DIR__ . '/../default.json';
+	if (is_readable($defaultJsonPath)) {
+		$dTmp = json_decode((string) file_get_contents($defaultJsonPath), true);
+		if (is_array($dTmp) && !empty($dTmp['embed_script_allowlist']) && is_array($dTmp['embed_script_allowlist'])) {
+			$defaultAllowlist = $dTmp['embed_script_allowlist'];
+		}
+	}
+	$customAllowlist = is_array($config['embed_script_allowlist'] ?? null) ? $config['embed_script_allowlist'] : [];
+	?>
+	<div class="admin-box" style="margin-top:10px;">
+		<h3 style="margin:0 0 8px; font-size:15px;">Allowlist Script Embed</h3>
+		<div style="padding:10px 12px; border-radius:10px; border:1px solid rgba(245,158,11,0.45); background:rgba(245,158,11,0.10); color:#fde68a; font-size:13px; line-height:1.5; margin-bottom:10px;">
+			<strong>Peringatan Keamanan:</strong> Mengizinkan domain di daftar ini berarti skrip eksternal (<code>&lt;script src="https://..."&gt;</code>) dari domain tersebut akan dieksekusi di browser pengunjung blog. Hanya tambahkan domain platform terpercaya yang Anda yakini aman. Domain yang tidak terpercaya atau dikompromi dapat memicu <strong>XSS (Cross-Site Scripting)</strong>, pencurian sesi/cookie, atau perubahan konten halaman. Skrip inline tetap diblokir otomatis.
+		</div>
+		<details style="margin-bottom:10px;">
+			<summary style="cursor:pointer; font-size:13px; color:var(--muted);">Lihat daftar domain bawaan (<?php echo count($defaultAllowlist); ?> platform terpercaya)</summary>
+			<div style="margin-top:8px; display:flex; flex-wrap:wrap; gap:6px;">
+				<?php foreach ($defaultAllowlist as $dh): ?>
+					<code style="font-size:12px; padding:2px 6px; border-radius:6px; background:rgba(148,163,184,0.12);"><?php echo htmlspecialchars((string) $dh, ENT_QUOTES, 'UTF-8'); ?></code>
+				<?php endforeach; ?>
+			</div>
+		</details>
+		<form method="post">
+			<label for="embed_script_allowlist_custom" style="display:block; font-size:13px; margin-bottom:6px;">Domain tambahan admin (satu domain per baris, tanpa <code>https://</code> atau wildcard <code>*</code>)</label>
+			<textarea id="embed_script_allowlist_custom" name="embed_script_allowlist_custom" rows="4" placeholder="contoh.com&#10;cdn.contoh.com" style="width:100%; font-family:'SFMono-Regular', Consolas, monospace; padding:8px 10px; border-radius:8px; border:1px solid rgba(148,163,184,0.3); background:rgba(15,23,42,0.4); color:var(--text);"><?php echo htmlspecialchars(implode("\n", $customAllowlist), ENT_QUOTES, 'UTF-8'); ?></textarea>
+			<div style="margin-top:8px;">
+				<button type="submit" name="save_embed_script_allowlist" value="1">Simpan allowlist script</button>
+			</div>
+		</form>
+	</div>
 	<div class="admin-box" style="margin-top:10px;">
 		<div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin:0 0 8px;">
 			<h3 style="margin:0; font-size:15px;">Daftar postingan</h3>

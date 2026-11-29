@@ -14,17 +14,19 @@ session_start();
 
 use Mentoring\BirthdayReminder;
 use Mentoring\MasterData;
+use Mentoring\ReportRepository;
 
 $teams = MasterData::getTeamsForForm();
 $masterData = MasterData::loadAll();
 $todayBirthdays = BirthdayReminder::getTodayBirthdays($masterData);
+$frequentPlaces = ReportRepository::frequentPlaces(30);
 
 $mentors = [];
 $seenMentorNames = [];
 foreach (($masterData['mentors'] ?? []) as $m) {
     $nama = trim((string)($m['nama_lengkap'] ?? ''));
     $status = (string)($m['status'] ?? 'Aktif');
-    if ($nama === '' || ($status !== '' && $status !== 'Aktif')) {
+    if ($nama === '' || $status === 'Tidak Aktif') {
         continue;
     }
     $key = mb_strtolower($nama);
@@ -61,8 +63,8 @@ $formError = match ((string)($_GET['error'] ?? '')) {
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="public/assets/css/style.css?v=7">
-    <link rel="stylesheet" href="public/assets/css/biometric.css?v=6">
+    <link rel="stylesheet" href="public/assets/css/style.css?v=9">
+    <link rel="stylesheet" href="public/assets/css/biometric.css?v=8">
     <link rel="stylesheet" href="public/assets/css/pwa.css?v=1">
 </head>
 <body>
@@ -85,8 +87,28 @@ $formError = match ((string)($_GET['error'] ?? '')) {
         </div>
 
         <div class="biometric-modal-body">
+            <!-- Status: pilih metode verifikasi (Pola 3x3 vs Biometrik / Passkey) -->
+            <div class="biometric-step" id="bioStateChoice" style="display:none;">
+                <div class="biometric-step-label">Pilih Metode Verifikasi</div>
+                <div class="biometric-choice-grid">
+                    <button type="button" class="biometric-choice-card" id="bioChoicePattern">
+                        <span class="biometric-choice-badge" id="bioBadgePattern" style="display:none;">Terakhir dipakai</span>
+                        <span class="biometric-choice-icon">🔢</span>
+                        <span class="biometric-choice-title">Pola 3×3</span>
+                        <span class="biometric-choice-desc">Pilih identitas lalu gambar pola</span>
+                    </button>
+                    <button type="button" class="biometric-choice-card" id="bioChoiceWebauthn">
+                        <span class="biometric-choice-badge" id="bioBadgeWebauthn" style="display:none;">Terakhir dipakai</span>
+                        <span class="biometric-choice-icon">👆</span>
+                        <span class="biometric-choice-title">Biometrik / Passkey</span>
+                        <span class="biometric-choice-desc" id="bioChoiceWebauthnDesc">Sidik jari / wajah (tanpa pilih nama)</span>
+                    </button>
+                </div>
+                <p class="biometric-hint" id="bioChoiceHint"></p>
+            </div>
+
             <!-- Status: tidak ada biometrik terdaftar, pilih identitas -->
-            <div class="biometric-step" id="bioStateIdentities">
+            <div class="biometric-step" id="bioStateIdentities" style="display:none;">
                 <div class="biometric-step-label">Pilih Identitas</div>
                 <div id="bioIdentities" class="biometric-identities"></div>
                 <p class="biometric-hint" id="bioIdentitiesHint"></p>
@@ -142,6 +164,7 @@ $formError = match ((string)($_GET['error'] ?? '')) {
         </div>
         <div class="pwa-status-actions">
             <button type="button" id="pwaBtnSyncNow" class="pwa-btn-mini success" style="display:none;">Sinkronkan Sekarang</button>
+            <button type="button" id="btnClearForm" class="pwa-btn-mini danger">Bersihkan Form</button>
         </div>
     </div>
 
@@ -178,7 +201,7 @@ $formError = match ((string)($_GET['error'] ?? '')) {
         <div id="offlineQueueList" class="pwa-queue-list"></div>
     </div>
 
-    <form action="submit" method="POST" enctype="multipart/form-data" id="reportForm">
+    <form action="submit" method="POST" enctype="multipart/form-data" id="reportForm" novalidate>
         
         <!-- BAGIAN 1: IDENTITAS PERTEMUAN -->
         <div class="card">
@@ -198,6 +221,9 @@ $formError = match ((string)($_GET['error'] ?? '')) {
                             </option>
                         <?php endforeach; ?>
                     </select>
+                    <small id="teamRequiredHint" style="color: #fbbf24; font-size: 0.82rem; margin-top: 6px; display: block;">
+                        Pilih Kelompok Mentoring terlebih dahulu untuk mengisi formulir laporan.
+                    </small>
                 </div>
 
                 <div class="form-group">
@@ -216,7 +242,7 @@ $formError = match ((string)($_GET['error'] ?? '')) {
 
                 <div class="form-group">
                     <label for="tempat">Tempat Pelaksanaan:</label>
-                    <input type="text" name="tempat" id="tempat" class="form-control" placeholder="Contoh: Masjid Al-Ihtida Lantai 2" required>
+                    <input type="text" name="tempat" id="tempat" class="form-control" placeholder="Contoh: Masjid Al-Ihtida Lantai 2" autocomplete="off" required>
                 </div>
 
                 <div class="form-group">
@@ -334,7 +360,7 @@ $formError = match ((string)($_GET['error'] ?? '')) {
     </form>
 </div>
 
-<script src="public/assets/js/searchable-select.js?v=4"></script>
+<script src="public/assets/js/searchable-select.js?v=5"></script>
 <script src="public/assets/js/image-compressor.js?v=4"></script>
 <script src="public/assets/js/modal.js?v=2"></script>
 <script src="public/assets/js/biometric.js?v=20261122-1"></script>
@@ -350,6 +376,16 @@ document.addEventListener('DOMContentLoaded', () => {
         const ctrl = initSearchableSelect(sel);
         if (ctrl) searchableControllers.set(sel, ctrl);
     });
+
+    // 1b. Inisialisasi Searchable Combobox untuk field tempat
+    const tempatInput = document.getElementById('tempat');
+    if (tempatInput && typeof initSearchableCombobox === 'function') {
+        const frequentPlaces = <?= json_encode(array_map(static fn(array $p): array => [
+            'value' => $p['tempat'],
+            'count' => $p['count'],
+        ], $frequentPlaces), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+        initSearchableCombobox(tempatInput, frequentPlaces);
+    }
 
     // 2. Inisialisasi Image Compressor & Live Preview
     const fileInput = document.getElementById('dokumentasi');
@@ -399,6 +435,61 @@ document.addEventListener('DOMContentLoaded', () => {
     const mentorSelect = document.getElementById('mentor_nama');
     const attendanceContainer = document.getElementById('attendanceContainer');
     const memberSelects = document.querySelectorAll('.member-select');
+    const reportFormEl = document.getElementById('reportForm');
+    const btnClearForm = document.getElementById('btnClearForm');
+    const teamRequiredHint = document.getElementById('teamRequiredHint');
+    const teamDrafts = new Map();
+    let activeTeamId = '';
+
+    function setFormFieldsLocked(locked) {
+        if (!reportFormEl) return;
+        const timWrapper = timSelect.nextElementSibling?.classList.contains('searchable-select-wrapper')
+            ? timSelect.nextElementSibling
+            : null;
+
+        reportFormEl.querySelectorAll('input, select, button, textarea').forEach(el => {
+            if (el === timSelect || el === btnClearForm) return;
+            if (timWrapper && timWrapper.contains(el)) return;
+            el.disabled = locked;
+        });
+
+        reportFormEl.querySelectorAll('.searchable-select-wrapper').forEach(wrap => {
+            if (wrap === timWrapper) return;
+            wrap.style.opacity = locked ? '0.55' : '';
+            wrap.style.pointerEvents = locked ? 'none' : '';
+        });
+
+        if (teamRequiredHint) {
+            teamRequiredHint.style.display = locked ? 'block' : 'none';
+        }
+    }
+
+    function saveTeamDraft(teamId) {
+        if (!teamId) return;
+        const members = {};
+        memberSelects.forEach(sel => {
+            members[sel.id] = sel.value || '';
+        });
+
+        const attendance = {};
+        attendanceContainer.querySelectorAll('input[type="radio"][data-attendance-mentee]:checked').forEach(radio => {
+            const menteeId = radio.dataset.attendanceMentee;
+            if (!menteeId || attendance[menteeId]) return;
+            const noteEl = attendanceContainer.querySelector(`input[data-izin-note="${menteeId}"]`);
+            const tidakJelasEl = attendanceContainer.querySelector(`input[data-tidak-jelas="${menteeId}"]`);
+            attendance[menteeId] = {
+                status: radio.value || 'Hadir',
+                izinNote: noteEl ? noteEl.value : '',
+                tidakJelas: Boolean(tidakJelasEl && tidakJelasEl.checked)
+            };
+        });
+
+        teamDrafts.set(teamId, {
+            mentor: mentorSelect.value || '',
+            members,
+            attendance
+        });
+    }
 
     mentorSelect.addEventListener('change', () => {
         const currentMentor = mentorSelect.value;
@@ -447,10 +538,21 @@ document.addEventListener('DOMContentLoaded', () => {
 
     timSelect.addEventListener('change', async (e) => {
         const teamId = e.target.value;
+        if (activeTeamId && activeTeamId !== teamId) {
+            saveTeamDraft(activeTeamId);
+        }
+
         if (!teamId) {
+            activeTeamId = '';
             mentorSelect.value = '';
             searchableControllers.get(mentorSelect)?.update();
+            memberSelects.forEach(sel => {
+                sel.innerHTML = '<option value="">-- Pilih Anggota --</option>';
+                sel.value = '';
+                searchableControllers.get(sel)?.update();
+            });
             attendanceContainer.innerHTML = '<div style="text-align:center; padding: 20px; color: var(--text-muted);">Silakan pilih Kelompok Mentoring terlebih dahulu.</div>';
+            setFormFieldsLocked(true);
             return;
         }
 
@@ -476,23 +578,29 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
             const teamMentorNama = team.mentor_nama || '';
+            const draft = teamDrafts.get(teamId) || null;
             if (teamMentorNama && !Array.from(mentorSelect.options).some(o => o.value === teamMentorNama)) {
                 const extraOpt = document.createElement('option');
                 extraOpt.value = teamMentorNama;
                 extraOpt.textContent = teamMentorNama;
                 mentorSelect.appendChild(extraOpt);
             }
-            mentorSelect.value = teamMentorNama;
+            const draftMentor = draft?.mentor || '';
+            mentorSelect.value = (draftMentor && Array.from(mentorSelect.options).some(o => o.value === draftMentor))
+                ? draftMentor
+                : teamMentorNama;
             searchableControllers.get(mentorSelect)?.update();
 
             // Populate member dropdowns (Moderator, Tadabbur, Kultum, Do'a)
             const members = team.mentees || [];
+            const prevMemberVals = new Map();
             memberSelects.forEach(sel => {
+                prevMemberVals.set(sel, sel.value || '');
                 sel.innerHTML = '<option value="">-- Pilih Anggota --</option>';
                 const optMentor = document.createElement('option');
                 optMentor.dataset.role = 'mentor';
-                optMentor.value = teamMentorNama;
-                optMentor.textContent = teamMentorNama ? `${teamMentorNama} (Mentor)` : '-- Mentor --';
+                optMentor.value = mentorSelect.value || teamMentorNama;
+                optMentor.textContent = (mentorSelect.value || teamMentorNama) ? `${mentorSelect.value || teamMentorNama} (Mentor)` : '-- Mentor --';
                 sel.appendChild(optMentor);
 
                 members.forEach(m => {
@@ -501,6 +609,14 @@ document.addEventListener('DOMContentLoaded', () => {
                     opt.textContent = m.nama_lengkap;
                     sel.appendChild(opt);
                 });
+
+                const draftVal = draft?.members?.[sel.id] || '';
+                const prevVal = prevMemberVals.get(sel) || '';
+                const targetVal = draftVal || prevVal;
+                if (targetVal && Array.from(sel.options).some(o => o.value === targetVal)) {
+                    sel.value = targetVal;
+                }
+                searchableControllers.get(sel)?.update();
             });
 
             // Render Presensi Kehadiran Mentee (Card Layout untuk Mobile, Table untuk Desktop)
@@ -596,6 +712,34 @@ document.addEventListener('DOMContentLoaded', () => {
 
             attendanceContainer.innerHTML = html;
 
+            if (draft && draft.attendance) {
+                Object.entries(draft.attendance).forEach(([menteeId, state]) => {
+                    const status = state.status || 'Hadir';
+                    const radios = attendanceContainer.querySelectorAll(`input[type="radio"][data-attendance-mentee="${menteeId}"]`);
+                    radios.forEach(r => {
+                        r.checked = (r.value === status);
+                    });
+
+                    const isIzin = status === 'Izin';
+                    const isAbsen = status === 'Absen';
+                    attendanceContainer.querySelectorAll(`input[data-izin-note="${menteeId}"]`).forEach(note => {
+                        note.style.display = isIzin ? 'block' : 'none';
+                        note.disabled = !isIzin;
+                        note.value = isIzin ? (state.izinNote || '') : '';
+                    });
+                    attendanceContainer.querySelectorAll(`[data-tidak-jelas-wrap="${menteeId}"]`).forEach(wrap => {
+                        wrap.style.display = isAbsen ? '' : 'none';
+                    });
+                    attendanceContainer.querySelectorAll(`input[data-tidak-jelas="${menteeId}"]`).forEach(box => {
+                        box.disabled = !isAbsen;
+                        box.checked = isAbsen && Boolean(state.tidakJelas);
+                    });
+                });
+            }
+
+            activeTeamId = teamId;
+            setFormFieldsLocked(false);
+
         } catch (err) {
             console.error(err);
             Modal.error('Terjadi kesalahan saat memuat data anggota tim.');
@@ -618,9 +762,16 @@ document.addEventListener('DOMContentLoaded', () => {
         const resultBox = document.getElementById('bioResult');
         const btnBack = document.getElementById('bioBtnBack');
 
+        const stateChoice = document.getElementById('bioStateChoice');
         const stateIdentities = document.getElementById('bioStateIdentities');
         const stateMethod = document.getElementById('bioStateMethod');
         const stateMatched = document.getElementById('bioStateMatched');
+        const btnChoicePattern = document.getElementById('bioChoicePattern');
+        const btnChoiceWebauthn = document.getElementById('bioChoiceWebauthn');
+        const badgePattern = document.getElementById('bioBadgePattern');
+        const badgeWebauthn = document.getElementById('bioBadgeWebauthn');
+        const choiceWebauthnDesc = document.getElementById('bioChoiceWebauthnDesc');
+        const hintChoice = document.getElementById('bioChoiceHint');
         const divIdentities = document.getElementById('bioIdentities');
         const hintIdentities = document.getElementById('bioIdentitiesHint');
         const divMethods = document.getElementById('bioMethods');
@@ -629,11 +780,62 @@ document.addEventListener('DOMContentLoaded', () => {
         const matchedName = document.getElementById('bioMatchedName');
 
         const form = document.getElementById('reportForm');
+        const LAST_METHOD_KEY = 'mai_bio_last_method_v1';
 
         let identities = [];
         let selectedEntity = null;
         let patActive = [];
         let bio = null;
+        let currentState = 'bioStateChoice';
+        let cameFromIdentities = false;
+
+        function readLastBioMethod() {
+            try {
+                const raw = localStorage.getItem(LAST_METHOD_KEY);
+                if (!raw) return null;
+                const parsed = JSON.parse(raw);
+                if (!parsed || (parsed.method !== 'pattern' && parsed.method !== 'webauthn')) {
+                    return null;
+                }
+                return parsed;
+            } catch (e) {
+                return null;
+            }
+        }
+
+        function saveLastBioMethod(method, who) {
+            try {
+                localStorage.setItem(LAST_METHOD_KEY, JSON.stringify({
+                    method,
+                    entity_type: who?.entity_type || '',
+                    entity_id: who?.entity_id || ''
+                }));
+            } catch (e) {}
+        }
+
+        function clearLastBioMethod() {
+            try {
+                localStorage.removeItem(LAST_METHOD_KEY);
+            } catch (e) {}
+        }
+
+        function resolveValidLastMethod(list) {
+            const saved = readLastBioMethod();
+            if (!saved) return null;
+            if (saved.entity_type && saved.entity_id) {
+                const ent = list.find(v => v.entity_type === saved.entity_type && v.entity_id === saved.entity_id);
+                if (!ent || !ent.enrolled || ent.method !== saved.method) {
+                    clearLastBioMethod();
+                    return null;
+                }
+            }
+            const hasMethod = list.some(v => v.enrolled && v.method === saved.method);
+            if (!hasMethod) {
+                clearLastBioMethod();
+                return null;
+            }
+            return saved.method;
+        }
 
         function show(msg, type) {
             resultBox.style.display = 'block';
@@ -643,9 +845,11 @@ document.addEventListener('DOMContentLoaded', () => {
         function hideResult() { resultBox.style.display = 'none'; }
 
         function showState(name) {
+            if (stateChoice) stateChoice.style.display = 'none';
             stateIdentities.style.display = 'none';
             stateMethod.style.display = 'none';
             stateMatched.style.display = 'none';
+            currentState = name;
             const el = document.getElementById(name);
             if (el) el.style.display = 'block';
         }
@@ -708,7 +912,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     return;
                 }
                 hintIdentities.textContent = 'Siap verifikasi sebagai ' + v.entity_name + ' (' + v.role + ')';
-                btnBack.style.display = 'none';
+                btnBack.style.display = 'inline-flex';
                 showState('bioStateMethod');
                 renderMethodsFor(v);
             });
@@ -803,6 +1007,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         MaiPwa.saveBioOfflineGrant(data.data);
                     }
                     const who = data.data || {};
+                    saveLastBioMethod('webauthn', who);
                     const name = who.entity_name || (v && v.entity_name) || '';
                     const role = who.role || (v && v.role) || '';
                     matchedName.textContent = name + ' (' + role + ')';
@@ -842,6 +1047,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         MaiPwa.saveBioOfflineGrant(data.data);
                     }
                     const who = data.data || {};
+                    saveLastBioMethod('pattern', who);
                     const name = who.entity_name || (v && v.entity_name) || '';
                     const role = who.role || (v && v.role) || '';
                     matchedName.textContent = name + ' (' + role + ')';
@@ -875,6 +1081,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 });
             }
             filterTeamsForBiometric(verifiedData?.allowed_team_ids);
+            setFormFieldsLocked(!timSelect.value);
             form.scrollIntoView({ behavior: 'smooth' });
         }
 
@@ -913,38 +1120,182 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
             const anyEnrolled = identities.some(v => v.enrolled);
+            const webauthnEnrolled = identities.find(v => v.enrolled && v.method === 'webauthn') || null;
+            const webauthnSupported = typeof PublicKeyCredential !== 'undefined';
+            const lastMethod = resolveValidLastMethod(identities);
 
-            if (anyEnrolled) {
-                const webauthnEnrolled = identities.find(v => v.enrolled && v.method === 'webauthn');
+            if (btnChoicePattern && btnChoiceWebauthn) {
+                btnChoicePattern.classList.toggle('is-last-used', lastMethod === 'pattern');
+                btnChoiceWebauthn.classList.toggle('is-last-used', lastMethod === 'webauthn');
+                if (badgePattern) badgePattern.style.display = lastMethod === 'pattern' ? 'inline-block' : 'none';
+                if (badgeWebauthn) badgeWebauthn.style.display = lastMethod === 'webauthn' ? 'inline-block' : 'none';
 
-                if (webauthnEnrolled && typeof PublicKeyCredential !== 'undefined') {
-                    showState('bioStateMethod');
-                    methodLabel.textContent = 'Memindai Biometrik…';
-                    divMethods.innerHTML = '<p class="biometric-hint">Silakan sentuh sensor sidik jari/wajah untuk diverifikasi.</p>';
-                    const sensorOk = await startWebauthnAuth(webauthnEnrolled);
-                    if (!sensorOk) {
-                        // Sensor kosong/gagal -> fallback cari identitas.
-                        showState('bioStateIdentities');
-                        renderIdentities(identities);
-                        hintIdentities.textContent = 'Sensor biometrik tidak tersedia. Silakan cari identitas dan gunakan pola 3×3.';
-                    }
-                } else {
+                if (!webauthnSupported) {
+                    btnChoiceWebauthn.disabled = true;
+                    if (choiceWebauthnDesc) choiceWebauthnDesc.textContent = 'Perangkat tidak mendukung WebAuthn';
+                } else if (!webauthnEnrolled) {
+                    btnChoiceWebauthn.disabled = true;
+                    if (choiceWebauthnDesc) choiceWebauthnDesc.textContent = 'Belum ada biometrik terdaftar';
+                }
+
+                showState('bioStateChoice');
+                btnBack.style.display = 'none';
+                if (hintChoice) {
+                    hintChoice.textContent = anyEnrolled
+                        ? 'Pilih metode verifikasi yang Anda gunakan saat pendaftaran.'
+                        : 'Belum ada data biometrik terdaftar di sistem. Pilih Pola 3×3 untuk melihat daftar identitas.';
+                }
+
+                btnChoicePattern.addEventListener('click', () => {
+                    hideResult();
+                    cameFromIdentities = true;
                     showState('bioStateIdentities');
                     renderIdentities(identities);
-                    hintIdentities.textContent = 'Pilih identitas Anda untuk melanjutkan verifikasi.';
-                }
+                    btnBack.style.display = 'inline-flex';
+                    hintIdentities.textContent = 'Pilih identitas Anda untuk melanjutkan verifikasi pola 3×3.';
+                });
+
+                btnChoiceWebauthn.addEventListener('click', () => {
+                    if (!webauthnEnrolled || !webauthnSupported) return;
+                    hideResult();
+                    cameFromIdentities = false;
+                    selectedEntity = null;
+                    showState('bioStateMethod');
+                    btnBack.style.display = 'inline-flex';
+                    methodLabel.textContent = 'Verifikasi Sidik Jari / Wajah';
+                    divMethods.innerHTML = '';
+                    const retryBtn = document.createElement('button');
+                    retryBtn.type = 'button';
+                    retryBtn.id = 'bioRetryWebauthn';
+                    retryBtn.className = 'biometric-btn biometric-btn-webauthn';
+                    retryBtn.textContent = 'Pindai Ulang Sensor (WebAuthn)';
+                    retryBtn.addEventListener('click', () => startWebauthnAuth(webauthnEnrolled));
+                    divMethods.appendChild(retryBtn);
+                    startWebauthnAuth(webauthnEnrolled);
+                });
             } else {
                 showState('bioStateIdentities');
                 renderIdentities(identities);
-                hintIdentities.textContent = 'Belum ada data biometrik terdaftar di sistem. Pilih identitas untuk melanjutkan.';
+                hintIdentities.textContent = 'Pilih identitas Anda untuk melanjutkan verifikasi.';
             }
 
             btnBack.addEventListener('click', () => {
-                showState('bioStateIdentities');
-                btnBack.style.display = 'none';
+                hideResult();
+                hintWebauthn.style.display = 'none';
+                if (currentState === 'bioStateMethod' && cameFromIdentities) {
+                    showState('bioStateIdentities');
+                    btnBack.style.display = 'inline-flex';
+                } else {
+                    showState('bioStateChoice');
+                    btnBack.style.display = 'none';
+                }
             });
+
+            if (btnChoicePattern && btnChoiceWebauthn) {
+                if (lastMethod === 'webauthn' && webauthnEnrolled && webauthnSupported) {
+                    btnChoiceWebauthn.click();
+                } else if (lastMethod === 'pattern') {
+                    const saved = readLastBioMethod();
+                    const ent = (saved?.entity_type && saved?.entity_id)
+                        ? identities.find(v => v.entity_type === saved.entity_type && v.entity_id === saved.entity_id && v.enrolled && v.method === 'pattern')
+                        : null;
+                    if (ent) {
+                        cameFromIdentities = true;
+                        renderIdentities(identities);
+                        showState('bioStateMethod');
+                        btnBack.style.display = 'inline-flex';
+                        renderMethodsFor(ent);
+                    } else {
+                        btnChoicePattern.click();
+                    }
+                }
+            }
         })();
     })();
+
+    if (btnClearForm && reportFormEl) {
+        btnClearForm.addEventListener('click', async () => {
+            const confirmed = await Modal.confirm(
+                'Yakin ingin membersihkan seluruh isian formulir?',
+                'Bersihkan Formulir'
+            );
+            if (!confirmed) return;
+
+            teamDrafts.clear();
+            activeTeamId = '';
+            reportFormEl.reset();
+            previewBox.innerHTML = '';
+            compressionInfo.textContent = '';
+
+            mentorSelect.value = '';
+            searchableControllers.get(mentorSelect)?.update();
+            memberSelects.forEach(sel => {
+                sel.innerHTML = '<option value="">-- Pilih Anggota --</option>';
+                sel.value = '';
+                searchableControllers.get(sel)?.update();
+            });
+
+            const validTeamOptions = Array.from(timSelect.options).filter(o => o.value !== '');
+            if (validTeamOptions.length === 1) {
+                timSelect.value = validTeamOptions[0].value;
+                searchableControllers.get(timSelect)?.update();
+                timSelect.dispatchEvent(new Event('change', { bubbles: true }));
+            } else {
+                timSelect.value = '';
+                searchableControllers.get(timSelect)?.update();
+                attendanceContainer.innerHTML = '<div style="text-align:center; padding: 20px; color: var(--text-muted);">Silakan pilih Kelompok Mentoring terlebih dahulu untuk memuat daftar mentee.</div>';
+                setFormFieldsLocked(true);
+            }
+        });
+    }
+
+    if (reportFormEl) {
+        reportFormEl.addEventListener('submit', (e) => {
+            const requiredFields = [
+                { el: timSelect, label: 'Kelompok Mentoring', isFile: false },
+                { el: reportFormEl.elements['tanggal'], label: 'Tanggal Pertemuan', isFile: false },
+                { el: reportFormEl.elements['jam_mulai'], label: 'Jam Mulai', isFile: false },
+                { el: reportFormEl.elements['jam_selesai'], label: 'Jam Selesai', isFile: false },
+                { el: reportFormEl.elements['tempat'], label: 'Tempat Pelaksanaan', isFile: false },
+                { el: mentorSelect, label: 'Nama Pendamping / Mentor', isFile: false },
+                { el: reportFormEl.elements['tema'], label: 'Tema Pembahasan', isFile: false },
+                { el: fileInput, label: 'Foto Dokumentasi Kegiatan', isFile: true }
+            ];
+
+            const missing = [];
+            let firstMissingEl = null;
+
+            requiredFields.forEach(item => {
+                if (!item.el) return;
+                const isEmpty = item.isFile
+                    ? !(item.el.files && item.el.files.length > 0)
+                    : String(item.el.value || '').trim() === '';
+                if (isEmpty) {
+                    missing.push(item.label);
+                    if (!firstMissingEl) firstMissingEl = item.el;
+                }
+            });
+
+            if (missing.length > 0) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+
+                if (firstMissingEl) {
+                    const trigger = firstMissingEl.nextElementSibling?.querySelector?.('.searchable-select-trigger');
+                    const scrollTarget = trigger || firstMissingEl;
+                    scrollTarget.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    if (typeof scrollTarget.focus === 'function') {
+                        scrollTarget.focus({ preventScroll: true });
+                    }
+                }
+
+                Modal.warning(
+                    'Mohon lengkapi field wajib berikut terlebih dahulu: ' + missing.join(', ') + '.',
+                    'Data Belum Lengkap'
+                );
+            }
+        });
+    }
 
     if (window.MaiPwa) {
         MaiPwa.init({

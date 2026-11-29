@@ -167,6 +167,9 @@ Menampung profil lengkap pendamping/mentor (mengakomodasi mentor yang masih berk
 2. **Image Upload dengan Live Preview & Client-Side Compression:**
    * Input unggah foto dokumentasi wajib menampilkan **kotak pratinjau (*live preview*) gambar** secara langsung sebelum form dikirim, sehingga mentor dapat memastikan foto dokumentasi yang akan diunggah ke S3 dan tampil di bagian atas halaman laporan sudah tepat.
    * Dilengkapi info perbandingan ukuran file sebelum dan sesudah kompresi.
+3. **Modal UI untuk Semua Alert & Konfirmasi (Wajib):**
+   * Seluruh notifikasi, alert, dan dialog konfirmasi **WAJIB** menggunakan komponen **Modal UI** (`.modal-overlay` / `.modal`) yang tersedia di aplikasi.
+   * **Dilarang** menggunakan dialog bawaan browser (`alert()`, `confirm()`, `prompt()`).
 
 ### B. Halaman Web Laporan Utuh (`view.php?id=<id_laporan>`)
 
@@ -238,3 +241,11 @@ Absen:
    * Evaluasi riwayat absensi mentee pada tim terkait untuk memperbarui `status_keaktifan` (`Aktif` / `Peringatan` / `Tidak Aktif`).
 5. **Kirim Laporan ke WhatsApp:** Susun teks pesan sesuai format pada Bagian 5B dan kirimkan melalui API Watobot (`curl` POST).
 6. **Redirect ke Halaman Laporan:** Arahkan pengguna ke `view.php?id=<id_laporan>` sebagai konfirmasi bahwa laporan berhasil tersimpan dan terkirim.
+
+## 7. Pengecualian Eksplisit Isolasi `/terpadu/AGENTS.md`
+
+Sesuai `/terpadu/AGENTS.md`, proyek di dalam `/terpadu/` terisolasi satu arah dari proyek utama di atasnya. Dua komponen berikut merupakan **pengecualian eksplisit yang disengaja**:
+
+1. **`src/admin_auth.php` (`mainProjectRoot()`, `readMainConfig()`, `expectedSessionVersion()`):** Menelusuri direktori induk untuk membaca `data.json` dan meng-`require_once` `store.php` dari proyek utama secara *read-only* agar sesi admin (`/admin`) dan `session_version` tetap sinkron.
+2. **`cloudflare_worker_redirector.js` (route `/blog` dan `/blog-img`):** Turut menangani *link preview* artikel blog proyek utama pada prefix S3 `ukmipolmed` dalam satu Worker yang sama.
+3. **`bootstrap.php` (injeksi widget bug report):** Menyisipkan `<script defer src="/components/bug-report-widget.js?v=1"></script>` melalui output buffer HTML untuk menyediakan pintasan bug report lintas halaman dari proyek utama.

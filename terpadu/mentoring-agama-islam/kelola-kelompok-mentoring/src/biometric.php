@@ -880,7 +880,11 @@ class Biometric {
         }
 
         foreach ($master['mentees'] ?? [] as $m) {
-            if ((string)($m['mentor_id'] ?? '') === $mentorId && !empty($m['delegate_for'] ?? '')) {
+            if (
+                (string)($m['mentor_id'] ?? '') === $mentorId
+                && (string)($m['tim_id'] ?? '') === $teamId
+                && !empty($m['delegate_for'] ?? '')
+            ) {
                 $verifiers[] = [
                     'entity_type' => 'mentee',
                     'entity_id' => (string)($m['id'] ?? ''),
@@ -914,6 +918,70 @@ class Biometric {
                         $master['mentees'][$i]['delegate_for'] = $mentorId;
                         $changed = true;
                         break;
+                    }
+                }
+            }
+
+            return $changed ? $master : null;
+        }, 'biometric-delegate');
+
+        return (bool)$result['ok'];
+    }
+
+    /**
+     * Set/clear mentee delegate per tim yang dikelola oleh mentor (maksimal 1 per tim).
+     *
+     * @param array<string, string> $teamDelegates Map [tim_id => mentee_id]
+     */
+    public static function setTeamDelegates(string $mentorId, array $teamDelegates): bool {
+        if ($teamDelegates === []) {
+            return true;
+        }
+
+        $result = MasterData::transaction(static function (array $master) use ($mentorId, $teamDelegates): ?array {
+            $validTeamIds = [];
+            foreach ($master['teams'] ?? [] as $t) {
+                if ((string)($t['mentor_id'] ?? '') === $mentorId) {
+                    $tid = (string)($t['id'] ?? '');
+                    if ($tid !== '') {
+                        $validTeamIds[$tid] = true;
+                    }
+                }
+            }
+
+            $changed = false;
+            foreach ($teamDelegates as $teamId => $menteeId) {
+                $teamId = trim((string)$teamId);
+                if ($teamId === '' || !isset($validTeamIds[$teamId])) {
+                    continue;
+                }
+
+                $menteeId = trim((string)$menteeId);
+
+                // Hapus delegate lama pada tim ini
+                foreach ($master['mentees'] ?? [] as $i => $m) {
+                    if (
+                        (string)($m['mentor_id'] ?? '') === $mentorId
+                        && (string)($m['tim_id'] ?? '') === $teamId
+                        && !empty($m['delegate_for'] ?? '')
+                    ) {
+                        unset($master['mentees'][$i]['delegate_for']);
+                        $changed = true;
+                    }
+                }
+
+                // Tetapkan maksimal 1 delegate baru pada tim ini
+                if ($menteeId !== '') {
+                    foreach ($master['mentees'] ?? [] as $i => $m) {
+                        if (
+                            (string)($m['id'] ?? '') === $menteeId
+                            && (string)($m['mentor_id'] ?? '') === $mentorId
+                            && (string)($m['tim_id'] ?? '') === $teamId
+                        ) {
+                            $master['mentees'][$i]['delegate_for'] = $mentorId;
+                            $changed = true;
+                            break;
+                        }
                     }
                 }
             }

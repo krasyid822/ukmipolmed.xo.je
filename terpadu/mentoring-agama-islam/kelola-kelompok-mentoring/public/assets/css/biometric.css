@@ -187,6 +187,71 @@
     gap: 10px;
 }
 
+.biometric-choice-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.biometric-choice-card {
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    border-radius: 12px;
+    padding: 16px 12px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 6px;
+    cursor: pointer;
+    position: relative;
+    transition: all 0.18s;
+    color: var(--text-main);
+    font-family: inherit;
+}
+
+.biometric-choice-card:not(:disabled):hover {
+    border-color: var(--primary);
+    background: rgba(2, 132, 199, 0.1);
+}
+
+.biometric-choice-card.is-last-used {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.2);
+}
+
+.biometric-choice-card:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.biometric-choice-badge {
+    font-size: 0.68rem;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(56, 189, 248, 0.18);
+    color: #38bdf8;
+    margin-bottom: 2px;
+}
+
+.biometric-choice-icon {
+    font-size: 1.6rem;
+    line-height: 1;
+}
+
+.biometric-choice-title {
+    font-size: 0.92rem;
+    font-weight: 700;
+    color: #f1f5f9;
+}
+
+.biometric-choice-desc {
+    font-size: 0.76rem;
+    color: var(--text-muted);
+    line-height: 1.35;
+}
+
 .biometric-btn-webauthn {
     width: 100%;
     padding: 14px;
@@ -216,10 +281,12 @@
 .pattern-grid {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    gap: 8px;
-    margin: 10px auto 4px;
+    gap: 10px;
+    margin: 14px auto 8px;
     width: 100%;
     max-width: 220px;
+    touch-action: none;
+    user-select: none;
 }
 
 .pattern-dot {
@@ -457,7 +524,10 @@
     .biometric-modal-title { font-size: 1rem; }
     .biometric-modal-desc { font-size: 0.8rem; line-height: 1.4; }
     .biometric-step { gap: 8px; margin-bottom: 12px; }
-    .pattern-grid { max-width: 190px; gap: 7px; }
+    .biometric-choice-card { padding: 12px 8px; gap: 4px; }
+    .biometric-choice-title { font-size: 0.86rem; }
+    .biometric-choice-desc { font-size: 0.72rem; }
+    .pattern-grid { max-width: 210px; gap: 10px; margin: 12px auto 8px; }
     .pattern-dot { min-width: 42px; min-height: 42px; }
     .biometric-modal-footer { gap: 8px; }
     .biometric-btn { flex: 1 1 100%; min-width: 0; min-height: 46px; padding: 12px 14px; font-size: 0.9rem; }

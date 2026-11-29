@@ -252,6 +252,7 @@ $faqIdUrl = $faqUrl . '#faq';
 $faqSchema = [
     '@context' => 'https://schema.org',
     '@type' => 'FAQPage',
+    '@id' => $faqIdUrl,
     'name' => 'FAQ UKMI POLMED',
     'description' => 'Kumpulan pertanyaan dan jawaban resmi seputar UKMI POLMED, mulai dari AD/ART, STKO, GBHK, hingga informasi organisasi yang sering ditanyakan.',
     'url' => $faqUrl,
@@ -270,7 +271,7 @@ foreach ($faqItems as $item) {
     ];
 }
 
-$faqJsonLd = json_encode($faqSchema, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+$faqJsonLd = json_encode($faqSchema, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_QUOT);
 
 $breadcrumbSchema = [
     '@context' => 'https://schema.org',
@@ -311,6 +312,7 @@ $webPageSchema = [
 
 $pageTitle = 'FAQ UKMI POLMED: AD/ART, STKO, GBHK, dan Info Organisasi';
 $pageDescription = 'Cari jawaban resmi seputar UKMI POLMED, termasuk AD/ART, STKO, GBHK, struktur divisi, dan informasi organisasi yang paling sering ditanyakan.';
+$faqLogoUrl = rtrim($indexUrl, '/') . '/logo-ukmi.png';
 ?>
 <!doctype html>
 <html lang="id">
@@ -318,6 +320,7 @@ $pageDescription = 'Cari jawaban resmi seputar UKMI POLMED, termasuk AD/ART, STK
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
     <title><?php echo e($pageTitle); ?></title>
+    <link rel="icon" type="image/png" href="/logo-ukmi.png">
     <meta name="description" content="<?php echo e($pageDescription); ?>">
     <meta name="keywords" content="FAQ UKMI POLMED, AD/ART UKMI POLMED, STKO UKMI POLMED, GBHK UKMI POLMED, organisasi UKMI, pertanyaan UKMI POLMED">
     <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1">
@@ -329,15 +332,19 @@ $pageDescription = 'Cari jawaban resmi seputar UKMI POLMED, termasuk AD/ART, STK
     <meta property="og:title" content="<?php echo e($pageTitle); ?>">
     <meta property="og:description" content="<?php echo e($pageDescription); ?>">
     <meta property="og:url" content="<?php echo e($faqUrl); ?>">
+    <meta property="og:image" content="<?php echo e($faqLogoUrl); ?>">
+    <meta property="og:image:alt" content="Logo UKMI POLMED">
     <meta property="og:locale" content="id_ID">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="<?php echo e($pageTitle); ?>">
     <meta name="twitter:description" content="<?php echo e($pageDescription); ?>">
+    <meta name="twitter:image" content="<?php echo e($faqLogoUrl); ?>">
+    <meta name="twitter:image:alt" content="Logo UKMI POLMED">
     <?php if ($faqJsonLd !== false): ?>
     <script type="application/ld+json"><?php echo $faqJsonLd; ?></script>
     <?php endif; ?>
-    <script type="application/ld+json"><?php echo json_encode($breadcrumbSchema, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES); ?></script>
-    <script type="application/ld+json"><?php echo json_encode($webPageSchema, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES); ?></script>
+    <script type="application/ld+json"><?php echo json_encode($breadcrumbSchema, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_QUOT); ?></script>
+    <script type="application/ld+json"><?php echo json_encode($webPageSchema, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_QUOT); ?></script>
     <link rel="stylesheet" href="/style.css">
 </head>
 <body class="page-faq">
@@ -378,5 +385,6 @@ $pageDescription = 'Cari jawaban resmi seputar UKMI POLMED, termasuk AD/ART, STK
     </div>
 
     <?php require __DIR__ . '/components/faq-scripts.php'; ?>
+<?php require __DIR__ . '/components/bug-report-inject.php'; ?>
 </body>
 </html>

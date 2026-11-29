@@ -36,7 +36,7 @@ if ($author !== null) {
             if ($uid !== '' && trim((string) ($p['author_id'] ?? '')) === $uid && empty($p['archived'])) $posts[] = $p;
         }
     }
-    usort($posts, fn($x, $y) => strcmp((string) ($y['created_at'] ?? ''), (string) ($x['created_at'] ?? '')));
+    usort($posts, fn($x, $y) => (strtotime((string) ($y['created_at'] ?? '')) ?: 0) <=> (strtotime((string) ($x['created_at'] ?? '')) ?: 0));
 }
 
 $host = preg_replace('/:\d+$/', '', (string) ($_SERVER['HTTP_HOST'] ?? 'ukmipolmed.my.id'));
@@ -48,7 +48,7 @@ $metaDesc = $author
         ? mb_substr(preg_replace('/\s+/u', ' ', trim((string) $author['bio'])), 0, 155, 'UTF-8')
         : 'Profil dan daftar tulisan ' . $author['pen_name'] . ' di Blog UKMI Politeknik Negeri Medan.')
     : 'Profil penulis tidak tersedia.';
-$metaRobots = $author ? 'index, follow' : 'noindex, follow';
+$metaRobots = ($author && !empty($posts)) ? 'index, follow' : 'noindex, follow';
 $metaImage = $author ? $author['avatar'] : '/logo-ukmi.png';
 $absMetaImage = (strpos($metaImage, 'http') === 0) ? $metaImage : ($base . $metaImage);
 ?><!doctype html>
@@ -59,8 +59,8 @@ $absMetaImage = (strpos($metaImage, 'http') === 0) ? $metaImage : ($base . $meta
 <title><?php echo htmlspecialchars($title, ENT_QUOTES, 'UTF-8'); ?></title>
 <meta name="description" content="<?php echo htmlspecialchars($metaDesc, ENT_QUOTES, 'UTF-8'); ?>">
 <meta name="robots" content="<?php echo $metaRobots; ?>">
-<link rel="canonical" href="<?php echo htmlspecialchars($canonicalUrl, ENT_QUOTES, 'UTF-8'); ?>">
 <?php if ($author !== null): ?>
+<link rel="canonical" href="<?php echo htmlspecialchars($canonicalUrl, ENT_QUOTES, 'UTF-8'); ?>">
 <link rel="alternate" hreflang="id" href="<?php echo htmlspecialchars($canonicalUrl, ENT_QUOTES, 'UTF-8'); ?>">
 <link rel="alternate" hreflang="x-default" href="<?php echo htmlspecialchars($canonicalUrl, ENT_QUOTES, 'UTF-8'); ?>">
 <?php endif; ?>
@@ -87,7 +87,7 @@ $absMetaImage = (strpos($metaImage, 'http') === 0) ? $metaImage : ($base . $meta
         'url' => $canonicalUrl,
         'sameAs' => array_values(array_filter((array) ($author['socials'] ?? []), fn($s) => preg_match('#^https?://#i', (string) $s))),
     ],
-], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT); ?></script>
+], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_QUOT | JSON_PRETTY_PRINT); ?></script>
 <script type="application/ld+json"><?php echo json_encode([
     '@context' => 'https://schema.org',
     '@type' => 'BreadcrumbList',
@@ -96,7 +96,7 @@ $absMetaImage = (strpos($metaImage, 'http') === 0) ? $metaImage : ($base . $meta
         ['@type' => 'ListItem', 'position' => 2, 'name' => 'Blog', 'item' => $base . '/blog'],
         ['@type' => 'ListItem', 'position' => 3, 'name' => $author['pen_name'], 'item' => $canonicalUrl],
     ],
-], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT); ?></script>
+], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_QUOT | JSON_PRETTY_PRINT); ?></script>
 <?php endif; ?>
 <link rel="icon" type="image/png" href="/logo-ukmi.png">
 <link rel="stylesheet" href="/style.css">
@@ -110,7 +110,7 @@ $absMetaImage = (strpos($metaImage, 'http') === 0) ? $metaImage : ($base . $meta
   <?php else: ?>
     <div class="card">
       <div class="profile">
-        <img class="avatar" src="<?php echo htmlspecialchars($author['avatar'], ENT_QUOTES, 'UTF-8'); ?>" alt="Avatar <?php echo htmlspecialchars($author['pen_name'], ENT_QUOTES, 'UTF-8'); ?>">
+        <img class="avatar" src="<?php echo htmlspecialchars($author['avatar'], ENT_QUOTES, 'UTF-8'); ?>" alt="Avatar <?php echo htmlspecialchars($author['pen_name'], ENT_QUOTES, 'UTF-8'); ?>" width="72" height="72" decoding="async">
         <div>
           <h1><?php echo htmlspecialchars($author['pen_name'], ENT_QUOTES, 'UTF-8'); ?></h1>
           <?php if (($author['bio'] ?? '') !== ''): ?><p class="bio"><?php echo nl2br(htmlspecialchars($author['bio'], ENT_QUOTES, 'UTF-8')); ?></p><?php endif; ?>
@@ -139,5 +139,6 @@ $absMetaImage = (strpos($metaImage, 'http') === 0) ? $metaImage : ($base . $meta
     </div>
   <?php endif; ?>
 </div>
+<?php require __DIR__ . '/components/bug-report-inject.php'; ?>
 </body>
 </html>

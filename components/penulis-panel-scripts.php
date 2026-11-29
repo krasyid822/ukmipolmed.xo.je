@@ -140,11 +140,100 @@
   var pvBtn = document.getElementById('md_preview_btn');
   var pv = document.getElementById('md_preview');
   var bodyTA = document.getElementById('body');
+  function escHtml(s) {
+    return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+  function detectProvider(url) {
+    if (!url) return 'Embed';
+    try {
+      var u = new URL(url, location.origin);
+      var h = (u.hostname || '').toLowerCase().replace(/^www\./, '');
+      if (h === 'youtube.com' || h === 'youtu.be' || h === 'youtube-nocookie.com' || h.endsWith('.youtube.com')) return 'YouTube';
+      if (h === 'instagram.com' || h.endsWith('.instagram.com')) return 'Instagram';
+      if (h === 'drive.google.com') return 'Google Drive';
+      if (h === 'docs.google.com') return 'Google Docs';
+      if (h === 'google.com' || h.endsWith('.google.com')) return u.pathname.indexOf('/maps') !== -1 ? 'Google Maps' : 'Google';
+      if (h === 'canva.com' || h.endsWith('.canva.com')) return 'Canva';
+      if (h === 'open.spotify.com' || h === 'spotify.com') return 'Spotify';
+      if (h === 'tiktok.com' || h.endsWith('.tiktok.com')) return 'TikTok';
+      return h || 'Embed';
+    } catch (e) { return 'Embed'; }
+  }
+  function extractEmbedMeta(html) {
+    var doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
+    var iframe = doc.querySelector('iframe');
+    var bq = doc.querySelector('blockquote');
+    var link = doc.querySelector('a[href]');
+    var url = (iframe && iframe.getAttribute('src')) || (bq && (bq.getAttribute('data-instgrm-permalink') || bq.getAttribute('cite'))) || (link && link.getAttribute('href')) || '';
+    var title = (iframe && (iframe.getAttribute('title') || iframe.getAttribute('aria-label'))) || '';
+    if (!title && doc.body) {
+      var txt = (doc.body.textContent || '').replace(/\s+/g, ' ').trim();
+      if (txt) title = txt.length > 80 ? txt.slice(0, 80).trim() + '...' : txt;
+    }
+    var provider = detectProvider(url);
+    if (!title) title = provider === 'Embed' ? 'Konten Tersemat' : ('Konten ' + provider);
+    return { provider: provider, title: title, url: url };
+  }
+  function buildEmbedPreviewHtml(meta, innerHtml) {
+    var urlHtml = meta.url ? '<span class="embed-preview-url">' + escHtml(meta.url) + '</span>' : '';
+    return '<div class="embed-preview-card">' +
+      '<div class="embed-preview-meta">' +
+        '<span class="embed-preview-badge">' + escHtml(meta.provider) + '</span>' +
+        '<strong class="embed-preview-title">' + escHtml(meta.title) + '</strong>' +
+        urlHtml +
+      '</div>' +
+      '<div class="embed-preview-body">' + innerHtml + '</div>' +
+    '</div>';
+  }
   function renderPreview() {
     if (!pv) return;
     var txt = bodyTA ? bodyTA.value : '';
-    if (typeof marked !== 'undefined') { pv.innerHTML = marked.parse(txt); }
-    else { pv.textContent = txt; }
+    var html = (typeof marked !== 'undefined') ? marked.parse(txt) : escHtml(txt).replace(/\n/g, '<br>');
+    html = html.replace(/\[\[GDRIVE\]\]/g, '[[GDRIVE0]]');
+    var embEls = document.querySelectorAll('textarea[name="embeds[]"]');
+    var placedE = {};
+    for (var i = 0; i < embEls.length; i++) {
+      var raw = (embEls[i].value || '').trim();
+      if (!raw) continue;
+      var card = buildEmbedPreviewHtml(extractEmbedMeta(raw), raw);
+      var tok = '[[EMBED' + i + ']]';
+      if (html.indexOf(tok) !== -1) { html = html.split(tok).join(card); placedE[i] = true; }
+    }
+    var gdIds = document.querySelectorAll('input[name="gdrive_id[]"]');
+    var gdViews = document.querySelectorAll('select[name="gdrive_view[]"]');
+    var placedG = {};
+    for (var j = 0; j < gdIds.length; j++) {
+      var fid = (gdIds[j].value || '').replace(/[^A-Za-z0-9_-]/g, '');
+      if (!fid) continue;
+      var view = (gdViews[j] && gdViews[j].value === 'list') ? 'list' : 'grid';
+      var gdUrl = 'https://drive.google.com/drive/folders/' + encodeURIComponent(fid);
+      var gdSrc = 'https://drive.google.com/embeddedfolderview?id=' + encodeURIComponent(fid) + '#' + view;
+      var gdCard = buildEmbedPreviewHtml(
+        { provider: 'Google Drive', title: view === 'list' ? 'Daftar Berkas Folder' : 'Galeri Folder', url: gdUrl },
+        '<iframe src="' + escHtml(gdSrc) + '" style="width:100%;height:360px;border:0" loading="lazy"></iframe>'
+      );
+      var gtok = '[[GDRIVE' + j + ']]';
+      if (html.indexOf(gtok) !== -1) { html = html.split(gtok).join(gdCard); placedG[j] = true; }
+    }
+    for (var i2 = 0; i2 < embEls.length; i2++) {
+      if (placedE[i2]) continue;
+      var raw2 = (embEls[i2].value || '').trim();
+      if (raw2) html += buildEmbedPreviewHtml(extractEmbedMeta(raw2), raw2);
+    }
+    for (var j2 = 0; j2 < gdIds.length; j2++) {
+      if (placedG[j2]) continue;
+      var fid2 = (gdIds[j2].value || '').replace(/[^A-Za-z0-9_-]/g, '');
+      if (!fid2) continue;
+      var view2 = (gdViews[j2] && gdViews[j2].value === 'list') ? 'list' : 'grid';
+      var gdUrl2 = 'https://drive.google.com/drive/folders/' + encodeURIComponent(fid2);
+      var gdSrc2 = 'https://drive.google.com/embeddedfolderview?id=' + encodeURIComponent(fid2) + '#' + view2;
+      html += buildEmbedPreviewHtml(
+        { provider: 'Google Drive', title: view2 === 'list' ? 'Daftar Berkas Folder' : 'Galeri Folder', url: gdUrl2 },
+        '<iframe src="' + escHtml(gdSrc2) + '" style="width:100%;height:360px;border:0" loading="lazy"></iframe>'
+      );
+    }
+    html = html.replace(/\[\[(?:EMBED|GDRIVE)\d*\]\]/gi, '');
+    pv.innerHTML = html;
   }
   if (pvBtn && pv && bodyTA) {
     pvBtn.addEventListener('click', function () {
@@ -152,6 +241,13 @@
       else { renderPreview(); pv.style.display = 'block'; pvBtn.textContent = 'Sembunyikan'; }
     });
     bodyTA.addEventListener('input', function () { if (pv.style.display === 'block') renderPreview(); });
+    var embListEl = document.getElementById('embed_list');
+    var gdListEl = document.getElementById('gdrive_list');
+    if (embListEl) embListEl.addEventListener('input', function () { if (pv.style.display === 'block') renderPreview(); });
+    if (gdListEl) {
+      gdListEl.addEventListener('input', function () { if (pv.style.display === 'block') renderPreview(); });
+      gdListEl.addEventListener('change', function () { if (pv.style.display === 'block') renderPreview(); });
+    }
   }
 
   var imgHid = document.getElementById('image');

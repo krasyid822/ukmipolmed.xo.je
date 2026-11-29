@@ -10,7 +10,7 @@ $errorText = $code === '' ? 'Ngak tau kenapa nih :(' : htmlspecialchars($code, E
 $errorTitle = 'Terjadi Kesalahan';
 $errorDesc = 'Halaman yang kamu cari tidak tersedia atau terjadi kesalahan. Kembali ke beranda UKMI POLMED untuk info open recruitment, agenda, dan dokumentasi kegiatan.';
 
-$canonicalHost = preg_replace('/:\\d+$/', '', (string) ($_SERVER['HTTP_HOST'] ?? 'ukmipolmed.xo.je'));
+$canonicalHost = preg_replace('/:\\d+$/', '', (string) ($_SERVER['HTTP_HOST'] ?? 'ukmipolmed.my.id'));
 $canonicalBase = 'https://' . $canonicalHost;
 $canonicalUrl = $canonicalBase . '/';
 $logoAbsoluteUrl = $canonicalBase . '/logo-ukmi.png';
@@ -27,7 +27,6 @@ function e($value) {
 	<title><?php echo e($errorTitle); ?> – UKMI POLMED</title>
 	<meta name="description" content="<?php echo e($errorDesc); ?>">
 	<meta name="robots" content="noindex, follow">
-	<link rel="canonical" href="<?php echo e($canonicalUrl); ?>">
 	<link rel="icon" type="image/png" sizes="192x192" href="/logo-ukmi.png">
 	<link rel="icon" type="image/png" sizes="32x32" href="/logo-ukmi.png">
 	<link rel="apple-touch-icon" sizes="180x180" href="/logo-ukmi.png">
@@ -67,5 +66,6 @@ function e($value) {
 			</div>
 		</div>
 	</div>
+<?php require __DIR__ . '/components/bug-report-inject.php'; ?>
 </body>
 </html>

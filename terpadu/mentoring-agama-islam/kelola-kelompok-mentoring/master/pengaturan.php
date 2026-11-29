@@ -366,12 +366,26 @@ if ($record !== null) {
         $detailText = $kesibukan === 'Bekerja'
             ? trim(($detail['profesi_jabatan'] ?? '') . ' — ' . ($detail['instansi_perusahaan'] ?? ''), ' —')
             : trim(($detail['nim'] ?? '') . ' • ' . Academic::formatClass($detail['kelas'] ?? '', $detail['nim'] ?? '') . ' • ' . ($detail['jadwal_kuliah'] ?? ''), ' •');
+        $mentorId = (string)($record['id'] ?? '');
+        $relatedTeams = [];
+        foreach ($master['teams'] ?? [] as $team) {
+            if ((string)($team['mentor_id'] ?? '') === $mentorId) {
+                $teamName = trim((string)($team['nama_tim'] ?? ''));
+                if ($teamName === '') {
+                    $teamName = trim((string)($team['id'] ?? ''));
+                }
+                if ($teamName !== '') {
+                    $relatedTeams[] = $teamName;
+                }
+            }
+        }
         $summaryFields = [
             'Nama Lengkap' => $record['nama_lengkap'] ?? '-',
             'Nomor WhatsApp' => $record['nomor_whatsapp'] ?? '-',
             'Gender' => $record['gender'] ?? '-',
             'Kesibukan' => $kesibukan . ($detailText !== '' ? ' — ' . $detailText : ''),
             'Amanah Organisasi' => $record['amanah_organisasi'] ?? '-',
+            'Tim yang Didampingi' => $relatedTeams !== [] ? implode(', ', $relatedTeams) : '-',
             'Status' => $record['status'] ?? 'Aktif',
         ];
     } elseif ($tipe === 'tim') {
@@ -771,6 +785,7 @@ if ($record !== null) {
         $bioExpiresText = $bioExpires !== '' ? date('d M Y H:i', strtotime($bioExpires)) . ' WIB' : '-';
         ?>
         <?php if ($showBiometricModal): ?>
+        <script>try { localStorage.removeItem('mai_bio_last_method_v1'); } catch (e) {}</script>
         <div class="modal-overlay" id="biometric-modal" aria-hidden="true">
             <div class="modal biometric-modal" role="dialog" aria-modal="true" aria-labelledby="biometric-modal-title">
                 <div class="modal-icon info">&#128279;</div>
@@ -899,12 +914,20 @@ if ($record !== null) {
                                         <td><b><?= $h($row['nama_lengkap'] ?? '-') ?></b><br><small><?= $h($id) ?></small></td>
                                         <td><?= $h($row['nomor_whatsapp'] ?? '-') ?></td>
                                         <td><?= $h($row['status_kesibukan'] ?? '-') ?></td>
-                                        <td><span class="badge-status aktif"><?= $h($row['status'] ?? 'Aktif') ?></span></td>
+                                        <?php
+                                        $mStatus = (string)($row['status'] ?? 'Aktif');
+                                        $mBadge = $mStatus === 'Peringatan' ? 'peringatan' : ($mStatus === 'Tidak Aktif' ? 'tidak_aktif' : 'aktif');
+                                        ?>
+                                        <td><span class="badge-status <?= $mBadge ?>"><?= $h($mStatus) ?></span></td>
                                     <?php elseif ($tipe === 'tim'): ?>
                                         <?= $renderAvatar($row['foto_profil'] ?? null, $row['nama_tim'] ?? '') ?>
                                         <td><b><?= $h($row['nama_tim'] ?? '-') ?></b><br><small><?= $h($id) ?></small></td>
                                         <td><?= $h($mentorNames[$row['mentor_id'] ?? ''] ?? ($row['mentor_id'] ?? '-')) ?></td>
-                                        <td><span class="badge-status aktif"><?= $h($row['status'] ?? 'Aktif') ?></span></td>
+                                        <?php
+                                        $tStatus = (string)($row['status'] ?? 'Aktif');
+                                        $tBadge = $tStatus === 'Peringatan' ? 'peringatan' : ($tStatus === 'Tidak Aktif' ? 'tidak_aktif' : 'aktif');
+                                        ?>
+                                        <td><span class="badge-status <?= $tBadge ?>"><?= $h($tStatus) ?></span></td>
                                     <?php else: ?>
                                         <?php
                                         $statusBadgeClass = ($row['status_keaktifan'] ?? '') === 'Peringatan'
@@ -1000,8 +1023,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 window.Modal.confirm(message, title).then((ok) => {
                     if (ok) proceed();
                 });
-            } else if (window.confirm(message)) {
-                proceed();
             }
         });
     });

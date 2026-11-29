@@ -35,6 +35,11 @@ Prinsip ini bersifat **PERMANEN** dan tidak boleh dihapus/direset.
   bawah `/ukmipolmed.xo.je/htdocs/`.
 - Prinsip ini bersifat **PERMANEN** dan tidak boleh diubah/direset.
 
+## PRINSIP PERMANEN — URL BERSIH TANPA EKSTENSI `.php`
+
+- Semua `fetch()`, `<form action>`, tautan internal, dan endpoint API **WAJIB** menggunakan URL bersih tanpa ekstensi `.php` (contoh: `/bug-report`, bukan `/bug-report.php`) agar tidak terkena redirect `301` yang mengubah `POST` menjadi `GET` dan menghilangkan body request.
+- Di `.htaccess` maupun `router.php`, redirect `301` untuk menghilangkan `.php` **HARUS** hanya berlaku untuk metode `GET` (`REQUEST_METHOD === 'GET'`). Request non-`GET` (seperti `POST`) wajib diteruskan langsung ke file `.php` terkait tanpa redirect.
+
 ## Rujukan
 - Detail audit & temuan lengkap: `TEMUAN.TXT`
 - Panduan konsep SEO (AEO, GEO, longtail, schema, E-E-A-T, content silo,

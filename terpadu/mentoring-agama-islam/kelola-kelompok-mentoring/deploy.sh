@@ -66,6 +66,7 @@ done < <(find . -type f \
     ! -name "deploy.sh" \
     ! -name "*.md" \
     ! -name "PROGRESS.txt" \
+    ! -name "TEMUAN.txt" \
     ! -name ".my-idea.txt" \
     ! -name "clear-cache.php" \
     ! -name "run-local.sh" \

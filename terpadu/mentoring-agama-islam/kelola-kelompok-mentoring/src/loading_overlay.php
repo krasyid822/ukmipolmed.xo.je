@@ -133,12 +133,11 @@ if (!defined('UKMI_LOADING_OVERLAY')) {
     var minVisible = 420;
     var shownAt = Date.now();
     var done = false;
+    var activeOverride = false;
     var hideTimer = null;
-    var limitTimer = null;
 
     function clearTimers() {
         if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
-        if (limitTimer) { clearTimeout(limitTimer); limitTimer = null; }
     }
 
     function ensureAttached() {
@@ -151,6 +150,7 @@ if (!defined('UKMI_LOADING_OVERLAY')) {
         clearTimers();
         ensureAttached();
         done = false;
+        activeOverride = true;
         if (textEl) {
             textEl.textContent = customText || defaultText;
         }
@@ -158,14 +158,7 @@ if (!defined('UKMI_LOADING_OVERLAY')) {
         el.classList.remove('is-hidden');
         el.classList.add('is-visible');
         shownAt = Date.now();
-        limitTimer = setTimeout(function () {
-            if (!done) hide();
-        }, 15000);
     }
-
-    limitTimer = setTimeout(function () {
-        if (!done) hide();
-    }, 15000);
 
     function hide() {
         if (done) return;
@@ -189,7 +182,9 @@ if (!defined('UKMI_LOADING_OVERLAY')) {
     if (document.readyState === 'complete') {
         hide();
     } else {
-        window.addEventListener('load', hide);
+        window.addEventListener('load', function () {
+            if (!activeOverride) hide();
+        });
     }
 
     window.addEventListener('pageshow', function (event) {

@@ -3,7 +3,7 @@
  * Mendukung Offline-First App Shell, Caching API Read, Background Sync, Periodic Sync, dan Push.
  */
 
-const CACHE_VERSION = 'mai-pwa-v20261123-2';
+const CACHE_VERSION = 'mai-pwa-v20261128-1';
 const APP_SHELL_CACHE = `app-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `runtime-${CACHE_VERSION}`;
 const API_CACHE = `api-${CACHE_VERSION}`;
@@ -80,6 +80,10 @@ function isApiRequest(url) {
     return url.pathname.endsWith('/api') || url.pathname.endsWith('/api.php');
 }
 
+function isMediaRequest(url) {
+    return url.pathname.endsWith('/media') || url.pathname.endsWith('/media.php');
+}
+
 function isReadApiRequest(url) {
     if (!isApiRequest(url)) {
         return false;
@@ -131,6 +135,12 @@ self.addEventListener('fetch', (event) => {
         return;
     }
 
+    // 1c. Media dinamis (/media?key=...): biarkan browser menanganinya langsung
+    // agar query ?key= tidak pernah tertukar oleh cache SW dan header Cache-Control dihormati.
+    if (isMediaRequest(url)) {
+        return;
+    }
+
     // 2. Navigasi HTML (index.php / daftar.php): Network-First with Cache Fallback
     if (isNavigationRequest(request)) {
         event.respondWith((async () => {
@@ -170,12 +180,13 @@ self.addEventListener('fetch', (event) => {
         return;
     }
 
-    // 3. Static Assets (CSS, JS, Images): Stale-While-Revalidate (exact URL match + fallback ignoreSearch)
+    // 3. Static Assets (CSS, JS, Images): Stale-While-Revalidate (exact URL match + fallback ignoreSearch untuk /public/assets/)
     event.respondWith((async () => {
         const cache = await caches.open(RUNTIME_CACHE);
+        const isStaticAsset = url.pathname.includes('/public/assets/');
         const cached = await cache.match(request) ||
             await caches.match(request) ||
-            await caches.match(request, { ignoreSearch: true });
+            (isStaticAsset ? await caches.match(request, { ignoreSearch: true }) : null);
         const networkPromise = fetch(request).then((res) => {
             if (res && res.ok) {
                 cache.put(request, res.clone());

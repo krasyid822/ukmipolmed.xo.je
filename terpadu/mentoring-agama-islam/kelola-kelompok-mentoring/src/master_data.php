@@ -590,7 +590,7 @@ class MasterData {
         $data = self::loadAll();
         $teamsByMentor = [];
         foreach ($data['teams'] ?? [] as $t) {
-            if (!is_array($t) || ($t['status'] ?? 'Aktif') !== 'Aktif') {
+            if (!is_array($t) || ($t['status'] ?? 'Aktif') === 'Tidak Aktif') {
                 continue;
             }
             $mId = (string)($t['mentor_id'] ?? '');
@@ -601,7 +601,7 @@ class MasterData {
 
         $result = [];
         foreach ($data['mentors'] ?? [] as $m) {
-            if (!is_array($m) || ($m['status'] ?? 'Aktif') !== 'Aktif') {
+            if (!is_array($m) || ($m['status'] ?? 'Aktif') === 'Tidak Aktif') {
                 continue;
             }
             $id = (string)($m['id'] ?? '');
@@ -701,6 +701,173 @@ class MasterData {
         if (!$result['ok']) {
             error_log('Gagal memperbarui status keaktifan mentee: ' . $result['error']);
         }
+    }
+
+    /**
+     * Evaluasi dan perbarui status peringatan kelompok mentoring & mentornya:
+     * 1. Jika kelompok tidak membuat laporan selama 3 minggu berturut-turut (>= 21 hari),
+     *    status kelompok diubah menjadi 'Peringatan' (pulih ke 'Aktif' jika ada laporan < 21 hari).
+     * 2. Jika seluruh kelompok (non-'Tidak Aktif') yang dikelola mentor berstatus 'Peringatan',
+     *    status mentor diubah menjadi 'Peringatan' (pulih ke 'Aktif' jika ada kelompok 'Aktif').
+     * Status 'Tidak Aktif' tidak pernah ditimpa.
+     *
+     * @return array{ok:bool,changed:bool,teams_warned:array<int,string>,teams_restored:array<int,string>,mentors_warned:array<int,string>,mentors_restored:array<int,string>,error:?string}
+     */
+    public static function syncInactivityWarnings(?\DateTimeImmutable $now = null): array {
+        $today = ($now ?? new \DateTimeImmutable('today'))->setTime(0, 0, 0);
+        $summaries = ReportRepository::summaries();
+
+        $lastByTeamId = [];
+        $lastByTeamName = [];
+        $earliestReportDate = null;
+
+        foreach ($summaries as $s) {
+            $dateStr = (string)($s['tanggal'] ?? '');
+            if ($dateStr === '' && !empty($s['created_at'])) {
+                $dateStr = substr((string)$s['created_at'], 0, 10);
+            }
+            if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateStr)) {
+                continue;
+            }
+
+            if ($earliestReportDate === null || strcmp($dateStr, $earliestReportDate) < 0) {
+                $earliestReportDate = $dateStr;
+            }
+
+            $tid = trim((string)($s['tim_id'] ?? ''));
+            if ($tid !== '' && (!isset($lastByTeamId[$tid]) || strcmp($dateStr, $lastByTeamId[$tid]) > 0)) {
+                $lastByTeamId[$tid] = $dateStr;
+            }
+
+            $tName = mb_strtolower(trim((string)($s['nama_tim'] ?? '')));
+            if ($tName !== '' && (!isset($lastByTeamName[$tName]) || strcmp($dateStr, $lastByTeamName[$tName]) > 0)) {
+                $lastByTeamName[$tName] = $dateStr;
+            }
+        }
+
+        $changed = false;
+        $teamsWarned = [];
+        $teamsRestored = [];
+        $mentorsWarned = [];
+        $mentorsRestored = [];
+
+        $result = self::transaction(static function (array $master) use (
+            $today,
+            $lastByTeamId,
+            $lastByTeamName,
+            $earliestReportDate,
+            &$changed,
+            &$teamsWarned,
+            &$teamsRestored,
+            &$mentorsWarned,
+            &$mentorsRestored
+        ): ?array {
+            foreach ($master['teams'] as $i => $team) {
+                if (!is_array($team)) {
+                    continue;
+                }
+                $currentStatus = (string)($team['status'] ?? 'Aktif');
+                if ($currentStatus === 'Tidak Aktif') {
+                    continue;
+                }
+
+                $teamId = (string)($team['id'] ?? '');
+                $teamNameKey = mb_strtolower(trim((string)($team['nama_tim'] ?? '')));
+                $lastDateStr = $lastByTeamId[$teamId] ?? ($lastByTeamName[$teamNameKey] ?? '');
+
+                $refDateStr = '';
+                if ($lastDateStr !== '') {
+                    $refDateStr = $lastDateStr;
+                } elseif (!empty($team['created_at'])) {
+                    $candidate = substr((string)$team['created_at'], 0, 10);
+                    if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $candidate)) {
+                        $refDateStr = $candidate;
+                    }
+                } elseif ($earliestReportDate !== null) {
+                    $refDateStr = $earliestReportDate;
+                }
+
+                $isOverdue = false;
+                if ($refDateStr !== '') {
+                    $refDate = \DateTimeImmutable::createFromFormat('!Y-m-d', $refDateStr);
+                    if ($refDate !== false) {
+                        $days = (int)$refDate->diff($today)->format('%r%a');
+                        $isOverdue = $days >= 21;
+                    }
+                }
+
+                if ($isOverdue && $currentStatus === 'Aktif') {
+                    $master['teams'][$i]['status'] = 'Peringatan';
+                    $changed = true;
+                    $teamsWarned[] = $teamId;
+                } elseif (!$isOverdue && $currentStatus === 'Peringatan') {
+                    $master['teams'][$i]['status'] = 'Aktif';
+                    $changed = true;
+                    $teamsRestored[] = $teamId;
+                }
+            }
+
+            $teamsByMentor = [];
+            foreach ($master['teams'] as $team) {
+                if (!is_array($team) || ($team['status'] ?? 'Aktif') === 'Tidak Aktif') {
+                    continue;
+                }
+                $mId = (string)($team['mentor_id'] ?? '');
+                if ($mId !== '') {
+                    $teamsByMentor[$mId][] = $team;
+                }
+            }
+
+            foreach ($master['mentors'] as $i => $mentor) {
+                if (!is_array($mentor)) {
+                    continue;
+                }
+                $currentStatus = (string)($mentor['status'] ?? 'Aktif');
+                if ($currentStatus === 'Tidak Aktif') {
+                    continue;
+                }
+
+                $mentorId = (string)($mentor['id'] ?? '');
+                $managedTeams = $teamsByMentor[$mentorId] ?? [];
+                if ($managedTeams === []) {
+                    continue;
+                }
+
+                $allWarned = true;
+                foreach ($managedTeams as $t) {
+                    if (($t['status'] ?? 'Aktif') !== 'Peringatan') {
+                        $allWarned = false;
+                        break;
+                    }
+                }
+
+                if ($allWarned && $currentStatus !== 'Peringatan') {
+                    $master['mentors'][$i]['status'] = 'Peringatan';
+                    $changed = true;
+                    $mentorsWarned[] = $mentorId;
+                } elseif (!$allWarned && $currentStatus === 'Peringatan') {
+                    $master['mentors'][$i]['status'] = 'Aktif';
+                    $changed = true;
+                    $mentorsRestored[] = $mentorId;
+                }
+            }
+
+            return $changed ? $master : null;
+        }, 'inactivity-warning');
+
+        if (!$result['ok']) {
+            error_log('Gagal menyinkronkan status peringatan: ' . ($result['error'] ?? 'unknown'));
+        }
+
+        return [
+            'ok' => $result['ok'],
+            'changed' => $changed,
+            'teams_warned' => $teamsWarned,
+            'teams_restored' => $teamsRestored,
+            'mentors_warned' => $mentorsWarned,
+            'mentors_restored' => $mentorsRestored,
+            'error' => $result['error'] ?? null,
+        ];
     }
 
     private static function fetchVersion(array $entry): ?array {

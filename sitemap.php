@@ -43,13 +43,27 @@ function sitemap_urls($baseUrl = SITEMAP_BASE_URL, $storePath = null)
         }
     }
     $activePostCount = 0;
+    $authorHasActivePost = [];
     foreach ($posts as $p) {
         if (!is_array($p)) continue;
         $slug = trim((string) ($p['slug'] ?? ''));
         if ($slug === '' || strlen($slug) < 3 || !preg_match('/^[a-z0-9-]+$/', $slug) || !empty($p['archived'])) {
             continue;
         }
+        $bodyRaw = (string) ($p['body'] ?? '');
+        if ($bodyRaw === '' && function_exists('data_store_post_read')) {
+            $fullPost = data_store_post_read($slug);
+            if (is_array($fullPost)) {
+                $bodyRaw = (string) ($fullPost['body'] ?? '');
+            }
+        }
+        $wordCount = str_word_count(trim(strip_tags($bodyRaw)));
+        if ($wordCount < 20) {
+            continue;
+        }
         $activePostCount++;
+        $aid = trim((string) ($p['author_id'] ?? ''));
+        $authorHasActivePost[$aid] = true;
         $urls[] = [
             'loc' => $baseUrl . '/blog/' . $slug,
             'lastmod' => sitemap_lastmod($p),
@@ -62,13 +76,16 @@ function sitemap_urls($baseUrl = SITEMAP_BASE_URL, $storePath = null)
     }
 
     $urls[] = ['loc' => $baseUrl . '/faq', 'lastmod' => $today, 'changefreq' => 'monthly', 'priority' => '0.5'];
-    $urls[] = ['loc' => $baseUrl . '/penulis/admin', 'lastmod' => $today, 'changefreq' => 'monthly', 'priority' => '0.4'];
+    if (!empty($authorHasActivePost[''])) {
+        $urls[] = ['loc' => $baseUrl . '/penulis/admin', 'lastmod' => $today, 'changefreq' => 'monthly', 'priority' => '0.4'];
+    }
     if (is_readable(__DIR__ . '/authors_helper.php')) {
         require_once __DIR__ . '/authors_helper.php';
         if (function_exists('authors_all')) {
             foreach (authors_all() as $a) {
                 $uname = trim((string) ($a['username'] ?? ''));
-                if ($uname !== '') {
+                $aid = trim((string) ($a['id'] ?? ''));
+                if ($uname !== '' && $aid !== '' && !empty($authorHasActivePost[$aid])) {
                     $urls[] = ['loc' => $baseUrl . '/penulis/' . rawurlencode($uname), 'lastmod' => $today, 'changefreq' => 'monthly', 'priority' => '0.4'];
                 }
             }

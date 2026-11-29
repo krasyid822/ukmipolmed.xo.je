@@ -538,9 +538,12 @@ $err = match ((string)($_GET['error'] ?? '')) {
                     <?= $h($reg['gender'] ?? '-') ?> &bull; Mendaftar <?= !empty($reg['created_at']) ? $h(date('d M Y H:i', strtotime((string)$reg['created_at']))) : '-' ?>
                 </div>
                 <?php if ($waNumber !== ''): ?>
-                    <div style="margin-top: 8px;">
+                    <div style="margin-top: 8px; display: flex; gap: 8px; flex-wrap: wrap;">
                         <a href="https://wa.me/<?= $h($waNumber) ?>" target="_blank" rel="noopener noreferrer" class="btn-action" style="display:inline-flex; padding: 6px 12px; min-height: 0; font-size: 0.8rem;">
                             Hubungi via WhatsApp &nearr;
+                        </a>
+                        <a href="https://api.whatsapp.com/send?phone=<?= $h($waNumber) ?>" data-wa-business="<?= $h($waNumber) ?>" target="_blank" rel="noopener noreferrer" class="btn-action" style="display:inline-flex; padding: 6px 12px; min-height: 0; font-size: 0.8rem;">
+                            WhatsApp Business &nearr;
                         </a>
                     </div>
                 <?php endif; ?>
@@ -774,9 +777,22 @@ document.addEventListener('DOMContentLoaded', () => {
                 window.Modal.confirm(message, title).then((ok) => {
                     if (ok) proceed();
                 });
-            } else if (window.confirm(message)) {
-                proceed();
             }
+        });
+    });
+
+    document.querySelectorAll('a[data-wa-business]').forEach((link) => {
+        link.addEventListener('click', (event) => {
+            if (!/Android/i.test(navigator.userAgent)) {
+                return;
+            }
+            const phone = link.getAttribute('data-wa-business') || '';
+            if (!phone) {
+                return;
+            }
+            event.preventDefault();
+            const fallbackUrl = 'https://api.whatsapp.com/send?phone=' + encodeURIComponent(phone);
+            window.location.href = `intent://send?phone=${encodeURIComponent(phone)}#Intent;scheme=whatsapp;package=com.whatsapp.w4b;S.browser_fallback_url=${encodeURIComponent(fallbackUrl)};end`;
         });
     });
 

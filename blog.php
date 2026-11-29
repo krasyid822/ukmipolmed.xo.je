@@ -4,6 +4,7 @@ require_once __DIR__ . '/assessments_helper.php';
 require_once __DIR__ . '/s3_helper.php';
 require_once __DIR__ . '/store.php';
 require_once __DIR__ . '/seo_corrector_helper.php';
+require_once __DIR__ . '/embed_meta_helper.php';
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'upload_sticker') {
 	require __DIR__ . '/components/blog-komentar.php';
 }
@@ -54,6 +55,15 @@ $posts = array_values($activePosts);
 function e($value)
 {
 	return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
+}
+
+function render_local_time($raw): string
+{
+	$raw = trim((string) $raw);
+	if ($raw === '') return '-';
+	$ts = strtotime($raw);
+	if ($ts === false) return e($raw);
+	return '<time datetime="' . e(gmdate('c', $ts)) . '" class="js-local-time" title="' . e($raw) . '">' . e(date('d M Y, H:i', $ts)) . '</time>';
 }
 
 function convert_lists($text)
@@ -174,9 +184,9 @@ $posts = array_map(function ($post) use ($baseUrl) {
 	$updated = $post['updated_at'] ?? $created;
 	$bodyHtml = render_markdown($body);
 	if ($summary !== '') {
-		$summaryText = markdown_to_plain($summary);
+		$summaryText = embed_meta_replace_tokens_plain(markdown_to_plain($summary), $post);
 	} else {
-		$summaryText = markdown_to_plain($body);
+		$summaryText = embed_meta_replace_tokens_plain(markdown_to_plain($body), $post);
 		if (function_exists('mb_substr')) {
 			$summaryText = mb_substr($summaryText, 0, 180, 'UTF-8');
 		} else {
@@ -184,6 +194,9 @@ $posts = array_map(function ($post) use ($baseUrl) {
 		}
 		$summaryText = trim($summaryText);
 	}
+	$embedMeta = (!empty($post['embed_meta']) && is_array($post['embed_meta']))
+		? $post['embed_meta']
+		: embed_meta_for_post_flat($post);
 	return [
 		'title' => $title ?: 'Tanpa judul',
 		'slug' => $slug,
@@ -198,8 +211,11 @@ $posts = array_map(function ($post) use ($baseUrl) {
 		'ig_embed_fix' => !empty($post['ig_embed_fix']),
 		'gdrive_folder' => preg_replace('/[^A-Za-z0-9_-]/', '', (string) ($post['gdrive_folder'] ?? '')),
 		'gdrive_view' => (($post['gdrive_view'] ?? 'grid') === 'list') ? 'list' : 'grid',
+		'gdrive_folders' => (!empty($post['gdrive_folders']) && is_array($post['gdrive_folders'])) ? $post['gdrive_folders'] : [],
+		'embed_tokens_v2' => !empty($post['embed_tokens_v2']),
 		'embeds' => $embedList,
 		'embed_enabled' => $embedEnabled,
+		'embed_meta' => $embedMeta,
 		'comments' => isset($post['comments']) && is_array($post['comments']) ? $post['comments'] : [],
 		'created_at' => $created,
 		'updated_at' => $updated,
@@ -226,7 +242,9 @@ if ($filterSlug !== '') {
 }
 
 usort($posts, function ($a, $b) {
-	return strcmp($b['created_at'] ?? '', $a['created_at'] ?? '');
+	$ta = strtotime((string) ($a['created_at'] ?? '')) ?: 0;
+	$tb = strtotime((string) ($b['created_at'] ?? '')) ?: 0;
+	return $tb <=> $ta;
 });
 
 require __DIR__ . '/components/blog-komentar.php';
@@ -234,6 +252,7 @@ require __DIR__ . '/components/blog-komentar.php';
 // Process comment submission (POST)
 $comment_error = null;
 $comment_success = null;
+$commentCsrf = ($filterSlug !== '') ? comment_csrf_token() : '';
 
 // Handle delete comment action
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'delete_comment') {
@@ -367,6 +386,7 @@ $metaRobots = ($isNotFound || $isSearch)
 	: 'index, follow, max-snippet:-1, max-image-preview:large';
 
 require_once __DIR__ . '/seo_corrector_helper.php';
+require_once __DIR__ . '/embed_meta_helper.php';
 $postAuthor = null;
 $postWordCount = 0;
 if ($filterSlug !== '' && count($posts) === 1) {
@@ -408,8 +428,10 @@ if ($filterSlug !== '' && count($posts) === 1) {
 <head>
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
+	<?php if (!$isNotFound && !$isSearch): ?>
 	<link rel="alternate" hreflang="id" href="<?php echo e($metaUrl); ?>">
 	<link rel="alternate" hreflang="x-default" href="<?php echo e($metaUrl); ?>">
+	<?php endif; ?>
 	<title><?php echo e($metaTitle); ?></title>
 	<link rel="icon" type="image/png" sizes="192x192" href="/logo-ukmi.png">
 	<link rel="icon" type="image/png" sizes="32x32" href="/logo-ukmi.png">
@@ -420,7 +442,9 @@ if ($filterSlug !== '' && count($posts) === 1) {
 	<meta name="description" content="<?php echo e($metaDesc); ?>">
 	<meta name="keywords" content="blog UKMI POLMED, kegiatan UKMI POLMED, berita dakwah kampus Medan, mentoring Islam POLMED">
 	<meta name="robots" content="<?php echo e($metaRobots); ?>">
+	<?php if (!$isNotFound): ?>
 	<link rel="canonical" href="<?php echo e($metaUrl); ?>">
+	<?php endif; ?>
 	<meta property="og:locale" content="id_ID">
 	<meta property="og:site_name" content="UKMI POLMED">
 	<?php if (!empty($fbAppId)): ?>
@@ -450,8 +474,8 @@ if ($filterSlug !== '' && count($posts) === 1) {
 		'image' => $metaImage,
 		'inLanguage' => 'id-ID',
 		'wordCount' => $postWordCount,
-		'datePublished' => $posts[0]['created_at'] ?? '',
-		'dateModified' => $posts[0]['updated_at'] ?? $posts[0]['created_at'] ?? '',
+		'datePublished' => (($pubTs = strtotime((string) ($posts[0]['created_at'] ?? ''))) !== false) ? date('c', $pubTs) : ($posts[0]['created_at'] ?? ''),
+		'dateModified' => (($modTs = strtotime((string) ($posts[0]['updated_at'] ?? $posts[0]['created_at'] ?? ''))) !== false) ? date('c', $modTs) : ($posts[0]['updated_at'] ?? $posts[0]['created_at'] ?? ''),
 		'author' => (($posts[0]['author_id'] ?? '') !== '' && is_array($postAuthor))
 			? ['@type' => 'Person', 'name' => $postAuthor['pen_name'], 'url' => $publicBase . $postAuthor['url']]
 			: ['@type' => 'Organization', 'name' => $postAuthor['pen_name'] ?? 'UKMI POLMED', 'url' => $publicBase . '/penulis/admin'],
@@ -512,20 +536,20 @@ if ($filterSlug !== '' && count($posts) === 1) {
 		<?php elseif ($filterSlug !== '' && count($posts) === 1): ?>
 			<div class="article">
 				<h1><?php echo e($posts[0]['title']); ?></h1>
-					<div class="meta">Dipublikasikan: <?php echo e($posts[0]['created_at'] ?: '-'); ?><?php if (!empty($posts[0]['updated_at'])): ?> · Diubah: <?php echo e($posts[0]['updated_at']); ?><?php endif; ?> · Views: <span id="blog-views-inline">-</span></div>
+					<div class="meta">Dipublikasikan: <?php echo render_local_time($posts[0]['created_at'] ?? ''); ?><?php if (!empty($posts[0]['updated_at'])): ?> · Diubah: <?php echo render_local_time($posts[0]['updated_at']); ?><?php endif; ?> · Views: <span id="blog-views-inline">-</span></div>
 				<?php $__author = author_display($posts[0]['author_id'] ?? '', (string) ($config['yel_yel'] ?? '')); ?>
 				<div class="byline" style="display:flex;align-items:center;gap:10px;margin:6px 0 12px;">
 					<a href="<?php echo e($__author['url']); ?>" style="display:flex;align-items:center;gap:8px;text-decoration:none;color:inherit;">
-						<img src="<?php echo e($__author['avatar']); ?>" alt="Avatar <?php echo e($__author['pen_name']); ?>" style="width:28px;height:28px;border-radius:50%;object-fit:cover;border:1px solid var(--stroke);">
+						<img src="<?php echo e($__author['avatar']); ?>" alt="Avatar <?php echo e($__author['pen_name']); ?>" width="28" height="28" decoding="async" style="width:28px;height:28px;border-radius:50%;object-fit:cover;border:1px solid var(--stroke);">
 						<span style="font-size:14px;color:var(--muted);">oleh <strong style="color:var(--text);"><?php echo e($__author['pen_name']); ?></strong></span>
 					</a>
 				</div>
 				<?php $articleImage = !empty($posts[0]['image_data']) ? $posts[0]['image_data'] : ($posts[0]['image'] ?? ''); ?>
 				<?php if ($articleImage !== ''): ?>
-					<div style="margin:10px 0 14px;"><img src="<?php echo e($articleImage); ?>" alt="Gambar <?php echo e($posts[0]['title']); ?>" style="width:100%; max-height:420px; object-fit:cover; object-position: <?php echo (int) ($posts[0]['focal_x'] ?? 50); ?>% <?php echo (int) ($posts[0]['focal_y'] ?? 50); ?>%; border-radius:12px; border:1px solid var(--stroke);"></div>
+					<div style="margin:10px 0 14px;"><img src="<?php echo e($articleImage); ?>" alt="Gambar <?php echo e($posts[0]['title']); ?>" fetchpriority="high" decoding="async" style="width:100%; max-height:420px; object-fit:cover; object-position: <?php echo (int) ($posts[0]['focal_x'] ?? 50); ?>% <?php echo (int) ($posts[0]['focal_y'] ?? 50); ?>%; border-radius:12px; border:1px solid var(--stroke);"></div>
 				<?php endif; ?>
 				<?php
-				$igFix = !empty($posts[0]['ig_embed_fix']);
+				$igFix = true;
 				$aBody = (string) ($posts[0]['body_html'] ?? '');
 				if (empty($posts[0]['embed_tokens_v2']) && strpos($aBody, '[[EMBED0]]') === false) {
 					$aBody = preg_replace_callback('/\[\[EMBED(\d+)\]\]/', function ($m) { return '[[EMBED' . ((int) $m[1] - 1) . ']]'; }, $aBody);
@@ -539,8 +563,10 @@ if ($filterSlug !== '' && count($posts) === 1) {
 					$gds[] = ['id' => $posts[0]['gdrive_folder'], 'view' => $posts[0]['gdrive_view'] ?? 'grid'];
 				}
 				$placedE = [];
+				$embedScriptHosts = comment_embed_script_hosts(is_array($config['embed_script_allowlist'] ?? null) ? $config['embed_script_allowlist'] : []);
+				$embedSanitizeOpts = ['allow_scripts' => true, 'script_hosts' => $embedScriptHosts, 'max_length' => 50000];
 				foreach ($embeds as $i => $emb) {
-					$emb = comment_embed_sanitize(trim((string) $emb));
+					$emb = comment_embed_sanitize(trim((string) $emb), $embedSanitizeOpts);
 					if ($emb === '') continue;
 					$token = '[[EMBED' . $i . ']]';
 					if (strpos($aBody, $token) !== false) {
@@ -557,7 +583,7 @@ if ($filterSlug !== '' && count($posts) === 1) {
 					if (strpos($aBody, $token) !== false) { $aBody = str_replace($token, $html, $aBody); $placedG[$j] = true; }
 				}
 				foreach ($embeds as $i => $emb) {
-					$emb = comment_embed_sanitize(trim((string) $emb));
+					$emb = comment_embed_sanitize(trim((string) $emb), $embedSanitizeOpts);
 					if ($emb === '' || !empty($placedE[$i])) continue;
 					$aBody .= "\n" . '<div class="embed-box' . ($igFix ? ' instagram-embed-wrapper' : '') . '">' . $emb . '</div>';
 				}
@@ -665,7 +691,7 @@ if ($filterSlug !== '' && count($posts) === 1) {
 			<?php
 			// Separate comments UI into its own card below the article
 			$postSlug = $posts[0]['slug'] ?? '';
-			$commentCsrf = comment_csrf_token();
+			if (empty($commentCsrf)) $commentCsrf = comment_csrf_token();
 			$allComments = !empty($posts[0]['comments']) && is_array($posts[0]['comments']) ? $posts[0]['comments'] : [];
 			$comments = comment_filter_visible($allComments);
 			?>
@@ -687,11 +713,11 @@ if ($filterSlug !== '' && count($posts) === 1) {
 							<?php if ($__edited): ?>
 								<?php $__adminPenName = author_display('')['pen_name']; ?>
 								<a class="comment-edited-badge" href="/tentang-badge" target="_blank" rel="noopener" title="Komentar ini disunting oleh <?php echo e($__adminPenName); ?>. Klik untuk penjelasan badge.">
-									<img src="/badge-diedit-admin.svg" alt="Badge Diedit oleh <?php echo e($__adminPenName); ?>" width="42" height="42" loading="lazy">
+									<img src="/badge-diedit-admin.svg" alt="Badge Diedit oleh <?php echo e($__adminPenName); ?>" width="42" height="42" loading="lazy" decoding="async">
 								</a>
 							<?php endif; ?>
 							<div style="font-size:13px;color:var(--muted);margin-bottom:6px;">
-								<?php echo htmlspecialchars($c['created_at'] ?? '-', ENT_QUOTES, 'UTF-8'); ?>
+								<?php echo render_local_time($c['created_at'] ?? ''); ?>
 								<span style="margin-left:10px;">
 									<a href="#" class="reply-btn" data-parent-id="<?php echo htmlspecialchars($c['id'] ?? '', ENT_QUOTES, 'UTF-8'); ?>" style="font-size:13px;color:var(--accent);">Balas</a>
 								</span>
@@ -711,7 +737,7 @@ if ($filterSlug !== '' && count($posts) === 1) {
 							<?php $cSticker = comment_sticker_key($c['sticker'] ?? ''); ?>
 							<?php if ($cSticker !== ''): ?>
 								<div class="comment-sticker-wrap">
-									<img class="comment-sticker" src="<?php echo e(s3_to_relative_url(s3_photo_url($cSticker))); ?>" alt="Stiker komentar dari <?php echo e($c['name'] ?? 'pengunjung'); ?>" loading="lazy">
+									<img class="comment-sticker" src="<?php echo e(s3_to_relative_url(s3_photo_url($cSticker))); ?>" alt="Stiker komentar dari <?php echo e($c['name'] ?? 'pengunjung'); ?>" width="220" height="220" loading="lazy" decoding="async">
 								</div>
 							<?php endif; ?>
 							<?php $cEmbed = comment_embed_sanitize($c['embed'] ?? ''); ?>
@@ -763,12 +789,13 @@ if ($filterSlug !== '' && count($posts) === 1) {
 					<a class="card" href="/blog/<?php echo urlencode($post['slug'] ?? ''); ?>" style="text-decoration:none; color:inherit; display:block;">
 						<?php if (!empty($post['image'])): ?>
 							<div style="margin:-6px -6px 10px; overflow:hidden; border-radius:10px; border:1px solid var(--stroke);">
-								<img src="<?php echo e($post['image']); ?>" alt="Gambar <?php echo e($post['title']); ?>" loading="lazy" decoding="async" style="width:100%; height:180px; object-fit:cover; display:block; object-position: <?php echo (int) ($post['focal_x'] ?? 50); ?>% <?php echo (int) ($post['focal_y'] ?? 50); ?>%;">
+								<img src="<?php echo e($post['image']); ?>" alt="Gambar <?php echo e($post['title']); ?>" width="400" height="180" loading="lazy" decoding="async" style="width:100%; height:180px; object-fit:cover; display:block; object-position: <?php echo (int) ($post['focal_x'] ?? 50); ?>% <?php echo (int) ($post['focal_y'] ?? 50); ?>%;">
 							</div>
 						<?php endif; ?>
 						<h3><?php echo e($post['title']); ?></h3>
-						<div class="meta">Dipublikasikan: <?php echo e($post['created_at'] ?: '-'); ?></div>
+						<div class="meta">Dipublikasikan: <?php echo render_local_time($post['created_at'] ?? ''); ?></div>
 						<div class="summary"><?php echo e($post['summary']); ?></div>
+						<?php if (!empty($post['embed_meta'])): ?><?php echo embed_meta_render_card_badges($post['embed_meta']); ?><?php endif; ?>
 					</a>
 				<?php endforeach; ?>
 			</div>
@@ -778,17 +805,19 @@ if ($filterSlug !== '' && count($posts) === 1) {
 					<a class="card" href="/blog/<?php echo urlencode($post['slug'] ?? ''); ?>" style="text-decoration:none; color:inherit; display:block;">
 						<?php if (!empty($post['image'])): ?>
 							<div style="margin:-6px -6px 10px; overflow:hidden; border-radius:10px; border:1px solid var(--stroke);">
-								<img src="<?php echo e($post['image']); ?>" alt="Gambar <?php echo e($post['title']); ?>" loading="lazy" decoding="async" style="width:100%; height:180px; object-fit:cover; display:block; object-position: <?php echo (int) ($post['focal_x'] ?? 50); ?>% <?php echo (int) ($post['focal_y'] ?? 50); ?>%;">
+								<img src="<?php echo e($post['image']); ?>" alt="Gambar <?php echo e($post['title']); ?>" width="400" height="180" loading="lazy" decoding="async" style="width:100%; height:180px; object-fit:cover; display:block; object-position: <?php echo (int) ($post['focal_x'] ?? 50); ?>% <?php echo (int) ($post['focal_y'] ?? 50); ?>%;">
 							</div>
 						<?php endif; ?>
 						<h3><?php echo e($post['title']); ?></h3>
-						<div class="meta">Dipublikasikan: <?php echo e($post['created_at'] ?: '-'); ?></div>
+						<div class="meta">Dipublikasikan: <?php echo render_local_time($post['created_at'] ?? ''); ?></div>
 						<div class="summary"><?php echo e($post['summary']); ?></div>
+						<?php if (!empty($post['embed_meta'])): ?><?php echo embed_meta_render_card_badges($post['embed_meta']); ?><?php endif; ?>
 					</a>
 				<?php endforeach; ?>
 			</div>
 		<?php endif; ?>
 	</div>
 	<?php require __DIR__ . '/components/blog-scripts.php'; ?>
+<?php require __DIR__ . '/components/bug-report-inject.php'; ?>
 </body>
 </html>

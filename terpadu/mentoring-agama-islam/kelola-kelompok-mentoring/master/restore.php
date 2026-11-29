@@ -290,8 +290,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 window.Modal.confirm(message, title).then((ok) => {
                     if (ok) proceed();
                 });
-            } else if (window.confirm(message)) {
-                proceed();
             }
         });
     });

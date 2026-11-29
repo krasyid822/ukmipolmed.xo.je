@@ -452,7 +452,7 @@
                             if (window.Modal) {
                                 Modal.error(msg);
                             } else {
-                                alert(msg);
+                                console.error(msg);
                             }
                         }
                     } catch (networkErr) {

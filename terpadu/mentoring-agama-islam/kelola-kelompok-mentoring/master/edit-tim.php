@@ -162,7 +162,7 @@ $mentorIds = array_column($filteredMaster['mentors'] ?? [], 'nama_lengkap', 'id'
                 <div class="form-group">
                     <label>Status Tim:</label>
                     <select name="status" class="form-control">
-                        <?php foreach (['Aktif', 'Non-aktif'] as $status): ?>
+                        <?php foreach (['Aktif', 'Peringatan', 'Tidak Aktif'] as $status): ?>
                             <option value="<?= $h($status) ?>" <?= ($team['status'] ?? 'Aktif') === $status ? 'selected' : '' ?>><?= $h($status) ?></option>
                         <?php endforeach; ?>
                     </select>

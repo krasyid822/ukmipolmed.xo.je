@@ -8,6 +8,17 @@ RewriteEngine On
     Header always set Referrer-Policy "strict-origin-when-cross-origin"
 </IfModule>
 
+# Blokir akses HTTP ke dotfile (.netrc, .htaccess, .my-idea.txt) & berkas internal
+<FilesMatch "(^\.(?!well-known)|(\.(sh|txt|md|bak|log|lock|tmp|keystore|jks))$)">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order Allow,Deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
 # PWA: MIME type manifest & header Service Worker
 AddType application/manifest+json .webmanifest
 <FilesMatch "^sw\.js$">

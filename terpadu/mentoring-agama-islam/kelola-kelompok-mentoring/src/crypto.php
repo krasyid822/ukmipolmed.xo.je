@@ -75,11 +75,23 @@ class Crypto {
         string $tagB64,
         bool $isRawCiphertext = false
     ): ?array {
-        $key = base64_decode($keyB64);
-        $iv = base64_decode($ivB64);
-        $tag = base64_decode($tagB64);
+        $key = base64_decode($keyB64, true);
+        $iv = base64_decode($ivB64, true);
+        $tag = base64_decode($tagB64, true);
 
-        $ciphertext = $isRawCiphertext ? $ciphertextRawOrB64 : base64_decode($ciphertextRawOrB64);
+        $ciphertext = $isRawCiphertext ? $ciphertextRawOrB64 : base64_decode($ciphertextRawOrB64, true);
+
+        if (
+            $key === false
+            || $iv === false
+            || $tag === false
+            || $ciphertext === false
+            || strlen($key) !== self::KEY_LENGTH
+            || strlen($iv) !== self::IV_LENGTH
+            || strlen($tag) !== self::TAG_LENGTH
+        ) {
+            return null;
+        }
 
         $decryptedGz = openssl_decrypt(
             $ciphertext,

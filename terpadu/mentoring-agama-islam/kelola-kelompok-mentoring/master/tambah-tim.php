@@ -88,6 +88,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'nama_tim' => $namaTim,
             'mentor_id' => $mentorId,
             'status' => 'Aktif',
+            'created_at' => date('c'),
         ];
 
         return $master;

@@ -63,44 +63,14 @@ $h = static fn($value): string => htmlspecialchars((string)$value, ENT_QUOTES);
     <title>Pendaftaran Biometrik — <?= $h($entity['entity_name']) ?></title>
     <link rel="icon" type="image/jpeg" href="<?= $h($appBase) ?>public/assets/img/favicon.jpeg">
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/style.css?v=4">
-    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/biometric.css?v=6">
+    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/style.css?v=9">
+    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/biometric.css?v=8">
     <style>
-        .setup-page { max-width: 480px; margin: 32px auto; }
-        .setup-card { background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 16px; padding: 26px; }
-        .setup-badge { display: inline-flex; gap: 8px; align-items: center; padding: 6px 12px; border-radius: 999px; font-size: 0.78rem; font-weight: 700; background: rgba(2, 132, 199, 0.12); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.3); margin-bottom: 14px; }
-        .pattern-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 16px 0; aspect-ratio: 1; }
-        .pattern-dot { width: 100%; aspect-ratio: 1; border-radius: 50%; background: #0b1120; border: 2px solid #334155; position: relative; cursor: pointer; transition: all 0.15s; }
-        .pattern-dot.active { background: #38bdf8; border-color: #38bdf8; box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.25); }
-        .pattern-dot.active path { stroke: #ffffff; }
-        .pattern-trail { position: absolute; inset: 0; pointer-events: none; border-radius: 50%; stroke: #38bdf8; stroke-width: 3; fill: none; opacity: 0; transition: opacity 0.15s; }
-        .pattern-trail.draw { opacity: 1; }
-        .pattern-index { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 0.75rem; font-weight: 700; color: var(--text-muted); pointer-events: none; z-index: 2; }
-        .pattern-dot.active .pattern-index { color: #ffffff; }
         .webauthn-btn { width: 100%; padding: 14px; border-radius: 10px; border: 2px dashed #334155; background: #0b1120; color: #cbd5e1; font-size: 0.9rem; font-weight: 600; font-family: inherit; cursor: pointer; margin-bottom: 10px; transition: all 0.2s; }
         .webauthn-btn:not(:disabled):hover { border-color: #38bdf8; color: #38bdf8; background: rgba(56, 189, 248, 0.08); }
         .webauthn-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-        .method-label { font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; margin: 18px 0 8px; display: block; }
-        .pattern-value { font-family: 'JetBrains Mono', monospace; font-size: 0.85rem; color: #38bdf8; word-break: break-all; }
         .hint { font-size: 0.82rem; color: var(--text-muted); margin-top: 8px; }
         .expires { font-size: 0.78rem; color: #94a3b8; margin-top: 12px; }
-
-        @media (max-width: 480px) {
-            .setup-page { max-width: 100%; margin: 16px auto; padding: 0 10px; }
-            .setup-card { padding: 16px; border-radius: 12px; }
-            .setup-badge { font-size: 0.75rem; padding: 5px 10px; margin-bottom: 10px; }
-            .pattern-grid { gap: 8px; max-width: 180px; margin: 10px 0; }
-            .pattern-dot { min-width: 44px; min-height: 44px; }
-            .webauthn-btn { padding: 12px; font-size: 0.88rem; margin-bottom: 8px; }
-            .method-label { margin: 14px 0 7px; font-size: 0.75rem; }
-            .pattern-value { font-size: 0.8rem; }
-            .hint { font-size: 0.78rem; margin-top: 6px; }
-        }
-        @media (max-width: 360px) {
-            .pattern-grid { max-width: 150px; gap: 7px; }
-            .pattern-dot { min-width: 40px; min-height: 40px; }
-            .webauthn-btn { font-size: 0.85rem; }
-        }
     </style>
 </head>
 <body>
@@ -119,38 +89,48 @@ $h = static fn($value): string => htmlspecialchars((string)$value, ENT_QUOTES);
         <span class="setup-badge">Link sekali pakai • berlaku hingga <?= $h(date('d M Y H:i', strtotime($setup['expires_at']))) ?> WIB</span>
 
         <div class="card setup-card">
-            <p style="color: var(--text-muted); font-size: 0.88rem; margin-bottom: 18px;">
-                Pilih cara pendaftaran data biometrik Anda. Gunakan sidik jari/wajah jika sensor tersedia,
-                atau pola 3×3 sebagai cara konvensional.
+            <p style="color: var(--text-muted); font-size: 0.88rem; margin-bottom: 14px;">
+                Pilih <b>salah satu</b> metode verifikasi berikut (cukup daftarkan salah satu):
             </p>
 
-            <div class="method-group">
-                <span class="method-label">Biometrik Perangkat</span>
-                <button type="button" class="webauthn-btn" id="btnWebauthn" disabled>
-                    <span id="webauthn-label">Memeriksa sensor biometrik...</span>
+            <div class="biometric-choice-grid" style="margin-bottom: 16px;">
+                <button type="button" class="biometric-choice-card" id="tabPattern" aria-pressed="false">
+                    <span class="biometric-choice-icon">🔢</span>
+                    <span class="biometric-choice-title">Pola 3×3</span>
+                    <span class="biometric-choice-desc">Gambar pola 3×3 sebagai kunci</span>
                 </button>
-                <p class="hint">Menggunakan fingerprint atau wajah (WebAuthn). Dihasilkan oleh perangkat Anda.</p>
+                <button type="button" class="biometric-choice-card" id="tabWebauthn" aria-pressed="false" disabled>
+                    <span class="biometric-choice-icon">👆</span>
+                    <span class="biometric-choice-title">Biometrik / Passkey</span>
+                    <span class="biometric-choice-desc" id="tabWebauthnDesc">Memeriksa sensor...</span>
+                </button>
             </div>
 
-            <div class="method-group">
-                <span class="method-label">Pola 3×3 (Konvensional)</span>
+            <div class="method-group" id="panelWebauthn" style="display: none;">
+                <span class="method-label">Pendaftaran Biometrik Perangkat</span>
+                <button type="button" class="webauthn-btn" id="btnWebauthn" disabled>
+                    <span id="webauthn-label">Aktifkan &amp; Daftarkan Sensor (WebAuthn)</span>
+                </button>
+                <p class="hint">Menggunakan fingerprint atau wajah (WebAuthn) yang tersimpan di perangkat Anda.</p>
+            </div>
+
+            <div class="method-group" id="panelPattern" style="display: none;">
+                <span class="method-label">Pendaftaran Pola 3×3</span>
                 <div class="pattern-grid" id="patternGrid"></div>
                 <div class="pattern-value" id="patternValue">Belum ada pola</div>
-                <button type="button" class="submit-btn" id="btnClearPattern" style="padding: 8px 14px; font-size: 0.82rem;">Hapus Pola</button>
+                <button type="button" class="submit-btn" id="btnClearPattern" style="padding: 8px 14px; font-size: 0.82rem; margin-top: 8px;">Hapus Pola</button>
                 <p class="hint">Gambar pola dengan menggabungkan minimal 3 titik. Pola ini akan dijadikan kunci verifikasi.</p>
+                <div style="margin-top: 18px;">
+                    <button type="button" class="submit-btn" id="btnDaftar" disabled>
+                        Daftarkan Pola 3×3
+                    </button>
+                </div>
             </div>
-
-            <div style="margin-top: 22px;">
-                <button type="button" class="submit-btn" id="btnDaftar" disabled>
-                    Daftarkan Biometrik
-                </button>
-            </div>
-
-            <div id="setupResult" style="margin-top: 14px; display: none;"></div>
         </div>
     </div>
 </div>
 
+<script src="<?= $h($appBase) ?>public/assets/js/modal.js?v=2"></script>
 <script src="<?= $h($appBase) ?>public/assets/js/biometric.js?v=20261122-1"></script>
 <script>
 if ('serviceWorker' in navigator) {
@@ -170,22 +150,46 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const bio = new BiometricClient('<?= $h($appBase) ?>api');
 
+    const tabPattern = document.getElementById('tabPattern');
+    const tabWebauthn = document.getElementById('tabWebauthn');
+    const tabWebauthnDesc = document.getElementById('tabWebauthnDesc');
+    const panelPattern = document.getElementById('panelPattern');
+    const panelWebauthn = document.getElementById('panelWebauthn');
+
+    function selectMethod(method) {
+        const isPattern = method === 'pattern';
+        const isWebauthn = method === 'webauthn';
+        tabPattern.classList.toggle('is-last-used', isPattern);
+        tabPattern.setAttribute('aria-pressed', isPattern ? 'true' : 'false');
+        tabWebauthn.classList.toggle('is-last-used', isWebauthn);
+        tabWebauthn.setAttribute('aria-pressed', isWebauthn ? 'true' : 'false');
+        panelPattern.style.display = isPattern ? 'block' : 'none';
+        panelWebauthn.style.display = isWebauthn ? 'block' : 'none';
+    }
+
+    tabPattern.addEventListener('click', () => selectMethod('pattern'));
+    tabWebauthn.addEventListener('click', () => {
+        if (!tabWebauthn.disabled) {
+            selectMethod('webauthn');
+        }
+    });
+
     // Cek ketersediaan WebAuthn
     const btnWebauthn = document.getElementById('btnWebauthn');
-    const webauthnLabel = document.getElementById('webauthn-label');
     if (typeof PublicKeyCredential !== 'undefined' && PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable) {
         PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().then(ok => {
             if (ok) {
+                tabWebauthn.disabled = false;
                 btnWebauthn.disabled = false;
-                webauthnLabel.textContent = 'Sidik Jari / Wajah (tersedia)';
+                tabWebauthnDesc.textContent = 'Sidik jari / wajah perangkat';
             } else {
-                webauthnLabel.textContent = 'Sensor biometrik tidak tersedia';
+                tabWebauthnDesc.textContent = 'Sensor tidak tersedia di perangkat ini';
             }
         }).catch(() => {
-            webauthnLabel.textContent = 'Sensor biometrik tidak tersedia';
+            tabWebauthnDesc.textContent = 'Sensor tidak tersedia di perangkat ini';
         });
     } else {
-        webauthnLabel.textContent = 'Biometrik perangkat tidak didukung';
+        tabWebauthnDesc.textContent = 'Sensor tidak tersedia di perangkat ini';
     }
 
     btnWebauthn.addEventListener('click', async () => {
@@ -197,7 +201,6 @@ document.addEventListener('DOMContentLoaded', () => {
             const res = await bio.registerWebauthn(entityType, entityId, token);
             if (res.success) {
                 showResult('success', 'Biometrik perangkat berhasil didaftarkan.');
-                setTimeout(() => { window.location.href = '<?= $h($basePath) ?>'; }, 1200);
             } else {
                 btnWebauthn.disabled = false;
                 showResult('error', res.message || 'Pendaftaran biometrik gagal.');
@@ -217,14 +220,13 @@ document.addEventListener('DOMContentLoaded', () => {
     const valueEl = document.getElementById('patternValue');
     const btnClear = document.getElementById('btnClearPattern');
     const btnDaftar = document.getElementById('btnDaftar');
-    const result = document.getElementById('setupResult');
 
     const dots = [];
     for (let i = 1; i <= 9; i++) {
         const dot = document.createElement('div');
         dot.className = 'pattern-dot';
         dot.dataset.index = i;
-        dot.innerHTML = '<svg class="pattern-trail" id="trail-' + i + '"></svg><div class="pattern-index">' + i + '</div>';
+        dot.innerHTML = '<div class="pattern-index">' + i + '</div>';
         grid.appendChild(dot);
         dots.push(dot);
     }
@@ -291,7 +293,6 @@ document.addEventListener('DOMContentLoaded', () => {
             const res = await bio.registerPattern(entityType, entityId, pattern, token);
             if (res.success) {
                 showResult('success', 'Pola 3×3 berhasil didaftarkan.');
-                setTimeout(() => { window.location.href = '<?= $h($basePath) ?>'; }, 1200);
             } else {
                 btnDaftar.disabled = false;
                 showResult('error', res.message || 'Pendaftaran pola gagal.');
@@ -307,23 +308,20 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     function showResult(type, message) {
-        result.style.display = 'block';
         if (type === 'success') {
-            result.className = '';
-            result.style.background = 'rgba(16, 185, 129, 0.12)';
-            result.style.border = '1px solid rgba(16, 185, 129, 0.3)';
-            result.style.color = '#34d399';
-            result.style.padding = '12px';
-            result.style.borderRadius = '8px';
+            try { localStorage.removeItem('mai_bio_last_method_v1'); } catch (e) {}
+            if (window.Modal && typeof Modal.success === 'function') {
+                Modal.success(message, 'Pendaftaran Berhasil').then(() => {
+                    window.location.href = '<?= $h($basePath) ?>';
+                });
+            } else {
+                window.location.href = '<?= $h($basePath) ?>';
+            }
         } else {
-            result.className = '';
-            result.style.background = 'rgba(239, 68, 68, 0.15)';
-            result.style.border = '1px solid #ef4444';
-            result.style.color = '#fca5a5';
-            result.style.padding = '12px';
-            result.style.borderRadius = '8px';
+            if (window.Modal && typeof Modal.error === 'function') {
+                Modal.error(message, 'Pendaftaran Gagal');
+            }
         }
-        result.innerHTML = message;
     }
 });
 </script>

@@ -508,5 +508,6 @@ $__adminBodyClass = $__adminEarlyLoad
 	})();
 	</script>
 	<?php require __DIR__ . '/components/soft-save.php'; ?>
+<?php require __DIR__ . '/components/bug-report-inject.php'; ?>
 </body>
 </html>

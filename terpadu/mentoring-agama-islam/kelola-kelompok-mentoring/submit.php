@@ -7,7 +7,6 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/bootstrap.php';
-session_start();
 
 use Mentoring\Config;
 use Mentoring\Crypto;
@@ -18,6 +17,8 @@ use Mentoring\Watobot;
 use Mentoring\BotQueue;
 use Mentoring\ImageProcessor;
 use Mentoring\Biometric;
+
+Biometric::startSession();
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Location: ./');
@@ -242,6 +243,7 @@ Storage::savePointer('laporan', [
     'tim_id' => $timId,
     'nama_tim' => $namaTim,
     'tanggal' => $tanggal,
+    'tempat' => $tempat,
     'tema' => $tema,
     's3_path' => $laporanS3Path,
     'dokumentasi_path' => $dokS3Path,
@@ -253,8 +255,9 @@ Storage::savePointer('laporan', [
     ],
 ]);
 
-// 9. Update Status Keaktifan Mentee pada Master Data
+// 9. Update Status Keaktifan Mentee & Peringatan Kelompok/Mentor pada Master Data
 MasterData::updateMenteeAttendance($timId, $attendanceForMaster);
+MasterData::syncInactivityWarnings();
 
 // 10. Kirim Laporan ke WhatsApp Group via Watobot API (sesuai gender tim).
 //     Kegagalan TIDAK menghentikan proses: pesan masuk antrean dan akan

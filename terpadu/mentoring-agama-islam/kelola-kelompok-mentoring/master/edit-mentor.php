@@ -98,9 +98,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         mentoring_redirect_master_error($basePath . 'edit-mentor?id=' . urlencode($mentorId), $result);
     }
 
-    // Atur mentee perwakilan (boleh kosong untuk membatalkan)
-    $delegateMenteeId = trim($_POST['delegate_mentee_id'] ?? '');
-    Biometric::setDelegate($mentorId, $delegateMenteeId !== '' ? $delegateMenteeId : null);
+    // Atur mentee perwakilan per tim (maksimal 1 per tim, boleh kosong untuk membatalkan)
+    $delegateByTeam = $_POST['delegate_by_team'] ?? [];
+    if (is_array($delegateByTeam)) {
+        Biometric::setTeamDelegates($mentorId, $delegateByTeam);
+    }
 
     header('Location: ' . $basePath . '?msg=mentor_updated#tab-mentors', true, 303);
     exit;
@@ -111,18 +113,31 @@ $formError = mentoring_form_error();
 $detail = is_array($mentor['detail_kesibukan'] ?? null) ? $mentor['detail_kesibukan'] : [];
 $h = static fn($value): string => htmlspecialchars((string)$value, ENT_QUOTES);
 
-// Mentee yang bisa diangkat sebagai perwakilan (milih dari mentee milik mentor ini)
-$menteesOfMentor = [];
-foreach ($master['mentees'] ?? [] as $m) {
-    if ((string)($m['mentor_id'] ?? '') === $mentorId) {
-        $menteesOfMentor[] = $m;
+// Daftar tim yang dikelola mentor ini dan pengelompokan mentee per tim
+$teamsOfMentor = [];
+foreach ($master['teams'] ?? [] as $t) {
+    if ((string)($t['mentor_id'] ?? '') === $mentorId) {
+        $teamsOfMentor[] = $t;
     }
 }
-$currentDelegate = null;
-foreach ($menteesOfMentor as $m) {
-    if (!empty($m['delegate_for'] ?? '')) {
-        $currentDelegate = $m;
-        break;
+
+$menteesByTeam = [];
+$currentDelegatesByTeam = [];
+foreach ($master['mentees'] ?? [] as $m) {
+    if ((string)($m['mentor_id'] ?? '') !== $mentorId) {
+        continue;
+    }
+    $tid = (string)($m['tim_id'] ?? '');
+    if ($tid === '') {
+        continue;
+    }
+    $menteesByTeam[$tid][] = [
+        'id' => (string)($m['id'] ?? ''),
+        'nama_lengkap' => (string)($m['nama_lengkap'] ?? ''),
+        'nim' => (string)($m['nim'] ?? '-'),
+    ];
+    if (!empty($m['delegate_for'] ?? '') && !isset($currentDelegatesByTeam[$tid])) {
+        $currentDelegatesByTeam[$tid] = (string)($m['id'] ?? '');
     }
 }
 ?>
@@ -207,7 +222,7 @@ foreach ($menteesOfMentor as $m) {
                 <div class="form-group">
                     <label>Status Keanggotaan:</label>
                     <select name="status" class="form-control">
-                        <?php foreach (['Aktif', 'Non-aktif'] as $status): ?>
+                        <?php foreach (['Aktif', 'Peringatan', 'Tidak Aktif'] as $status): ?>
                             <option value="<?= $h($status) ?>" <?= ($mentor['status'] ?? 'Aktif') === $status ? 'selected' : '' ?>><?= $h($status) ?></option>
                         <?php endforeach; ?>
                     </select>
@@ -216,23 +231,54 @@ foreach ($menteesOfMentor as $m) {
 
             <div class="form-section-label">Mentee Perwakilan (Penginput Laporan)</div>
             <div class="form-grid">
-                <div class="form-group col-span-2">
-                    <label>Mentee yang diizinkan menginput laporan atas nama mentor:</label>
-                    <select name="delegate_mentee_id" class="form-control">
-                        <option value="">-- Tidak ada perwakilan --</option>
-                        <?php foreach ($menteesOfMentor as $m): ?>
-                            <option value="<?= $h($m['id']) ?>" <?= ($currentDelegate !== null && (string)($m['id'] ?? '') === (string)($currentDelegate['id'] ?? '')) ? 'selected' : '' ?>>
-                                <?= $h($m['nama_lengkap'] ?? '') ?> (<?= $h($m['nim'] ?? '-') ?>)
-                                <?= !empty($m['delegate_for'] ?? '') ? ' • sudah dipercaya' : '' ?>
-                            </option>
-                        <?php endforeach; ?>
-                    </select>
-                    <div class="photo-hint">
-                        Mentee yang dipilih akan menerima link pendaftaran biometrik sekali pakai
-                        (dibuat lewat halaman Pengaturan → Atur Ulang Biometrik) untuk menyiapkan data
-                        biometrik pribadinya. Hanya satu perwakilan per mentor.
+                <?php if ($teamsOfMentor === []): ?>
+                    <div class="form-group col-span-2">
+                        <div class="photo-hint">
+                            Mentor ini belum mengelola tim mentoring mana pun. Tambahkan atau tugaskan tim terlebih dahulu untuk mengatur mentee perwakilan.
+                        </div>
                     </div>
-                </div>
+                <?php else: ?>
+                    <?php foreach ($teamsOfMentor as $t): ?>
+                        <?php $tid = (string)($t['id'] ?? ''); ?>
+                        <input type="hidden" name="delegate_by_team[<?= $h($tid) ?>]" value="<?= $h($currentDelegatesByTeam[$tid] ?? '') ?>" data-delegate-team="<?= $h($tid) ?>">
+                    <?php endforeach; ?>
+                    <div class="form-group col-span-2">
+                        <label>Pilih Tim yang Dikelola:</label>
+                        <select id="delegate-team-select" class="form-control">
+                            <option value="">-- Pilih Tim --</option>
+                            <?php foreach ($teamsOfMentor as $t): ?>
+                                <?php
+                                $tid = (string)($t['id'] ?? '');
+                                $curId = $currentDelegatesByTeam[$tid] ?? '';
+                                $curName = '';
+                                if ($curId !== '') {
+                                    foreach ($menteesByTeam[$tid] ?? [] as $mt) {
+                                        if ($mt['id'] === $curId) {
+                                            $curName = $mt['nama_lengkap'];
+                                            break;
+                                        }
+                                    }
+                                }
+                                $statusText = $curName !== '' ? ('Perwakilan: ' . $curName) : 'Belum ada perwakilan';
+                                ?>
+                                <option value="<?= $h($tid) ?>" data-team-name="<?= $h($t['nama_tim'] ?? '') ?>">
+                                    <?= $h($t['nama_tim'] ?? '') ?> • <?= $h($statusText) ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="form-group col-span-2" id="delegate-mentee-container" style="display: none;">
+                        <label>Mentee yang diizinkan menginput laporan atas nama mentor:</label>
+                        <select id="delegate-mentee-select" class="form-control">
+                            <option value="">-- Tidak ada perwakilan --</option>
+                        </select>
+                        <div class="photo-hint">
+                            Mentee yang dipilih akan menerima link pendaftaran biometrik sekali pakai
+                            (dibuat lewat halaman Pengaturan → Atur Ulang Biometrik) untuk menyiapkan data
+                            biometrik pribadinya. Maksimal satu mentee perwakilan untuk setiap tim yang dikelola mentor.
+                        </div>
+                    </div>
+                <?php endif; ?>
             </div>
             </div>
             <div class="master-form-col">
@@ -361,9 +407,83 @@ function toggleDetailKesibukan() {
 
 document.addEventListener('DOMContentLoaded', () => {
     toggleDetailKesibukan();
+    const selectCtrls = new Map();
     document.querySelectorAll('select.form-control').forEach(el => {
-        if (typeof initSearchableSelect === 'function') initSearchableSelect(el);
+        if (typeof initSearchableSelect === 'function') {
+            selectCtrls.set(el, initSearchableSelect(el));
+        }
     });
+
+    const menteesByTeam = <?= json_encode($menteesByTeam, JSON_UNESCAPED_UNICODE) ?>;
+    const delegateTeamSelect = document.getElementById('delegate-team-select');
+    const delegateMenteeContainer = document.getElementById('delegate-mentee-container');
+    const delegateMenteeSelect = document.getElementById('delegate-mentee-select');
+
+    if (delegateTeamSelect && delegateMenteeContainer && delegateMenteeSelect) {
+        const teamCtrl = selectCtrls.get(delegateTeamSelect);
+        const menteeCtrl = selectCtrls.get(delegateMenteeSelect);
+
+        delegateTeamSelect.addEventListener('change', () => {
+            const teamId = delegateTeamSelect.value;
+            if (!teamId) {
+                delegateMenteeContainer.style.display = 'none';
+                relocateFormActions();
+                return;
+            }
+
+            const hiddenInput = document.querySelector(`input[data-delegate-team="${CSS.escape(teamId)}"]`);
+            const currentMenteeId = hiddenInput ? hiddenInput.value : '';
+            const teamMentees = Array.isArray(menteesByTeam[teamId]) ? menteesByTeam[teamId] : [];
+
+            delegateMenteeSelect.innerHTML = '';
+            const emptyOpt = document.createElement('option');
+            emptyOpt.value = '';
+            emptyOpt.textContent = '-- Tidak ada perwakilan --';
+            delegateMenteeSelect.appendChild(emptyOpt);
+
+            teamMentees.forEach(m => {
+                const opt = document.createElement('option');
+                opt.value = m.id;
+                opt.textContent = `${m.nama_lengkap} (${m.nim || '-'})`;
+                if (m.id === currentMenteeId) {
+                    opt.selected = true;
+                }
+                delegateMenteeSelect.appendChild(opt);
+            });
+
+            delegateMenteeSelect.value = currentMenteeId;
+            if (menteeCtrl && typeof menteeCtrl.update === 'function') {
+                menteeCtrl.update();
+            }
+
+            delegateMenteeContainer.style.display = '';
+            relocateFormActions();
+        });
+
+        delegateMenteeSelect.addEventListener('change', () => {
+            const teamId = delegateTeamSelect.value;
+            if (!teamId) return;
+
+            const menteeId = delegateMenteeSelect.value;
+            const hiddenInput = document.querySelector(`input[data-delegate-team="${CSS.escape(teamId)}"]`);
+            if (hiddenInput) {
+                hiddenInput.value = menteeId;
+            }
+
+            const teamOpt = delegateTeamSelect.options[delegateTeamSelect.selectedIndex];
+            if (teamOpt) {
+                const teamName = teamOpt.dataset.teamName || teamOpt.textContent.split(' • ')[0];
+                const teamMentees = Array.isArray(menteesByTeam[teamId]) ? menteesByTeam[teamId] : [];
+                const chosen = teamMentees.find(m => m.id === menteeId);
+                const statusText = chosen ? `Perwakilan: ${chosen.nama_lengkap}` : 'Belum ada perwakilan';
+                teamOpt.textContent = `${teamName} • ${statusText}`;
+                if (teamCtrl && typeof teamCtrl.update === 'function') {
+                    teamCtrl.update();
+                }
+            }
+        });
+    }
+
     relocateFormActions();
     window.addEventListener('resize', relocateFormActions);
     const toTitleCase = (val) => val.toLowerCase().replace(/(^|[\s\-'.,\/()])(\S)/g, (_, sep, ch) => sep + ch.toUpperCase());

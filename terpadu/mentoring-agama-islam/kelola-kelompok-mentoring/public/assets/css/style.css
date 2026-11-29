@@ -238,7 +238,8 @@ input.form-control[readonly] {
     line-height: 1.4;
 }
 
-.searchable-select-item:hover {
+.searchable-select-item:hover,
+.searchable-select-item.highlighted {
     background: rgba(2, 132, 199, 0.2);
     color: #fff;
 }
@@ -254,6 +255,58 @@ input.form-control[readonly] {
     font-size: 0.85rem;
     color: var(--text-muted);
     text-align: center;
+}
+
+.searchable-combobox-input-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.searchable-combobox-input-wrap .form-control {
+    padding-right: 38px;
+}
+
+.searchable-combobox-toggle {
+    position: absolute;
+    right: 6px;
+    top: 50%;
+    transform: translateY(-50%);
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    cursor: pointer;
+    padding: 6px 8px;
+    font-size: 0.85rem;
+    line-height: 1;
+    border-radius: 6px;
+    transition: color 0.15s, background 0.15s;
+}
+
+.searchable-combobox-toggle:hover {
+    color: #fff;
+    background: rgba(255, 255, 255, 0.08);
+}
+
+.searchable-combobox-wrapper .searchable-select-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+}
+
+.searchable-combobox-badge {
+    font-size: 0.72rem;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(56, 189, 248, 0.14);
+    color: var(--primary, #38bdf8);
+    flex-shrink: 0;
+}
+
+.searchable-select-item.selected .searchable-combobox-badge {
+    background: rgba(255, 255, 255, 0.2);
+    color: #fff;
 }
 
 /* Tabel Kehadiran Desktop */
@@ -722,6 +775,9 @@ input.form-control[readonly] {
     padding: 24px;
     max-width: 400px;
     width: 100%;
+    max-height: calc(100dvh - 32px);
+    overflow-y: auto;
+    box-sizing: border-box;
     box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
     transform: scale(0.95);
     transition: transform 0.2s;
@@ -761,12 +817,31 @@ input.form-control[readonly] {
     text-align: center;
     margin-bottom: 20px;
     line-height: 1.5;
+    overflow-wrap: anywhere;
+    word-break: break-word;
 }
 
 .modal-actions {
     display: flex;
     gap: 10px;
     justify-content: center;
+}
+
+@media (max-width: 480px) {
+    .modal-overlay {
+        padding: 12px;
+    }
+    .modal {
+        padding: 20px 16px;
+        border-radius: 14px;
+    }
+    .modal-actions {
+        flex-wrap: wrap;
+    }
+    .modal-btn {
+        flex: 1 1 auto;
+        min-width: 0;
+    }
 }
 
 .modal-btn {

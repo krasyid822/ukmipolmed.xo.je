@@ -12,6 +12,7 @@ use Mentoring\Academic;
 use Mentoring\AdminAuth;
 use Mentoring\BirthdayReminder;
 use Mentoring\MasterData;
+use Mentoring\MasterDataException;
 use Mentoring\Config;
 use Mentoring\ProfilePhoto;
 use Mentoring\ReportRepository;
@@ -19,6 +20,85 @@ use Mentoring\Watobot;
 use Mentoring\BotQueue;
 
 AdminAuth::guard();
+
+$basePath = mentoring_base_path(__DIR__);
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') === 'rollback_archive') {
+    if (!AdminAuth::verifyCsrfToken()) {
+        http_response_code(403);
+        die('Token CSRF tidak valid atau sesi kedaluwarsa. Muat ulang halaman lalu coba lagi.');
+    }
+
+    $jenis = strtolower(trim((string)($_POST['jenis'] ?? '')));
+    $id = trim((string)($_POST['id'] ?? ''));
+
+    if (!in_array($jenis, ['mentor', 'mentee'], true) || $id === '') {
+        header('Location: ' . $basePath . '?error=notfound&tab=tab-archive#tab-archive', true, 303);
+        exit;
+    }
+
+    $archiveCol = $jenis === 'mentor' ? 'archived_mentors' : 'archived_mentees';
+    $targetCol = $jenis === 'mentor' ? 'mentors' : 'mentees';
+    $targetTab = $jenis === 'mentor' ? 'tab-mentors' : 'tab-mentees';
+
+    $result = MasterData::transaction(static function (array $master) use ($jenis, $id, $archiveCol, $targetCol): array {
+        $index = null;
+        foreach ($master[$archiveCol] ?? [] as $i => $row) {
+            if ((string)($row['id'] ?? '') === $id) {
+                $index = $i;
+                break;
+            }
+        }
+
+        if ($index === null) {
+            throw new MasterDataException('Data tidak ditemukan di Arsip Purna.', 'notfound');
+        }
+
+        $record = $master[$archiveCol][$index];
+        if (!AdminAuth::canAccessRecord($master, $jenis, $record)) {
+            throw new MasterDataException('Anda tidak memiliki akses ke data ini.', 'notfound');
+        }
+
+        foreach ($master[$targetCol] ?? [] as $existing) {
+            if ((string)($existing['id'] ?? '') === $id) {
+                throw new MasterDataException('ID data sudah ada di daftar aktif.', 'validasi');
+            }
+        }
+
+        if ($jenis === 'mentee') {
+            $timId = (string)($record['tim_id'] ?? '');
+            $team = null;
+            foreach ($master['teams'] ?? [] as $t) {
+                if ((string)($t['id'] ?? '') === $timId) {
+                    $team = $t;
+                    break;
+                }
+            }
+            if ($team === null) {
+                throw new MasterDataException('Tim asal mentee ini sudah tidak ada di daftar tim aktif.', 'relasi');
+            }
+            $record['mentor_id'] = (string)($team['mentor_id'] ?? '');
+        }
+
+        $restored = $record;
+        unset($restored['archived_at'], $restored['archive_reason'], $restored['archive_note'], $restored['previous_status']);
+
+        $master[$targetCol][] = $restored;
+        $master[$archiveCol] = array_values(array_filter(
+            $master[$archiveCol] ?? [],
+            static fn(array $row): bool => (string)($row['id'] ?? '') !== $id
+        ));
+
+        return $master;
+    }, 'arsip-rollback');
+
+    if (!$result['ok']) {
+        mentoring_redirect_master_error($basePath . '?tab=tab-archive', $result);
+    }
+
+    header('Location: ' . $basePath . '?msg=archive_restored&tab=' . urlencode($targetTab) . '#' . $targetTab, true, 303);
+    exit;
+}
 
 $isSuperAdmin = AdminAuth::isSuperAdmin();
 $roleGenderLabel = AdminAuth::allowedGenderLabel();
@@ -65,6 +145,7 @@ foreach ($allowedBotChannels as $ch) {
 $botState = $botChannels[$primaryBotChannel]['state'];
 $showBotModal = $botAnyInvalid;
 
+MasterData::syncInactivityWarnings();
 $master = AdminAuth::filterMasterData(MasterData::loadAll());
 $archivedRows = [];
 foreach (($master['archived_mentors'] ?? []) as $row) {
@@ -95,6 +176,7 @@ $msgMap = [
     'foto_updated' => ['Foto profil berhasil diperbarui!', ''],
     'deleted' => ['Data berhasil dihapus.', ''],
     'archived' => ['Data berhasil dipindahkan ke Arsip Purna.', 'tab-archive'],
+    'archive_restored' => ['Data berhasil dikembalikan dari Arsip Purna ke daftar aktif.', ''],
     'report_updated' => ['Laporan berhasil diperbarui!', 'tab-laporan'],
     'report_deleted' => ['Laporan berhasil dihapus.', 'tab-laporan'],
     'report_sent' => ['Laporan berhasil dikirim ulang ke grup WhatsApp!', 'tab-laporan'],
@@ -901,7 +983,11 @@ $renderActions = function (string $entity, string $editSlug, string $id) use ($b
                                 <?= $renderAvatar('mentor', $m['id'], $m['foto_profil'] ?? null, $m['nama_lengkap']) ?>
                                 <td><b><?= htmlspecialchars($m['nama_lengkap']) ?></b><br><small><?= htmlspecialchars($m['id']) ?></small></td>
                                 <td><?= htmlspecialchars($m['nomor_whatsapp']) ?></td>
-                                <td><span class="badge-status aktif"><?= htmlspecialchars($m['status']) ?></span></td>
+                                <?php
+                                $mStatus = (string)($m['status'] ?? 'Aktif');
+                                $mBadge = $mStatus === 'Peringatan' ? 'peringatan' : ($mStatus === 'Tidak Aktif' ? 'tidak_aktif' : 'aktif');
+                                ?>
+                                <td><span class="badge-status <?= $mBadge ?>"><?= htmlspecialchars($mStatus) ?></span></td>
                                 <td><?= htmlspecialchars($m['status_kesibukan']) ?></td>
                                 <?= $renderActions('mentor', 'mentor', $m['id']) ?>
                             </tr>
@@ -935,7 +1021,11 @@ $renderActions = function (string $entity, string $editSlug, string $id) use ($b
                                 <?= $renderAvatar('team', $t['id'], $t['foto_profil'] ?? null, $t['nama_tim']) ?>
                                 <td><b><?= htmlspecialchars($t['nama_tim']) ?></b></td>
                                 <td><?= htmlspecialchars($t['mentor_id']) ?></td>
-                                <td><span class="badge-status aktif"><?= htmlspecialchars($t['status']) ?></span></td>
+                                <?php
+                                $tStatus = (string)($t['status'] ?? 'Aktif');
+                                $tBadge = $tStatus === 'Peringatan' ? 'peringatan' : ($tStatus === 'Tidak Aktif' ? 'tidak_aktif' : 'aktif');
+                                ?>
+                                <td><span class="badge-status <?= $tBadge ?>"><?= htmlspecialchars($tStatus) ?></span></td>
                                 <?= $renderActions('team', 'tim', $t['id']) ?>
                             </tr>
                         <?php endforeach; ?>
@@ -963,7 +1053,21 @@ $renderActions = function (string $entity, string $editSlug, string $id) use ($b
                         <tr><th>Foto</th><th>Nama Mentee</th><th>NIM & Kelas</th><th>Tim ID</th><th>Status Keaktifan</th><th>Absen Beruntun</th><th>Aksi</th></tr>
                     </thead>
                     <tbody class="paginated-tbody">
-                        <?php foreach (array_reverse($master['mentees']) as $me): ?>
+                        <?php
+                        $sortedMentees = array_reverse(array_values($master['mentees']));
+                        $menteeStatusPriority = [
+                            'Tidak Aktif' => 1,
+                            'Peringatan' => 2,
+                            'Aktif' => 3,
+                        ];
+                        $menteePriorities = [];
+                        $menteeOrder = [];
+                        foreach ($sortedMentees as $idx => $me) {
+                            $menteePriorities[] = $menteeStatusPriority[$me['status_keaktifan'] ?? 'Aktif'] ?? 3;
+                            $menteeOrder[] = $idx;
+                        }
+                        array_multisort($menteePriorities, SORT_ASC, $menteeOrder, SORT_ASC, $sortedMentees);
+                        foreach ($sortedMentees as $me): ?>
                             <?php 
                                 $statusBadgeClass = ($me['status_keaktifan'] === 'Peringatan') ? 'peringatan' : (($me['status_keaktifan'] === 'Tidak Aktif') ? 'tidak_aktif' : 'aktif');
                             ?>
@@ -1006,7 +1110,7 @@ $renderActions = function (string $entity, string $editSlug, string $id) use ($b
                 <div class="table-scroll">
                     <table class="attendance-table">
                         <thead>
-                            <tr><th>Foto</th><th>Nama</th><th>Jenis</th><th>Alasan</th><th>Catatan</th><th>Diarsipkan</th></tr>
+                            <tr><th>Foto</th><th>Nama</th><th>Jenis</th><th>Alasan</th><th>Catatan</th><th>Diarsipkan</th><th>Aksi</th></tr>
                         </thead>
                         <tbody id="archive-tbody" class="paginated-tbody">
                             <?php foreach ($archivedRows as $entry): ?>
@@ -1023,6 +1127,12 @@ $renderActions = function (string $entity, string $editSlug, string $id) use ($b
                                         $ts = $archivedAt !== '' ? strtotime($archivedAt) : false;
                                         echo htmlspecialchars($ts ? date('d M Y', $ts) : '-');
                                         ?>
+                                    </td>
+                                    <td>
+                                        <button type="button" class="btn-action" style="padding: 6px 12px; font-size: 0.8rem;"
+                                            onclick="openRollbackModal(<?= htmlspecialchars(json_encode(strtolower($entry['jenis'])), ENT_QUOTES) ?>, <?= htmlspecialchars(json_encode((string)($row['id'] ?? '')), ENT_QUOTES) ?>, <?= htmlspecialchars(json_encode((string)$nama), ENT_QUOTES) ?>, <?= htmlspecialchars(json_encode($entry['jenis']), ENT_QUOTES) ?>)">
+                                            Rollback
+                                        </button>
                                     </td>
                                 </tr>
                             <?php endforeach; ?>
@@ -1281,6 +1391,27 @@ $renderActions = function (string $entity, string $editSlug, string $id) use ($b
     </div>
 </div>
 
+<!-- MODAL: KONFIRMASI ROLLBACK ARSIP PURNA -->
+<div class="modal-overlay" id="rollback-modal" aria-hidden="true" onclick="if (event.target === this) closeRollbackModal();">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="rollback-modal-title">
+        <div class="modal-icon warning">&#9888;</div>
+        <h3 class="modal-title" id="rollback-modal-title">Kembalikan dari Arsip Purna?</h3>
+        <p class="modal-message" id="rollback-modal-message">
+            Kembalikan <b id="rollback-nama"></b> (<span id="rollback-jenis-label"></span>) dari Arsip Purna ke daftar aktif?
+        </p>
+        <form method="post" action="" id="rollback-form">
+            <input type="hidden" name="_csrf" value="<?= htmlspecialchars(AdminAuth::csrfToken(), ENT_QUOTES) ?>">
+            <input type="hidden" name="action" value="rollback_archive">
+            <input type="hidden" name="jenis" id="rollback-jenis" value="">
+            <input type="hidden" name="id" id="rollback-id" value="">
+            <div class="modal-actions">
+                <button type="button" class="modal-btn secondary" onclick="closeRollbackModal()">Batal</button>
+                <button type="submit" class="modal-btn primary">Ya, Kembalikan</button>
+            </div>
+        </form>
+    </div>
+</div>
+
 <!-- MODAL: API BOT KEDALUWARSA / ANTREAN PENGIRIMAN -->
 <div class="modal-overlay <?= $showBotModal ? 'active' : '' ?>" id="bot-modal" aria-hidden="<?= $showBotModal ? 'false' : 'true' ?>">
     <div class="modal bot-modal" role="dialog" aria-modal="true" aria-labelledby="bot-modal-title">
@@ -1405,6 +1536,30 @@ function onBotChannelChange() {
     const info = BOT_CHANNELS_DATA[ch] || {};
     groupEl.value = info.group_id || '';
 }
+
+function openRollbackModal(jenis, id, nama, jenisLabel) {
+    const modal = document.getElementById('rollback-modal');
+    if (!modal) return;
+    document.getElementById('rollback-jenis').value = jenis || '';
+    document.getElementById('rollback-id').value = id || '';
+    document.getElementById('rollback-nama').textContent = nama || '-';
+    document.getElementById('rollback-jenis-label').textContent = jenisLabel || '';
+    modal.classList.add('active');
+    modal.setAttribute('aria-hidden', 'false');
+}
+
+function closeRollbackModal() {
+    const modal = document.getElementById('rollback-modal');
+    if (!modal) return;
+    modal.classList.remove('active');
+    modal.setAttribute('aria-hidden', 'true');
+}
+
+document.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape') {
+        closeRollbackModal();
+    }
+});
 
 function openBotModal(channel) {
     const modal = document.getElementById('bot-modal');
@@ -1594,9 +1749,10 @@ async function processBotQueue(btn) {
 }
 
 async function clearBotQueue(btn) {
-    const confirmed = (typeof window.Modal !== 'undefined' && typeof window.Modal.confirm === 'function')
-        ? await window.Modal.confirm('Hapus seluruh antrean pengiriman bot? Pesan yang dihapus tidak akan dikirim ulang otomatis.', 'Hapus Antrean Bot')
-        : window.confirm('Hapus seluruh antrean pengiriman bot? Pesan yang dihapus tidak akan dikirim ulang otomatis.');
+    if (typeof window.Modal === 'undefined' || typeof window.Modal.confirm !== 'function') {
+        return;
+    }
+    const confirmed = await window.Modal.confirm('Hapus seluruh antrean pengiriman bot? Pesan yang dihapus tidak akan dikirim ulang otomatis.', 'Hapus Antrean Bot');
     if (!confirmed) return;
 
     if (btn) {
@@ -1637,9 +1793,10 @@ async function clearBotQueue(btn) {
 }
 
 async function deleteBotQueueItem(itemId, btn) {
-    const confirmed = (typeof window.Modal !== 'undefined' && typeof window.Modal.confirm === 'function')
-        ? await window.Modal.confirm('Hapus item ini dari antrean pengiriman bot?', 'Hapus Item Antrean')
-        : window.confirm('Hapus item ini dari antrean pengiriman bot?');
+    if (typeof window.Modal === 'undefined' || typeof window.Modal.confirm !== 'function') {
+        return;
+    }
+    const confirmed = await window.Modal.confirm('Hapus item ini dari antrean pengiriman bot?', 'Hapus Item Antrean');
     if (!confirmed) return;
 
     if (btn) {
