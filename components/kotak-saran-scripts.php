@@ -863,24 +863,6 @@
         }
     });
 
-    const historyModalEl = document.getElementById('ks-history-modal');
-    const historyCloseEl = document.getElementById('ks-history-close');
-    if (historyCloseEl && historyModalEl) {
-        historyCloseEl.addEventListener('click', () => {
-            historyModalEl.hidden = true;
-        });
-        historyModalEl.addEventListener('click', (ev) => {
-            if (ev.target === historyModalEl) {
-                historyModalEl.hidden = true;
-            }
-        });
-        document.addEventListener('keydown', (ev) => {
-            if (ev.key === 'Escape' && !historyModalEl.hidden) {
-                historyModalEl.hidden = true;
-            }
-        });
-    }
-
     document.addEventListener('click', async (ev) => {
         const btn = ev.target.closest('.ks-vote-btn');
         if (!btn) return;
@@ -1082,24 +1064,6 @@
 
     if (previewPrevBtn) previewPrevBtn.addEventListener('click', () => renderPreviewPage(previewPage - 1));
     if (previewNextBtn) previewNextBtn.addEventListener('click', () => renderPreviewPage(previewPage + 1));
-
-    const historyModalEl = document.getElementById('ks-history-modal');
-    const historyCloseEl = document.getElementById('ks-history-close');
-    if (historyCloseEl && historyModalEl) {
-        historyCloseEl.addEventListener('click', () => {
-            historyModalEl.hidden = true;
-        });
-        historyModalEl.addEventListener('click', (ev) => {
-            if (ev.target === historyModalEl) {
-                historyModalEl.hidden = true;
-            }
-        });
-        document.addEventListener('keydown', (ev) => {
-            if (ev.key === 'Escape' && !historyModalEl.hidden) {
-                historyModalEl.hidden = true;
-            }
-        });
-    }
 
     document.addEventListener('click', async (ev) => {
         const btn = ev.target.closest('.ks-preview-btn');
