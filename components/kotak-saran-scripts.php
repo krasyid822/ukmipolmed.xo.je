@@ -103,11 +103,32 @@
     const modeRadios = Array.from(document.querySelectorAll('input[name="post_mode"]'));
 
     if (toggleBtn && composerCard) {
-        const setComposerOpen = (open) => {
+        const setComposerOpen = (open, sourceEl = null) => {
             const shouldOpen = Boolean(open);
-            if (shouldOpen === !composerCard.hidden) return;
-
             const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            const anchorEl = sourceEl || toggleBtn;
+
+            const scrollToComposer = (focusTitle) => {
+                composerCard.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
+                if (!reduceMotion) {
+                    composerCard.classList.remove('ks-composer-edit-focus');
+                    void composerCard.offsetWidth;
+                    composerCard.classList.add('ks-composer-edit-focus');
+                    setTimeout(() => composerCard.classList.remove('ks-composer-edit-focus'), 760);
+                }
+                if (focusTitle) {
+                    const titleEl = document.getElementById('ks-title');
+                    titleEl?.focus({ preventScroll: true });
+                }
+            };
+
+            if (shouldOpen === !composerCard.hidden) {
+                if (shouldOpen && sourceEl) {
+                    scrollToComposer(true);
+                }
+                return;
+            }
+
             toggleBtn.setAttribute('aria-expanded', shouldOpen ? 'true' : 'false');
 
             const runFallbackReveal = () => {
@@ -122,20 +143,20 @@
 
             if (typeof document.startViewTransition === 'function' && !reduceMotion) {
                 if (shouldOpen) {
-                    toggleBtn.style.viewTransitionName = 'ks-composer-morph';
+                    anchorEl.style.viewTransitionName = 'ks-composer-morph';
                 } else {
                     composerCard.style.viewTransitionName = 'ks-composer-morph';
                 }
 
                 const transition = document.startViewTransition(() => {
                     if (shouldOpen) {
-                        toggleBtn.style.viewTransitionName = '';
+                        anchorEl.style.viewTransitionName = '';
                         composerCard.hidden = false;
                         composerCard.style.viewTransitionName = 'ks-composer-morph';
                     } else {
                         composerCard.style.viewTransitionName = '';
                         composerCard.hidden = true;
-                        toggleBtn.style.viewTransitionName = 'ks-composer-morph';
+                        anchorEl.style.viewTransitionName = 'ks-composer-morph';
                     }
                 });
 
@@ -146,10 +167,10 @@
                 transition.finished
                     .catch(() => {})
                     .finally(() => {
-                        toggleBtn.style.viewTransitionName = '';
+                        anchorEl.style.viewTransitionName = '';
                         composerCard.style.viewTransitionName = '';
                         if (shouldOpen) {
-                            composerCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                            scrollToComposer(Boolean(sourceEl));
                         }
                     });
                 return;
@@ -158,7 +179,7 @@
             composerCard.hidden = !shouldOpen;
             runFallbackReveal();
             if (shouldOpen) {
-                composerCard.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'nearest' });
+                scrollToComposer(Boolean(sourceEl));
             }
         };
 
@@ -805,6 +826,13 @@
                 });
             }
             renderSelectedDocs();
+            syncModeUI();
+            if (typeof window.__ksSetComposerOpen === 'function') {
+                window.__ksSetComposerOpen(true, editBtn);
+            } else if (composerCard) {
+                composerCard.hidden = false;
+                composerCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
             if (cat === 'aturan' && selectedDocs.length > 0) {
                 await activateDoc(selectedDocs[0].doc_id);
             } else {
@@ -812,13 +840,6 @@
                 if (docSection) docSection.value = '';
                 if (docQuote) docQuote.value = '';
                 loadComposerDoc('');
-            }
-            syncModeUI();
-            if (typeof window.__ksSetComposerOpen === 'function') {
-                window.__ksSetComposerOpen(true);
-            } else if (composerCard) {
-                composerCard.hidden = false;
-                composerCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
             }
             return;
         }
