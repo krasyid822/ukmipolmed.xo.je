@@ -77,7 +77,7 @@ list_files() {
     in_list "$rel" "${DEV_SKIP[@]}" && continue
     printf '%s\n' "$rel"
   done < <(find "$REPO_DIR" -mindepth 1 \
-            \( -name .git -o -name .backups -o -name .store -o -name seo-cache -o -name .kilo -o -name .uploads -o -name tools -o -name assets -o -path "$REPO_DIR/terpadu" -o -path "$REPO_DIR/.crush" -o -path "$REPO_DIR/.freebuff" \) -prune -o \
+            \( -name .git -o -name .backups -o -name .store -o -name seo-cache -o -name .kilo -o -name .uploads -o -name tools -o -name assets -o -name scripts -o -path "$REPO_DIR/terpadu" -o -path "$REPO_DIR/.crush" -o -path "$REPO_DIR/.freebuff" \) -prune -o \
             -type f -print)
 }
 
@@ -116,17 +116,40 @@ gz_fallback() {
   echo "bye" >> "$s"
   if ! timeout 240 lftp -f "$s"; then rm -rf "$gzdir" "$s"; warn "Upload .gz gagal"; return 1; fi
   rm -f "$s"
+  local manual_url="$RESTORE_URL?targets=$targets"
+  local curl_args=(-sS --max-time 180 -G "$RESTORE_URL" --data-urlencode "targets=$targets")
+  if [ -n "$RESTORE_KEY" ]; then
+    manual_url="$RESTORE_URL?k=$RESTORE_KEY&targets=$targets"
+    curl_args+=(--data-urlencode "k=$RESTORE_KEY")
+  fi
   local resp
-  resp="$(curl -sS --max-time 180 -G "$RESTORE_URL" --data-urlencode "k=$RESTORE_KEY" --data-urlencode "targets=$targets" 2>/dev/null)" || resp=""
+  resp="$(curl "${curl_args[@]}" 2>/dev/null)" || resp=""
   rm -rf "$gzdir"
   if [ -z "$resp" ]; then
     warn "Endpoint restore tak terjangkau dari sini."
-    warn "Buka manual: $RESTORE_URL?k=$RESTORE_KEY&targets=$targets"
+    if [ -z "$RESTORE_KEY" ]; then
+      warn "Login dulu ke https://ukmipolmed.my.id/admin di browser, lalu buka:"
+    else
+      warn "Buka manual:"
+    fi
+    warn "  $manual_url"
     return 1
   fi
   if printf '%s' "$resp" | grep -qiE 'aes\.js|<html'; then
     warn "Endpoint restore tertahan challenge aes.js InfinityFree (curl diblokir)."
-    warn "Buka manual di browser: $RESTORE_URL?k=$RESTORE_KEY&targets=$targets"
+    if [ -z "$RESTORE_KEY" ]; then
+      warn "Login dulu ke https://ukmipolmed.my.id/admin di browser, lalu buka:"
+    else
+      warn "Buka manual di browser:"
+    fi
+    warn "  $manual_url"
+    return 1
+  fi
+  if printf '%s' "$resp" | grep -qiE '^forbidden$'; then
+    warn "Endpoint restore menolak akses (403 forbidden): maintenance_key belum diset atau tidak cocok."
+    warn "Login dulu ke https://ukmipolmed.my.id/admin di browser, lalu buka:"
+    warn "  $manual_url"
+    warn "(Atau tambahkan 'maintenance_key' di s3_config.php lokal & server.)"
     return 1
   fi
   local okc=0 failc=0 line
@@ -172,8 +195,17 @@ fetch_remote_files() {
   done <<< "$out"
 }
 
+check_ftp_reachable() {
+  [ "$DRY_RUN" = 1 ] && return 0
+  [ "$INIT_MANIFEST" = 1 ] && return 0
+  if ! timeout 5 bash -c 'exec 3<>/dev/tcp/$1/21' _ "$FTP_HOST" 2>/dev/null; then
+    die "Tidak dapat terhubung ke $FTP_HOST:21 (timeout 5 detik). Kemungkinan tidak ada akses jaringan atau berjalan di dalam sandbox."
+  fi
+}
+
 do_ftp_push() {
   log "FTP push (manifest sha1 + temp/rename atomik)"
+  check_ftp_reachable
   local FILES=(); mapfile -t FILES < <(list_files)
   [ "${#FILES[@]}" -eq 0 ] && { ok "Tidak ada file"; return; }
 
@@ -314,12 +346,13 @@ do_ftp_push() {
 
 do_ftp_fetch() {
   log "FTP fetch (kode/app) FTP -> lokal (tanpa data runtime/.uploads)"
+  check_ftp_reachable
   local script; script="$(mktemp)"
   {
     lftp_header
     echo "set net:timeout 300"; echo "set xfer:timeout 300"; echo "set ftp:passive-mode on"
     echo "set net:max-retries 5"; echo "set xfer:clobber yes"; echo "open $FTP_HOST"
-    echo "mirror --no-perms --only-newer --exclude-glob data.json --exclude-glob default.json --exclude-glob insights.json --exclude-glob authors.json --exclude-glob assessments.json --exclude-glob s3_config.php --exclude-glob .s3_usage.json --exclude-glob .s3_uploads.json --exclude-glob \".uploads/\" --exclude-glob \".git/\" --exclude-glob \".backups/\" --exclude-glob \".store/\" --exclude-glob \"seo-cache/\" --exclude-glob \".kilo/\" --exclude-glob \"terpadu/\" --exclude-glob \".crush/\" --exclude-glob \".freebuff/\" \"$FTP_ROOT\" \"$REPO_DIR\""
+    echo "mirror --no-perms --only-newer --exclude-glob data.json --exclude-glob default.json --exclude-glob insights.json --exclude-glob authors.json --exclude-glob assessments.json --exclude-glob s3_config.php --exclude-glob .s3_usage.json --exclude-glob .s3_uploads.json --exclude-glob \".uploads/\" --exclude-glob \".git/\" --exclude-glob \".backups/\" --exclude-glob \".store/\" --exclude-glob \"seo-cache/\" --exclude-glob \".kilo/\" --exclude-glob \"scripts/\" --exclude-glob \"terpadu/\" --exclude-glob \".crush/\" --exclude-glob \".freebuff/\" \"$FTP_ROOT\" \"$REPO_DIR\""
     echo "bye"
   } > "$script"
   if [ "$DRY_RUN" = 1 ]; then warn "[dry-run] skrip lftp (fetch):"; sed 's/^/    /' "$script"; rm -f "$script"; return; fi
