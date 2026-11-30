@@ -40,6 +40,22 @@ Prinsip ini bersifat **PERMANEN** dan tidak boleh dihapus/direset.
 - Semua `fetch()`, `<form action>`, tautan internal, dan endpoint API **WAJIB** menggunakan URL bersih tanpa ekstensi `.php` (contoh: `/bug-report`, bukan `/bug-report.php`) agar tidak terkena redirect `301` yang mengubah `POST` menjadi `GET` dan menghilangkan body request.
 - Di `.htaccess` maupun `router.php`, redirect `301` untuk menghilangkan `.php` **HARUS** hanya berlaku untuk metode `GET` (`REQUEST_METHOD === 'GET'`). Request non-`GET` (seperti `POST`) wajib diteruskan langsung ke file `.php` terkait tanpa redirect.
 
+## PRINSIP PERMANEN — ISTILAH MODE AKSES TINGGI (HALAMAN ADMIN)
+
+- Di halaman admin, kolom/bagian untuk membuka pengaturan yang memerlukan input ulang kata sandi (kredensial admin, divisi kepengurusan, dan reset insight) disebut **mode akses tinggi** (bukan *superadmin*).
+
+## PRINSIP PERMANEN — MODAL UI UNTUK SEMUA ALERT & KONFIRMASI (WAJIB)
+
+- Seluruh notifikasi, alert, dan dialog konfirmasi **WAJIB** menggunakan komponen **Modal UI** (`.modal-overlay` / `.modal`) yang tersedia di aplikasi.
+- **Dilarang** menggunakan dialog bawaan browser (`alert()`, `confirm()`, `prompt()`).
+
+## PRINSIP PERMANEN — PERBEDAAN PATH MODUL MENTORING (LOKAL VS PRODUKSI)
+
+- Path lokal modul mentoring: `terpadu/mentoring-agama-islam/kelola-kelompok-mentoring`
+- Path produksi modul mentoring: `terpadu/mai/mentoring`
+- **Dilarang** meng-hardcode path lokal di kode proyek utama (HTML, PHP, JS, CSS); selalu gunakan deteksi dinamis (`is_dir(__DIR__ . '/terpadu/mai/mentoring')` dengan fallback ke `/terpadu/mentoring-agama-islam/kelola-kelompok-mentoring`).
+- Operasi deploy/FTP modul mentoring tetap mengarah ke `/ukmipolmed.xo.je/htdocs/terpadu/mai/mentoring`.
+
 ## Rujukan
 - Detail audit & temuan lengkap: `TEMUAN.TXT`
 - Panduan konsep SEO (AEO, GEO, longtail, schema, E-E-A-T, content silo,

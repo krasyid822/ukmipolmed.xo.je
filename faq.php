@@ -229,6 +229,38 @@ if (is_array($configData) && !empty($configData['faqs'])) {
     $faqItems = mergeFaqItems($faqItems, normalizeFaqItems($configData['faqs'], $faqFallbackTimestamp));
 }
 
+$regulationDocsRaw = [];
+if (function_exists('data_store_is_sharded') && data_store_is_sharded()) {
+    $extraData = data_store_extra_read();
+    if (is_array($extraData) && isset($extraData['regulation_docs']) && is_array($extraData['regulation_docs'])) {
+        $regulationDocsRaw = $extraData['regulation_docs'];
+    }
+} elseif (is_array($configData) && isset($configData['regulation_docs']) && is_array($configData['regulation_docs'])) {
+    $regulationDocsRaw = $configData['regulation_docs'];
+}
+
+$regulationDocs = [];
+foreach ($regulationDocsRaw as $docItem) {
+    if (!is_array($docItem)) {
+        continue;
+    }
+    $docId = trim((string) ($docItem['id'] ?? ''));
+    $docTitle = trim((string) ($docItem['title'] ?? ''));
+    $docFileKey = trim((string) ($docItem['file_key'] ?? ''));
+    if ($docId === '' || $docTitle === '' || $docFileKey === '') {
+        continue;
+    }
+    $regulationDocs[] = [
+        'id' => $docId,
+        'title' => $docTitle,
+        'period' => trim((string) ($docItem['period'] ?? '')),
+        'description' => trim((string) ($docItem['description'] ?? '')),
+        'file_name' => trim((string) ($docItem['file_name'] ?? ($docId . '.pdf'))),
+        'sha256' => trim((string) ($docItem['sha256'] ?? '')),
+        'has_text' => trim((string) ($docItem['text_key'] ?? '')) !== '',
+    ];
+}
+
 if (empty($faqItems)) {
     $self = @file_get_contents(__FILE__);
     if ($self !== false) {
@@ -319,6 +351,26 @@ $faqLogoUrl = rtrim($indexUrl, '/') . '/logo-ukmi.png';
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
+    <meta name="theme-color" content="#0f172a">
+    <script>
+    (() => {
+        const THEME_KEY = 'ukmi-theme';
+        const metaTheme = document.querySelector('meta[name="theme-color"]');
+        const applyTheme = (theme) => {
+            const t = theme === 'light' ? 'light' : 'dark';
+            document.documentElement.setAttribute('data-theme', t);
+            if (metaTheme) metaTheme.setAttribute('content', t === 'light' ? '#1E824C' : '#0f172a');
+        };
+        let savedTheme = 'dark';
+        try { savedTheme = localStorage.getItem(THEME_KEY) || 'dark'; } catch (_) {}
+        applyTheme(savedTheme);
+        window.addEventListener('storage', (event) => {
+            if (event.key === THEME_KEY) {
+                applyTheme(event.newValue || 'dark');
+            }
+        });
+    })();
+    </script>
     <title><?php echo e($pageTitle); ?></title>
     <link rel="icon" type="image/png" href="/logo-ukmi.png">
     <meta name="description" content="<?php echo e($pageDescription); ?>">
@@ -345,13 +397,14 @@ $faqLogoUrl = rtrim($indexUrl, '/') . '/logo-ukmi.png';
     <?php endif; ?>
     <script type="application/ld+json"><?php echo json_encode($breadcrumbSchema, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_QUOT); ?></script>
     <script type="application/ld+json"><?php echo json_encode($webPageSchema, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_QUOT); ?></script>
-    <link rel="stylesheet" href="/style.css">
+    <link rel="stylesheet" href="/style.css?v=<?php echo (int) @filemtime(__DIR__ . '/style.css'); ?>">
 </head>
 <body class="page-faq">
     <?php require __DIR__ . '/components/loading-overlay.php'; ?>
     <div class="wrap">
         <div class="topbar">
             <a href="/">Kembali ke beranda</a>
+            <a href="/faq/kotak-saran">Kotak Saran</a>
             <a href="/blog">Buka blog</a>
         </div>
 
@@ -360,6 +413,8 @@ $faqLogoUrl = rtrim($indexUrl, '/') . '/logo-ukmi.png';
                 <h1>FAQ UKMI POLMED</h1>
                 <p>Pertanyaan dan jawaban resmi seputar UKMI POLMED, termasuk AD/ART, STKO, GBHK, struktur divisi, dan informasi organisasi yang paling sering dicari.</p>
                 <p style="margin-top:-6px; color: var(--muted);">Pilih pertanyaan di bawah untuk melihat jawaban, atau cari kata kunci tertentu.</p>
+                <button type="button" id="open-regulation-docs-btn" class="faq-docs-trigger">DOKUMEN TATA KELOLA (<?php echo count($regulationDocs); ?>)</button>
+                <a href="/faq/kotak-saran" class="faq-docs-trigger" style="display:block; text-align:center; text-decoration:none; margin-top:8px;">KOTAK SARAN &amp; USULAN</a>
                 <input id="faq-search" class="search" type="search" placeholder="Cari pertanyaan atau jawaban..." autocomplete="off">
                 <div class="faq-nav" id="faq-nav" aria-label="Daftar pertanyaan FAQ">
                     <?php foreach ($faqItems as $item): ?>
@@ -381,6 +436,70 @@ $faqLogoUrl = rtrim($indexUrl, '/') . '/logo-ukmi.png';
                     </article>
                 <?php endforeach; ?>
             </main>
+        </div>
+    </div>
+
+    <div class="faq-docs-modal" id="regulation-docs-modal" hidden role="dialog" aria-modal="true" aria-labelledby="regulation-docs-title">
+        <div class="faq-docs-dialog">
+            <div class="faq-docs-header">
+                <div>
+                    <h2 id="regulation-docs-title">Dokumen Aturan UKMI yang Berlaku</h2>
+                    <p class="faq-docs-subtitle">Pilih dokumen aturan di sebelah kiri untuk melihat preview PDF.</p>
+                </div>
+                <button type="button" id="close-regulation-docs-btn" class="faq-docs-close" aria-label="Tutup preview dokumen">&times;</button>
+            </div>
+            <?php if (empty($regulationDocs)): ?>
+                <div class="faq-docs-empty">Belum ada dokumen aturan UKMI yang diunggah oleh admin saat ini.</div>
+            <?php else: ?>
+                <div class="faq-docs-body">
+                    <div class="faq-docs-list" role="list" aria-label="Daftar dokumen aturan UKMI">
+                        <?php foreach ($regulationDocs as $doc): ?>
+                            <button
+                                type="button"
+                                class="faq-doc-item"
+                                data-doc-url="/dokumen?id=<?php echo rawurlencode($doc['id']); ?>"
+                                data-doc-download="/dokumen?id=<?php echo rawurlencode($doc['id']); ?>&amp;download=1"
+                                data-doc-title="<?php echo e($doc['title']); ?>"
+                                data-doc-sha256="<?php echo e($doc['sha256']); ?>"
+                                data-doc-text-url="<?php echo $doc['has_text'] ? ('/dokumen?id=' . rawurlencode($doc['id']) . '&amp;text=1') : ''; ?>"
+                            >
+                                <span class="faq-doc-item-title"><?php echo e($doc['title']); ?></span>
+                                <?php if ($doc['period'] !== ''): ?>
+                                    <span class="faq-doc-item-period"><?php echo e($doc['period']); ?></span>
+                                <?php endif; ?>
+                                <?php if ($doc['description'] !== ''): ?>
+                                    <span class="faq-doc-item-desc"><?php echo e($doc['description']); ?></span>
+                                <?php endif; ?>
+                            </button>
+                        <?php endforeach; ?>
+                    </div>
+                    <div class="faq-docs-preview">
+                        <div class="faq-docs-toolbar">
+                            <span id="regulation-doc-active-title" class="faq-docs-active-title">Preview Dokumen</span>
+                            <div class="faq-docs-toolbar-actions">
+                                <a id="regulation-doc-newtab" href="#" target="_blank" rel="noopener" class="faq-docs-action">Buka di Tab Baru</a>
+                                <a id="regulation-doc-download" href="#" class="faq-docs-action faq-docs-action-primary">Unduh PDF</a>
+                            </div>
+                        </div>
+                        <div class="faq-docs-verify">
+                            <div class="faq-verify-row">
+                                <div class="faq-verify-hash">
+                                    <span class="faq-verify-label">SHA-256 Resmi:</span>
+                                    <code id="regulation-doc-sha256">-</code>
+                                </div>
+                                <label class="faq-docs-action faq-verify-btn">
+                                    Cek Keaslian PDF
+                                    <input type="file" id="regulation-doc-verify-input" accept="application/pdf,.pdf" hidden>
+                                </label>
+                            </div>
+                            <div id="regulation-doc-verify-result" class="faq-verify-result" hidden></div>
+                            <div id="regulation-doc-diff" class="faq-verify-diff" hidden></div>
+                            <p class="faq-verify-note">Catatan keterbatasan hash: hasil <strong>Tidak Cocok</strong> tidak selalu berarti dokumen palsu &mdash; file bisa saja berbeda karena mengalami kompresi/simpan ulang (mis. lewat aplikasi chat), merupakan versi lama, atau versi terbaru belum diunggah oleh admin.</p>
+                        </div>
+                        <iframe id="regulation-docs-frame" title="Preview dokumen aturan UKMI"></iframe>
+                    </div>
+                </div>
+            <?php endif; ?>
         </div>
     </div>
 

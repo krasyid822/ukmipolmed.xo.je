@@ -22,16 +22,11 @@ if (!defined('UKMI_LOADING_OVERLAY')) {
 	var shownAt = Date.now();
 	var done = false;
 	var hideTimer = null;
-	var limitTimer = null;
 
 	function clearTimers() {
 		if (hideTimer) {
 			clearTimeout(hideTimer);
 			hideTimer = null;
-		}
-		if (limitTimer) {
-			clearTimeout(limitTimer);
-			limitTimer = null;
 		}
 	}
 
@@ -52,25 +47,7 @@ if (!defined('UKMI_LOADING_OVERLAY')) {
 		el.classList.remove('is-hidden');
 		el.classList.add('is-visible');
 		shownAt = Date.now();
-		limitTimer = setTimeout(function () {
-			if (!done) hide();
-		}, 15000);
 	}
-
-	limitTimer = setTimeout(function () {
-		if (done) return;
-		if (document.body && document.body.classList.contains('page-admin')) {
-			hide();
-			if (typeof window.ukmiNotify === 'function') {
-				window.ukmiNotify('Pemuatan berjalan lambat, silakan coba lagi jika data belum tampil.', 'danger', 7000);
-			}
-			return;
-		}
-		done = true;
-		clearTimers();
-		var code = 'Haduh. Koneksi bre melambat! Coba ganti posisi (408)';
-		window.location.href = '/error?code=' + encodeURIComponent(code);
-	}, 15000);
 
 	function hide() {
 		if (done) return;

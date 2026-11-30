@@ -3,10 +3,10 @@
 // + ikon base64 index.php ke S3 (dengan optimasi WebP). Ganti jadi URL /foto.
 // Proteksi ?k=. Membuat backup .bak.
 header('Content-Type: application/json; charset=utf-8');
-require_once __DIR__ . '/s3_helper.php';
-require_once __DIR__ . '/maintenance_guard.php';
-require_once __DIR__ . '/store.php';
-require_once __DIR__ . '/maintenance_guard.php';
+require_once dirname(__DIR__) . '/s3_helper.php';
+require_once dirname(__DIR__) . '/maintenance_guard.php';
+require_once dirname(__DIR__) . '/store.php';
+require_once dirname(__DIR__) . '/maintenance_guard.php';
 
 maintenance_require_json();
 if (!s3_available()) {
@@ -40,7 +40,7 @@ function migrate_walk(&$node, &$report)
 }
 
 // ---- data.json (rekursif) ----
-$dj = __DIR__ . '/data.json';
+$dj = dirname(__DIR__) . '/data.json';
 $cfg = store_read_json($dj);
 if (is_array($cfg)) {
     migrate_walk($cfg, $report);
@@ -56,7 +56,7 @@ if (is_array($cfg)) {
 }
 
 // ---- authors.json avatars ----
-$aj = __DIR__ . '/authors.json';
+$aj = dirname(__DIR__) . '/authors.json';
 $ach = false;
 $a = store_read_json($aj);
 if (is_array($a)) {
@@ -76,7 +76,7 @@ if (is_array($a)) {
 }
 
 // ---- index.php inline base64 images (jika ada) ----
-$ix = __DIR__ . '/index.php';
+$ix = dirname(__DIR__) . '/index.php';
 if (is_readable($ix)) {
     $html = (string) file_get_contents($ix);
     $report['index_php']['bytes_before'] = strlen($html);

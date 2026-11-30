@@ -462,4 +462,72 @@
 				console.warn('Load blog views failed', e);
 			}
 		}
+
+		// Pencarian blog otomatis (live search dengan debounce)
+		(function () {
+			const form = document.querySelector('.search-form');
+			const input = form && form.querySelector('input[name="q"]');
+			const resultsEl = document.getElementById('blog-search-results');
+			if (!form || !input || !resultsEl) return;
+
+			const initialParams = new URLSearchParams(window.location.search);
+			const hasArsip = initialParams.has('arsip');
+			let timer = null;
+			let controller = null;
+			let lastQuery = input.value.trim();
+
+			function buildUrl(q) {
+				if (q !== '') {
+					return '/blog?q=' + encodeURIComponent(q);
+				}
+				return hasArsip ? '/blog?arsip=1' : '/blog';
+			}
+
+			async function runSearch(q) {
+				const url = buildUrl(q);
+				if (controller) controller.abort();
+				controller = new AbortController();
+				resultsEl.style.opacity = '0.6';
+
+				try {
+					const res = await fetch(url, {
+						headers: { 'X-Requested-With': 'fetch' },
+						signal: controller.signal
+					});
+					if (!res.ok) throw new Error('HTTP ' + res.status);
+					const html = await res.text();
+					const doc = new DOMParser().parseFromString(html, 'text/html');
+					const nextResults = doc.getElementById('blog-search-results');
+					if (!nextResults) throw new Error('Missing #blog-search-results');
+					resultsEl.innerHTML = nextResults.innerHTML;
+					history.replaceState(null, '', url);
+					if (window.__ukmiFormatLocalTimes) {
+						window.__ukmiFormatLocalTimes(resultsEl);
+					}
+				} catch (err) {
+					if (err && err.name === 'AbortError') return;
+					window.location.href = url;
+				} finally {
+					resultsEl.style.opacity = '';
+				}
+			}
+
+			input.addEventListener('input', function () {
+				const q = input.value.trim();
+				if (q === lastQuery) return;
+				lastQuery = q;
+				clearTimeout(timer);
+				timer = setTimeout(function () {
+					runSearch(q);
+				}, 300);
+			});
+
+			form.addEventListener('submit', function (e) {
+				e.preventDefault();
+				clearTimeout(timer);
+				const q = input.value.trim();
+				lastQuery = q;
+				runSearch(q);
+			});
+		})();
 	</script>

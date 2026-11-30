@@ -108,7 +108,7 @@
               thead.appendChild(htr);
               var tbody = doc.createElement('tbody');
               allRows.slice(1).forEach(function (r) { tbody.appendChild(r); });
-              while (tbl.firstChild) tbl.removeChild(tbl.firstChild);
+              tbl.replaceChildren();
               tbl.appendChild(thead);
               tbl.appendChild(tbody);
             });

@@ -111,7 +111,7 @@
                         if (photoPreviewId) {
                             const preview = document.getElementById(photoPreviewId);
                             if (preview) {
-                                preview.innerHTML = '';
+                                preview.replaceChildren();
                                 const img = document.createElement('img');
                                 img.src = draft.foto_data_url;
                                 img.alt = 'Pratinjau foto profil';

@@ -91,6 +91,14 @@ $__adminBodyClass = $__adminEarlyLoad
 		<?php if ($loggedIn): ?>
 			<h1>Panel Admin</h1>
 			<p>Kelola konten, akun, dan pengaturan situs UKMI POLMED.</p>
+			<div class="admin-search-bar" role="search">
+				<label class="sr-only" for="admin-search-input">Cari modul atau pengaturan admin</label>
+				<div class="admin-search-input-wrap">
+					<input type="search" id="admin-search-input" class="admin-search-input" placeholder="Cari modul, pengaturan, atau konten admin... (tekan /)" autocomplete="off">
+					<button type="button" id="admin-search-clear" class="admin-search-clear btn-secondary" hidden aria-label="Hapus pencarian">✕</button>
+				</div>
+				<div id="admin-search-status" class="admin-search-status muted-text" role="status" aria-live="polite" hidden></div>
+			</div>
 			<nav class="admin-quick-nav" id="admin-quick-nav" aria-label="Navigasi cepat modul admin"></nav>
 			<div class="section feature-visibility-panel" id="feature-visibility-panel">
 				<div class="feature-visibility-head">
@@ -110,6 +118,10 @@ $__adminBodyClass = $__adminEarlyLoad
 					<p class="muted-text" style="margin:0; font-size:12px;">Centang untuk tampilkan fitur. Hilangkan centang untuk sembunyikan fiturnya dari halaman ini.</p>
 					<div class="feature-toggle-list" id="feature-toggle-list"></div>
 				</div>
+			</div>
+			<div class="section admin-search-empty" id="admin-search-empty" hidden>
+				<p class="muted-text" style="margin:0 0 10px;">Tidak ada modul atau pengaturan yang cocok dengan pencarian Anda.</p>
+				<button type="button" id="admin-search-reset" class="btn-secondary">Reset pencarian</button>
 			</div>
 			<div class="admin-feature-block" id="feature-insight-storage" data-feature="insight-storage" data-feature-label="Penyimpanan Insight">
 				<?php require __DIR__ . '/components/penyimpanan-insight.php'; ?>
@@ -140,6 +152,12 @@ $__adminBodyClass = $__adminEarlyLoad
 			</div>
 			<div class="admin-feature-block" id="feature-faq" data-feature="faq" data-feature-label="Pengelola FAQ">
 				<?php require __DIR__ . '/components/pengelola-faq.php'; ?>
+			</div>
+			<div class="admin-feature-block" id="feature-regulation-docs" data-feature="regulation-docs" data-feature-label="Dokumen Aturan UKMI">
+				<?php require __DIR__ . '/components/dokumen-aturan.php'; ?>
+			</div>
+			<div class="admin-feature-block" id="feature-kotak-saran" data-feature="kotak-saran" data-feature-label="Kelola Kotak Saran">
+				<?php require __DIR__ . '/components/kelola-kotak-saran.php'; ?>
 			</div>
 			<div class="admin-feature-block" id="feature-blog" data-feature="blog" data-feature-label="Pengelola Blog">
 				<?php require __DIR__ . '/components/pengelola-blog.php'; ?>
@@ -359,13 +377,19 @@ $__adminBodyClass = $__adminEarlyLoad
 			const showAllBtn = document.getElementById('feature-show-all');
 			const hideAllBtn = document.getElementById('feature-hide-all');
 			const quickNav = document.getElementById('admin-quick-nav');
+			const searchInput = document.getElementById('admin-search-input');
+			const searchClear = document.getElementById('admin-search-clear');
+			const searchStatus = document.getElementById('admin-search-status');
+			const searchEmpty = document.getElementById('admin-search-empty');
+			const searchReset = document.getElementById('admin-search-reset');
 			if (!blocks.length || !list) return;
 
 			function syncQuickNav() {
 				if (!quickNav) return;
-				quickNav.innerHTML = '';
+				const searchActive = document.body.classList.contains('has-admin-search');
+				quickNav.replaceChildren();
 				blocks.forEach((block) => {
-					if (block.classList.contains('is-hidden')) return;
+					if (searchActive ? block.classList.contains('is-search-hidden') : block.classList.contains('is-hidden')) return;
 					const feature = block.dataset.feature;
 					const label = block.dataset.featureLabel || feature;
 					const link = document.createElement('a');
@@ -491,6 +515,82 @@ $__adminBodyClass = $__adminEarlyLoad
 					cb.checked = false;
 					setVisibility(cb.dataset.feature, false);
 				});
+			});
+
+			function applyAdminSearch(rawQuery) {
+				const trimmed = String(rawQuery || '').trim();
+				const tokens = trimmed.toLowerCase().split(/\s+/).filter(Boolean);
+				if (!tokens.length) {
+					document.body.classList.remove('has-admin-search');
+					blocks.forEach((block) => block.classList.remove('is-search-hidden'));
+					if (searchClear) searchClear.hidden = true;
+					if (searchStatus) {
+						searchStatus.hidden = true;
+						searchStatus.textContent = '';
+					}
+					if (searchEmpty) searchEmpty.hidden = true;
+					syncQuickNav();
+					return;
+				}
+
+				document.body.classList.add('has-admin-search');
+				let matchedCount = 0;
+				blocks.forEach((block) => {
+					const haystack = [
+						block.dataset.featureLabel || '',
+						block.dataset.feature || '',
+						block.textContent || ''
+					].join(' ').toLowerCase();
+					const matched = tokens.every((token) => haystack.includes(token));
+					block.classList.toggle('is-search-hidden', !matched);
+					if (matched) matchedCount += 1;
+				});
+
+				if (searchClear) searchClear.hidden = false;
+				if (searchStatus) {
+					searchStatus.hidden = false;
+					searchStatus.textContent = matchedCount > 0
+						? `Menampilkan ${matchedCount} dari ${blocks.length} modul untuk "${trimmed}"`
+						: `Tidak ada modul yang cocok untuk "${trimmed}"`;
+				}
+				if (searchEmpty) searchEmpty.hidden = matchedCount > 0;
+				syncQuickNav();
+			}
+
+			if (searchInput) {
+				searchInput.addEventListener('input', () => {
+					applyAdminSearch(searchInput.value);
+				});
+				searchInput.addEventListener('keydown', (e) => {
+					if (e.key === 'Escape') {
+						if (searchInput.value) {
+							searchInput.value = '';
+							applyAdminSearch('');
+						} else {
+							searchInput.blur();
+						}
+					}
+				});
+			}
+
+			const resetSearch = () => {
+				if (searchInput) {
+					searchInput.value = '';
+					applyAdminSearch('');
+					searchInput.focus();
+				}
+			};
+			searchClear?.addEventListener('click', resetSearch);
+			searchReset?.addEventListener('click', resetSearch);
+
+			document.addEventListener('keydown', (e) => {
+				if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || !searchInput) return;
+				const active = document.activeElement;
+				const tag = active ? active.tagName : '';
+				if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (active && active.isContentEditable)) return;
+				e.preventDefault();
+				searchInput.focus();
+				searchInput.select();
 			});
 
 			const backToTopBtn = document.getElementById('admin-back-to-top');

@@ -70,7 +70,7 @@
         titleEl.textContent = options.title || 'Pemberitahuan';
         messageEl.textContent = options.message || '';
 
-        actionsEl.innerHTML = '';
+        actionsEl.replaceChildren();
 
         const buttons = options.buttons || [
             { text: 'OK', type: 'primary', value: true }
@@ -87,9 +87,9 @@
 
         overlay.classList.add('active');
 
-        return new Promise((resolve) => {
-            modalResolve = resolve;
-        });
+        const { promise, resolve } = Promise.withResolvers();
+        modalResolve = resolve;
+        return promise;
     }
 
     function closeModal(value) {

@@ -435,7 +435,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const currentMenteeId = hiddenInput ? hiddenInput.value : '';
             const teamMentees = Array.isArray(menteesByTeam[teamId]) ? menteesByTeam[teamId] : [];
 
-            delegateMenteeSelect.innerHTML = '';
+            delegateMenteeSelect.replaceChildren();
             const emptyOpt = document.createElement('option');
             emptyOpt.value = '';
             emptyOpt.textContent = '-- Tidak ada perwakilan --';

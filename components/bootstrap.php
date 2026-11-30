@@ -649,6 +649,18 @@ if (!empty($_SESSION['credential_unlocked'])) {
 	unset($_SESSION['credential_unlocked']);
 }
 
+$regulationDocsUnlocked = false;
+if (!empty($_SESSION['regulation_docs_unlocked'])) {
+	$regulationDocsUnlocked = true;
+	unset($_SESSION['regulation_docs_unlocked']);
+}
+
+$kotakSaranUnlocked = false;
+if (!empty($_SESSION['kotak_saran_unlocked'])) {
+	$kotakSaranUnlocked = true;
+	unset($_SESSION['kotak_saran_unlocked']);
+}
+
 if (!empty($_SESSION['admin_logged_in']) && !$loggedIn) {
 	session_destroy();
 	$_SESSION = [];
@@ -663,6 +675,8 @@ require __DIR__ . '/shortcut-cards.php';
 require __DIR__ . '/divisi-kepengurusan.php';
 require __DIR__ . '/kartu-dokumentasi.php';
 require __DIR__ . '/pengelola-faq.php';
+require __DIR__ . '/dokumen-aturan.php';
+require __DIR__ . '/kelola-kotak-saran.php';
 require __DIR__ . '/pengelola-blog.php';
 require __DIR__ . '/moderasi-komentar.php';
 require __DIR__ . '/korektor-seo.php';

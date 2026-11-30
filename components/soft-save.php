@@ -100,7 +100,7 @@ if (!defined('UKMI_SOFT_SAVE')) {
 
 		if (form.querySelector('input[name="recover_credentials"]')) return 'Memulihkan kredensial...';
 		if (form.querySelector('input[name="user"]') && form.querySelector('input[name="key"]')) return 'Memproses login...';
-		if (form.querySelector('input[name="unlock_credential_code"], input[name="unlock_division_code"], input[name="unlock_insights_code"]')) return 'Membuka akses superadmin...';
+		if (form.querySelector('input[name="unlock_credential_code"], input[name="unlock_division_code"], input[name="unlock_insights_code"], input[name="unlock_regulation_docs_code"], input[name="unlock_kotak_saran_code"]')) return 'Membuka mode akses tinggi...';
 		if (form.querySelector('input[name="logout_all"]')) return 'Mengeluarkan semua sesi...';
 		if (form.querySelector('input[name="reset_insights"]')) return 'Mengosongkan insight...';
 		if (form.querySelector('input[name="create_author"]')) return 'Membuat akun penulis...';
@@ -361,7 +361,7 @@ if (!defined('UKMI_SOFT_SAVE')) {
 					}
 					var codeInput = form.querySelector('input[name="unlock_credential_code"], input[name="unlock_division_code"], input[name="unlock_insights_code"]');
 					if (codeInput) codeInput.value = '';
-					window.ukmiNotify(toastMsg || 'Mode superadmin aktif.', 'success');
+					window.ukmiNotify(toastMsg || 'Mode akses tinggi aktif.', 'success');
 					return;
 				}
 

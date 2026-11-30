@@ -187,10 +187,10 @@ function buildSummary(array $insights, string $todayKey, string $storeFile, floa
 
 	$technical = [
 		'insights_file' => [
-			'exists' => is_readable(store_cache_actual_file('insights')) || file_exists($storeFile),
+			'exists' => is_readable(store_cache_actual_file('insights')) || s3_available(),
 			'storage' => 's3',
 			'writable' => s3_available(),
-			'pointer_exists' => file_exists($storeFile),
+			'pointer_exists' => file_exists(__DIR__ . '/data.json'),
 			'cache_file' => basename($insightCache),
 			'cache_compressed' => substr($insightCache, -3) === '.gz',
 			'size_bytes' => $sizeBytes,

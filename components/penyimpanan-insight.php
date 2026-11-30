@@ -5,7 +5,7 @@ if (($adminComponentMode ?? '') === 'handle') {
 		if (ukmi_verify_admin_key((string) ($config['key'] ?? ''), $code)) {
 			$insightsUnlocked = true;
 			$_SESSION['insights_unlocked'] = true;
-			$message = 'Mode superadmin aktif untuk reset insight.';
+			$message = 'Mode akses tinggi aktif untuk reset insight.';
 		} else {
 			$error = 'Key admin saat ini salah.';
 		}
@@ -13,7 +13,7 @@ if (($adminComponentMode ?? '') === 'handle') {
 
 	if ($loggedIn && isset($_POST['reset_insights'])) {
 		if (!$insightsUnlocked) {
-			$error = 'Masukkan kode superadmin sebelum mereset insight.';
+			$error = 'Masukkan sandi mode akses tinggi sebelum mereset insight.';
 		} else {
 			$newData = [
 				'total' => 0,

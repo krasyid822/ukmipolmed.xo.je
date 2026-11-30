@@ -219,7 +219,7 @@ function renderGroupResults(query) {
         ? parsedGroups.filter((g) => g.name.toLowerCase().includes(q) || g.id.toLowerCase().includes(q))
         : parsedGroups;
 
-    listEl.innerHTML = '';
+    listEl.replaceChildren();
     if (filtered.length === 0) {
         const empty = document.createElement('div');
         empty.style.cssText = 'color:#94a3b8; font-size:0.84rem; padding:8px 0;';

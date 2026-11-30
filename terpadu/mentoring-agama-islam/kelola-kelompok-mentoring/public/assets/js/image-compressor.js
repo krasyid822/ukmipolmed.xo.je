@@ -65,7 +65,7 @@ class ClientImageCompressor {
 
                     // Render preview
                     if (this.previewContainer) {
-                        this.previewContainer.innerHTML = '';
+                        this.previewContainer.replaceChildren();
                         const previewImg = document.createElement('img');
                         previewImg.src = URL.createObjectURL(blob);
                         previewImg.style.width = '100%';

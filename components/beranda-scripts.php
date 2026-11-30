@@ -417,7 +417,7 @@
             dpmTitle.textContent = div.name || 'Divisi';
             dpmDesc.textContent = div.description || '';
 
-            dpmAvatar.innerHTML = '';
+            dpmAvatar.replaceChildren();
             dpmAvatar.classList.remove('division-avatar-fallback');
             if (div.avatar) {
                 const img = document.createElement('img');
@@ -429,7 +429,7 @@
                 dpmAvatar.textContent = (div.name || 'D').charAt(0).toUpperCase();
             }
 
-            dpmBody.innerHTML = '';
+            dpmBody.replaceChildren();
             const programs = Array.isArray(div.programs) ? div.programs : [];
             if (programs.length === 0) {
                 const empty = document.createElement('p');

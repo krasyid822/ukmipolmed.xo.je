@@ -48,7 +48,7 @@ function initSearchableSelect(selectElement) {
     panel.appendChild(list);
 
     function renderOptions(filterText = '') {
-        list.innerHTML = '';
+        list.replaceChildren();
         const options = Array.from(selectElement.options);
         const lowerFilter = filterText.toLowerCase().trim();
 
@@ -208,7 +208,7 @@ function initSearchableCombobox(inputElement, items = []) {
     }
 
     function renderOptions(showAll = false) {
-        list.innerHTML = '';
+        list.replaceChildren();
         highlightedIndex = -1;
 
         const rawQuery = inputElement.value.trim();

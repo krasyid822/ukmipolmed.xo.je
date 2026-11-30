@@ -127,12 +127,26 @@ function buildPwaLandingResponse(url, mode, autoRedirect = false) {
     });
 }
 
+const CACHE_ALLOWLIST_PARAMS = ["img", "key", "slug", "id", "mode", "pwabuilder"];
+
+function buildNormalizedCacheKey(requestUrl) {
+    const parsed = new URL(requestUrl);
+    const normalized = new URL(parsed.origin + parsed.pathname);
+    for (const param of CACHE_ALLOWLIST_PARAMS) {
+        const val = parsed.searchParams.get(param);
+        if (val !== null && val !== "") {
+            normalized.searchParams.set(param, val);
+        }
+    }
+    return new Request(normalized.toString(), { method: "GET" });
+}
+
 async function withEdgeCache(request, ctx, ttlSeconds, negativeTtlSeconds, producer) {
     if (request.method !== "GET" || typeof caches === "undefined" || !caches.default) {
         return producer();
     }
     const cache = caches.default;
-    const cacheKey = new Request(request.url, { method: "GET" });
+    const cacheKey = buildNormalizedCacheKey(request.url);
     const cached = await cache.match(cacheKey);
     if (cached) {
         return cached;

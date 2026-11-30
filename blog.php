@@ -513,19 +513,16 @@ if ($filterSlug !== '' && count($posts) === 1) {
 		<?php include __DIR__ . '/header.php'; ?>
 	<div class="container">
 		<?php if ($filterSlug !== '' && count($posts) === 1): ?>
-			<p class="blog-brand" style="font-size:1.1rem;font-weight:700;margin:0 0 6px;"><a href="/blog">Blog UKMI POLMED</a></p>
-		<?php else: ?>
-			<h1><a href="/blog">Blog UKMI POLMED</a></h1>
-		<?php endif; ?>
-		<p class="lead">Baca berita, catatan kegiatan, dan tulisan inspiratif dari UKMI Politeknik Negeri Medan.</p>
-		<?php if ($filterSlug === ''): ?>
-			<form method="get" action="/blog" class="search-form" style="margin:12px 0 18px;display:flex;gap:8px;align-items:center;">
-				<input type="search" name="q" value="<?php echo e($query ?? ''); ?>" placeholder="Cari judul, ringkasan, atau isi..." style="flex:1;padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.06);background:transparent;color:var(--text);">
-				<button type="submit" class="btn ghost">Cari</button>
-				<?php if (!empty($query)): ?>
-					<a href="/blog" class="btn">Reset</a>
-				<?php endif; ?>
-			</form>
+			<nav class="blog-crumb" aria-label="Navigasi Blog"><a href="/blog">Kembali ke Blog UKMI POLMED</a></nav>
+		<?php elseif ($filterSlug === ''): ?>
+			<header class="blog-hero">
+				<h1><a href="/blog">Blog UKMI POLMED</a></h1>
+				<p class="lead">Baca berita, catatan kegiatan, dan tulisan inspiratif dari UKMI Politeknik Negeri Medan.</p>
+				<form method="get" action="/blog" class="search-form">
+					<input type="search" name="q" value="<?php echo e($query ?? ''); ?>" placeholder="Cari judul, ringkasan, atau isi..." aria-label="Cari artikel blog" autocomplete="off">
+				</form>
+			</header>
+			<div id="blog-search-results">
 		<?php endif; ?>
 		<?php if (empty($posts)): ?>
 			<?php if (!empty($query)): ?>
@@ -545,8 +542,9 @@ if ($filterSlug !== '' && count($posts) === 1) {
 					</a>
 				</div>
 				<?php $articleImage = !empty($posts[0]['image_data']) ? $posts[0]['image_data'] : ($posts[0]['image'] ?? ''); ?>
+				<div class="article-content-layout<?php echo $articleImage !== '' ? ' has-cover' : ''; ?>">
 				<?php if ($articleImage !== ''): ?>
-					<div style="margin:10px 0 14px;"><img src="<?php echo e($articleImage); ?>" alt="Gambar <?php echo e($posts[0]['title']); ?>" fetchpriority="high" decoding="async" style="width:100%; max-height:420px; object-fit:cover; object-position: <?php echo (int) ($posts[0]['focal_x'] ?? 50); ?>% <?php echo (int) ($posts[0]['focal_y'] ?? 50); ?>%; border-radius:12px; border:1px solid var(--stroke);"></div>
+					<div class="article-cover"><img src="<?php echo e($articleImage); ?>" alt="Gambar <?php echo e($posts[0]['title']); ?>" fetchpriority="high" decoding="async" style="object-position: <?php echo (int) ($posts[0]['focal_x'] ?? 50); ?>% <?php echo (int) ($posts[0]['focal_y'] ?? 50); ?>%;"></div>
 				<?php endif; ?>
 				<?php
 				$igFix = true;
@@ -595,27 +593,32 @@ if ($filterSlug !== '' && count($posts) === 1) {
 				$aBody = preg_replace('/\[\[(EMBED|GDRIVE)\d+\]\]/', '', $aBody);
 				?>
 				<div class="body"><?php echo $aBody; ?></div>
+				</div>
+			</div>
 				<?php
 				$relatedPool = $sharded ? data_store_posts_index_read() : $allPosts;
 				$relatedPosts = seo_corrector_related_posts($posts[0], is_array($relatedPool) ? $relatedPool : [], 3);
 				?>
-				<aside class="related-posts" aria-label="Artikel Terkait" style="margin-top:24px;padding:16px;border-radius:14px;border:1px solid var(--stroke);background:rgba(255,255,255,0.025);">
-					<h2 style="margin:0 0 10px;font-size:16px;">Artikel Terkait &amp; Jelajahi UKMI POLMED</h2>
+				<aside class="related-posts" aria-label="Artikel Terkait">
+					<div class="related-posts-head">
+						<span class="related-posts-eyebrow">Baca Juga</span>
+						<h2>Artikel Terkait &amp; Jelajahi UKMI POLMED</h2>
+					</div>
 					<?php if (!empty($relatedPosts)): ?>
-					<ul style="margin:0 0 10px;padding-left:18px;display:flex;flex-direction:column;gap:6px;">
+					<div class="related-posts-grid">
 						<?php foreach ($relatedPosts as $rp): ?>
-						<li><a href="/blog/<?php echo rawurlencode((string) ($rp['slug'] ?? '')); ?>"><?php echo e($rp['title'] ?? 'Artikel UKMI POLMED'); ?></a></li>
+						<a class="related-post-item" href="/blog/<?php echo rawurlencode((string) ($rp['slug'] ?? '')); ?>">
+							<span class="related-post-title"><?php echo e($rp['title'] ?? 'Artikel UKMI POLMED'); ?></span>
+							<span class="related-post-arrow" aria-hidden="true">&rarr;</span>
+						</a>
 						<?php endforeach; ?>
-					</ul>
+					</div>
 					<?php endif; ?>
-					<div style="font-size:13px;color:var(--muted);display:flex;flex-wrap:wrap;gap:12px;">
-						<a href="/faq">FAQ UKMI POLMED</a>
-						<span>·</span>
-						<a href="/">Info &amp; Pendaftaran UKMI POLMED</a>
+					<div class="related-explore-links">
+						<a class="related-pill" href="/faq">FAQ UKMI POLMED</a>
+						<a class="related-pill" href="/">Info &amp; Pendaftaran UKMI POLMED</a>
 					</div>
 				</aside>
-
-			</div>
 
 			<?php
 			$workerBase = rtrim(trim((string) ($config['worker_redirector_url'] ?? 'https://laporan-mai.krasyid822.workers.dev')), '/');
@@ -816,6 +819,7 @@ if ($filterSlug !== '' && count($posts) === 1) {
 				<?php endforeach; ?>
 			</div>
 		<?php endif; ?>
+		<?php if ($filterSlug === ''): ?></div><?php endif; ?>
 	</div>
 	<?php require __DIR__ . '/components/blog-scripts.php'; ?>
 <?php require __DIR__ . '/components/bug-report-inject.php'; ?>

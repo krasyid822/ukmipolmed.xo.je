@@ -45,6 +45,10 @@ RewriteRule ^menulis/?$ penulis-panel.php [L,QSA]
 # Halaman asesmen (pretest/posttest)
 RewriteRule ^asesmen/?$ asesmen.php [L,QSA]
 
+# FAQ Kotak Saran
+RewriteRule ^faq/kotak-saran/umum/?$ kotak-saran.php?tab=umum [L,QSA]
+RewriteRule ^faq/kotak-saran/?$ kotak-saran.php [L,QSA]
+
 # Profil penulis
 RewriteRule ^penulis/?$ penulis.php?u=admin [L,QSA]
 RewriteRule ^penulis/([^/]+)/?$ penulis.php?u=$1 [L,QSA]
@@ -57,7 +61,7 @@ RewriteCond %{REQUEST_FILENAME} !-f
 RewriteRule ^components/.*$ - [R=404,L]
 
 # Library internal bukan entry point web; tolak akses langsung.
-RewriteRule ^(store|data_store|assessments_store|s3_helper|s3_gc_helper|hosting_storage_helper|seo_cache|seo_corrector_helper|maintenance_guard|security_helper|authors_helper|assessments_helper|shortcut_migration)(?:\.php)?/?$ - [R=404,L]
+RewriteRule ^(store|data_store|assessments_store|kotak_saran_store|s3_helper|s3_gc_helper|hosting_storage_helper|seo_cache|seo_corrector_helper|maintenance_guard|security_helper|authors_helper|assessments_helper|shortcut_migration)(?:\.php)?/?$ - [R=404,L]
 
 # 1) Permintaan GET langsung ke *.php dialihkan permanen ke URL tanpa ekstensi.
 # Hanya GET: redirect 301 mengubah POST menjadi GET dan menghilangkan body form.
@@ -117,7 +121,7 @@ RewriteRule ^(.+?)/?$ $1.php [L,QSA]
 </FilesMatch>
 
 # Fully deny sensitive stores from the web (cannot be read or written)
-<FilesMatch "^(insights|data)\.json$">
+<FilesMatch "^(insights|data|kotak_saran)\.json$">
     Require all denied
 </FilesMatch>
 

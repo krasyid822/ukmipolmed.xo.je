@@ -3,10 +3,10 @@
 // GET (signed) -> optimize (WebP<=1400) -> PUT baru -> hapus lama -> perbarui URL.
 // Memperbarui data.json (posts) dan index.php (ikon). Proteksi ?k=.
 header('Content-Type: application/json; charset=utf-8');
-require_once __DIR__ . '/s3_helper.php';
-require_once __DIR__ . '/maintenance_guard.php';
-require_once __DIR__ . '/store.php';
-require_once __DIR__ . '/maintenance_guard.php';
+require_once dirname(__DIR__) . '/s3_helper.php';
+require_once dirname(__DIR__) . '/maintenance_guard.php';
+require_once dirname(__DIR__) . '/store.php';
+require_once dirname(__DIR__) . '/maintenance_guard.php';
 
 maintenance_require_json();
 if (!s3_available()) {
@@ -44,7 +44,7 @@ function opt_key($key, &$report, $bucketName)
 }
 
 // ---- data.json ----
-$dj = __DIR__ . '/data.json';
+$dj = dirname(__DIR__) . '/data.json';
 $changed = false;
 $cfg = store_read_json($dj);
 if (is_array($cfg)) {
@@ -67,7 +67,7 @@ if (is_array($cfg)) {
 }
 
 // ---- index.php ----
-$ix = __DIR__ . '/index.php';
+$ix = dirname(__DIR__) . '/index.php';
 if (is_readable($ix)) {
     $html = (string) file_get_contents($ix);
     $report['index_php']['bytes_before'] = strlen($html);

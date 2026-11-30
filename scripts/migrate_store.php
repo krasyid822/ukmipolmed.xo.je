@@ -4,8 +4,8 @@
 // Proteksi ?k=. Tidak ada salinan .backups/; payload asli tetap di S3.
 
 header('Content-Type: application/json; charset=utf-8');
-require_once __DIR__ . '/store.php';
-require_once __DIR__ . '/maintenance_guard.php';
+require_once dirname(__DIR__) . '/store.php';
+require_once dirname(__DIR__) . '/maintenance_guard.php';
 
 maintenance_require_json();
 if (!s3_available()) {
@@ -24,7 +24,7 @@ $report = [];
 foreach ($targets as $name) {
     $name = basename((string) $name, '.json');
     if (!preg_match('/^[a-z0-9_-]+$/i', $name)) continue;
-    $path = __DIR__ . '/' . $name . '.json';
+    $path = dirname(__DIR__) . '/' . $name . '.json';
     if (!file_exists($path)) {
         $report[$name] = ['ok' => true, 'skipped' => true, 'reason' => 'missing'];
         continue;

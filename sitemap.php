@@ -23,15 +23,133 @@ function sitemap_lastmod($post)
     }
 }
 
+function sitemap_file_lastmod($path, $fallback)
+{
+    if (is_readable($path) && ($mtime = @filemtime($path)) !== false) {
+        return date('Y-m-d', $mtime);
+    }
+    return $fallback;
+}
+
+function sitemap_faq_lastmod($storePath, $fallback)
+{
+    $latest = sitemap_file_lastmod(__DIR__ . '/faq.php', $fallback);
+    $faqSources = [];
+
+    $defaultPath = __DIR__ . '/default.json';
+    if (is_readable($defaultPath)) {
+        $defaultData = json_decode((string) file_get_contents($defaultPath), true);
+        if (is_array($defaultData) && !empty($defaultData['faqs']) && is_array($defaultData['faqs'])) {
+            $faqSources[] = $defaultData['faqs'];
+        }
+    }
+
+    if (function_exists('data_store_is_sharded') && data_store_is_sharded() && function_exists('data_store_faqs_read')) {
+        $faqs = data_store_faqs_read();
+        if (is_array($faqs) && !empty($faqs)) {
+            $faqSources[] = $faqs;
+        }
+    } elseif (function_exists('store_read_json')) {
+        $config = store_read_json($storePath);
+        if (is_array($config) && !empty($config['faqs']) && is_array($config['faqs'])) {
+            $faqSources[] = $config['faqs'];
+        }
+    }
+
+    foreach ($faqSources as $faqs) {
+        foreach ($faqs as $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            $date = trim((string) ($item['updated_at'] ?? $item['written_at'] ?? $item['created_at'] ?? ''));
+            if ($date === '') {
+                continue;
+            }
+            $ts = strtotime($date);
+            if ($ts === false) {
+                continue;
+            }
+            $ymd = date('Y-m-d', $ts);
+            if ($ymd > $latest) {
+                $latest = $ymd;
+            }
+        }
+    }
+
+    return $latest;
+}
+
+function sitemap_latest_comment_date(array $comments, string $latest): string
+{
+    foreach ($comments as $c) {
+        if (!is_array($c)) {
+            continue;
+        }
+        foreach (['updated_at', 'created_at'] as $field) {
+            $date = trim((string) ($c[$field] ?? ''));
+            if ($date === '') {
+                continue;
+            }
+            $ts = strtotime($date);
+            if ($ts !== false) {
+                $ymd = date('Y-m-d', $ts);
+                if ($ymd > $latest) {
+                    $latest = $ymd;
+                }
+            }
+        }
+        if (!empty($c['replies']) && is_array($c['replies'])) {
+            $latest = sitemap_latest_comment_date($c['replies'], $latest);
+        }
+    }
+    return $latest;
+}
+
+function sitemap_kotak_saran_lastmod($fallback, $tab = null)
+{
+    $latest = sitemap_file_lastmod(__DIR__ . '/kotak-saran.php', $fallback);
+
+    if (function_exists('data_store_shard_read')) {
+        $ksData = data_store_shard_read('kotak_saran.json', []);
+        if (is_array($ksData) && !empty($ksData['posts']) && is_array($ksData['posts'])) {
+            foreach ($ksData['posts'] as $post) {
+                if (!is_array($post)) {
+                    continue;
+                }
+                $category = (string) ($post['category'] ?? '');
+                if ($tab === 'umum' && $category !== 'umum') {
+                    continue;
+                }
+                if ($tab === 'regulasi' && $category === 'umum') {
+                    continue;
+                }
+                foreach (['updated_at', 'approved_at', 'created_at'] as $field) {
+                    $date = trim((string) ($post[$field] ?? ''));
+                    if ($date === '') {
+                        continue;
+                    }
+                    $ts = strtotime($date);
+                    if ($ts !== false) {
+                        $ymd = date('Y-m-d', $ts);
+                        if ($ymd > $latest) {
+                            $latest = $ymd;
+                        }
+                    }
+                }
+                if (!empty($post['comments']) && is_array($post['comments'])) {
+                    $latest = sitemap_latest_comment_date($post['comments'], $latest);
+                }
+            }
+        }
+    }
+
+    return $latest;
+}
+
 function sitemap_urls($baseUrl = SITEMAP_BASE_URL, $storePath = null)
 {
     $baseUrl = rtrim((string) $baseUrl, '/');
     $storePath = $storePath ?: __DIR__ . '/data.json';
-    $today = date('Y-m-d');
-    $urls = [];
-
-    $urls[] = ['loc' => $baseUrl . '/', 'lastmod' => $today, 'changefreq' => 'daily', 'priority' => '1.0'];
-    $urls[] = ['loc' => $baseUrl . '/blog', 'lastmod' => $today, 'changefreq' => 'weekly', 'priority' => '0.8'];
 
     $posts = [];
     if (function_exists('data_store_is_sharded') && data_store_is_sharded()) {
@@ -42,8 +160,13 @@ function sitemap_urls($baseUrl = SITEMAP_BASE_URL, $storePath = null)
             $posts = $config['posts'];
         }
     }
+
+    $postUrls = [];
     $activePostCount = 0;
     $authorHasActivePost = [];
+    $latestPostDate = '';
+    $authorLatestPostDate = [];
+
     foreach ($posts as $p) {
         if (!is_array($p)) continue;
         $slug = trim((string) ($p['slug'] ?? ''));
@@ -64,20 +187,42 @@ function sitemap_urls($baseUrl = SITEMAP_BASE_URL, $storePath = null)
         $activePostCount++;
         $aid = trim((string) ($p['author_id'] ?? ''));
         $authorHasActivePost[$aid] = true;
-        $urls[] = [
+        $lastmod = sitemap_lastmod($p);
+
+        if ($latestPostDate === '' || $lastmod > $latestPostDate) {
+            $latestPostDate = $lastmod;
+        }
+        if (!isset($authorLatestPostDate[$aid]) || $lastmod > $authorLatestPostDate[$aid]) {
+            $authorLatestPostDate[$aid] = $lastmod;
+        }
+
+        $postUrls[] = [
             'loc' => $baseUrl . '/blog/' . $slug,
-            'lastmod' => sitemap_lastmod($p),
-            'changefreq' => 'monthly',
-            'priority' => '0.6',
+            'lastmod' => $lastmod,
         ];
     }
-    if ($activePostCount > 10) {
-        $urls[] = ['loc' => $baseUrl . '/blog/arsip', 'lastmod' => $today, 'changefreq' => 'weekly', 'priority' => '0.7'];
+
+    $fallbackDate = sitemap_file_lastmod(__DIR__ . '/index.php', date('Y-m-d'));
+    $latestPostDate = $latestPostDate !== '' ? $latestPostDate : $fallbackDate;
+    $homeLastmod = max($latestPostDate, sitemap_file_lastmod(__DIR__ . '/index.php', $latestPostDate));
+
+    $urls = [];
+    $urls[] = ['loc' => $baseUrl . '/', 'lastmod' => $homeLastmod];
+    $urls[] = ['loc' => $baseUrl . '/blog', 'lastmod' => $latestPostDate];
+
+    foreach ($postUrls as $pu) {
+        $urls[] = $pu;
     }
 
-    $urls[] = ['loc' => $baseUrl . '/faq', 'lastmod' => $today, 'changefreq' => 'monthly', 'priority' => '0.5'];
+    if ($activePostCount > 10) {
+        $urls[] = ['loc' => $baseUrl . '/blog/arsip', 'lastmod' => $latestPostDate];
+    }
+
+    $urls[] = ['loc' => $baseUrl . '/faq', 'lastmod' => sitemap_faq_lastmod($storePath, $latestPostDate)];
+    $urls[] = ['loc' => $baseUrl . '/faq/kotak-saran', 'lastmod' => sitemap_kotak_saran_lastmod($latestPostDate, 'regulasi')];
+    $urls[] = ['loc' => $baseUrl . '/faq/kotak-saran/umum', 'lastmod' => sitemap_kotak_saran_lastmod($latestPostDate, 'umum')];
     if (!empty($authorHasActivePost[''])) {
-        $urls[] = ['loc' => $baseUrl . '/penulis/admin', 'lastmod' => $today, 'changefreq' => 'monthly', 'priority' => '0.4'];
+        $urls[] = ['loc' => $baseUrl . '/penulis/admin', 'lastmod' => $authorLatestPostDate['']];
     }
     if (is_readable(__DIR__ . '/authors_helper.php')) {
         require_once __DIR__ . '/authors_helper.php';
@@ -86,7 +231,7 @@ function sitemap_urls($baseUrl = SITEMAP_BASE_URL, $storePath = null)
                 $uname = trim((string) ($a['username'] ?? ''));
                 $aid = trim((string) ($a['id'] ?? ''));
                 if ($uname !== '' && $aid !== '' && !empty($authorHasActivePost[$aid])) {
-                    $urls[] = ['loc' => $baseUrl . '/penulis/' . rawurlencode($uname), 'lastmod' => $today, 'changefreq' => 'monthly', 'priority' => '0.4'];
+                    $urls[] = ['loc' => $baseUrl . '/penulis/' . rawurlencode($uname), 'lastmod' => $authorLatestPostDate[$aid]];
                 }
             }
         }
@@ -103,8 +248,6 @@ function sitemap_xml(array $urls)
         $xml .= '  <url>' . "\n";
         $xml .= '    <loc>' . sitemap_h($u['loc']) . '</loc>' . "\n";
         $xml .= '    <lastmod>' . sitemap_h($u['lastmod']) . '</lastmod>' . "\n";
-        $xml .= '    <changefreq>' . sitemap_h($u['changefreq']) . '</changefreq>' . "\n";
-        $xml .= '    <priority>' . sitemap_h($u['priority']) . '</priority>' . "\n";
         $xml .= '  </url>' . "\n";
     }
     $xml .= '</urlset>' . "\n";

@@ -77,30 +77,15 @@ function assessments_store_is_sharded()
 {
     static $sharded = null;
     if ($sharded !== null) return $sharded;
-    $local = store_read_local(__DIR__ . '/assessments.json');
-    if (empty($local['_sharded'])) return $sharded = false;
+    if (!function_exists('data_store_is_sharded') || !data_store_is_sharded()) {
+        return $sharded = false;
+    }
     return $sharded = assessments_store_manifest_read() !== null;
 }
 
 function assessments_store_pointer_write()
 {
-    $stub = [
-        '_store' => 's3',
-        '_sharded' => true,
-        '_key' => assessments_store_key('manifest.json'),
-        'version' => ASSESSMENTS_STORE_VERSION,
-        'updated_at' => date('c'),
-    ];
-    $json = json_encode($stub, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
-    if ($json === false) return false;
-    $path = __DIR__ . '/assessments.json';
-    $tmp = $path . '.tmp';
-    if (@file_put_contents($tmp, $json, LOCK_EX) === false) return false;
-    if (!@rename($tmp, $path)) {
-        @unlink($tmp);
-        return false;
-    }
-    return true;
+    return function_exists('data_store_pointer_write') ? data_store_pointer_write() : false;
 }
 
 function assessments_store_index_read()

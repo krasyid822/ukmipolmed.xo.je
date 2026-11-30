@@ -135,6 +135,7 @@
           event.preventDefault();
           close(options.type === 'alert' ? true : (options.type === 'prompt' ? null : false));
         } else if (event.key === 'Enter' && !event.shiftKey) {
+          if (event.isComposing || event.keyCode === 229) return;
           var isTextarea = event.target && event.target.tagName === 'TEXTAREA';
           if (!isTextarea) {
             event.preventDefault();
@@ -209,6 +210,12 @@
       }
     });
     return false;
+  };
+
+  window.uiConfirmAsync = function (message, opts) {
+    var o = Object.assign({}, opts || {}, { message: message, type: 'confirm' });
+    if (o.danger === undefined) o.danger = true;
+    return openModal(o);
   };
 
   window.uiPrompt = function (message, value, opts) {

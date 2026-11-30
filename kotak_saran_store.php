@@ -1,0 +1,589 @@
+<?php
+require_once __DIR__ . '/store.php';
+require_once __DIR__ . '/security_helper.php';
+
+const KS_STORE_SHARD = 'kotak_saran.json';
+const KS_VOTER_COOKIE = 'ukmi_ks_voter';
+const KS_VOTER_TTL = 365 * 24 * 60 * 60;
+
+function ks_session_start(): void
+{
+    if (session_status() === PHP_SESSION_NONE && !headers_sent()) {
+        @session_start();
+    }
+}
+
+function ks_csrf_token(): string
+{
+    ks_session_start();
+    if (empty($_SESSION['ks_csrf']) || !is_string($_SESSION['ks_csrf'])) {
+        $_SESSION['ks_csrf'] = bin2hex(random_bytes(24));
+    }
+    return $_SESSION['ks_csrf'];
+}
+
+function ks_csrf_valid(): bool
+{
+    ks_session_start();
+    if (session_status() !== PHP_SESSION_ACTIVE) {
+        return false;
+    }
+    $sent = (string) ($_POST['ks_csrf'] ?? '');
+    $known = (string) ($_SESSION['ks_csrf'] ?? '');
+    return $sent !== '' && $known !== '' && hash_equals($known, $sent);
+}
+
+function ks_read_store(): array
+{
+    $data = data_store_shard_read(KS_STORE_SHARD, ['posts' => []]);
+    if (!is_array($data)) {
+        return ['posts' => []];
+    }
+    $posts = isset($data['posts']) && is_array($data['posts']) ? array_values(array_filter($data['posts'], 'is_array')) : [];
+    return ['posts' => $posts];
+}
+
+function ks_write_store(array $data): bool
+{
+    $normalized = [
+        'posts' => isset($data['posts']) && is_array($data['posts']) ? array_values($data['posts']) : [],
+        'updated_at' => date('c'),
+    ];
+    return data_store_shard_write(KS_STORE_SHARD, $normalized, true);
+}
+
+function ks_load_regulation_docs(): array
+{
+    $raw = [];
+    $extra = data_store_extra_read();
+    if (is_array($extra) && isset($extra['regulation_docs']) && is_array($extra['regulation_docs'])) {
+        $raw = $extra['regulation_docs'];
+    }
+
+    $docs = [];
+    foreach ($raw as $item) {
+        if (!is_array($item)) {
+            continue;
+        }
+        $id = trim((string) ($item['id'] ?? ''));
+        $title = trim((string) ($item['title'] ?? ''));
+        $fileKey = trim((string) ($item['file_key'] ?? ''));
+        if ($id === '' || $title === '' || $fileKey === '') {
+            continue;
+        }
+        $docs[] = [
+            'id' => $id,
+            'title' => $title,
+            'period' => trim((string) ($item['period'] ?? '')),
+            'description' => trim((string) ($item['description'] ?? '')),
+            'file_name' => trim((string) ($item['file_name'] ?? ($id . '.pdf'))),
+        ];
+    }
+    return $docs;
+}
+
+function ks_valid_voter_token(?string $token): bool
+{
+    return is_string($token) && preg_match('/^[a-f0-9]{32,64}$/i', $token) === 1;
+}
+
+function ks_get_or_create_voter_token(?string $clientToken = null): string
+{
+    $cookieToken = isset($_COOKIE[KS_VOTER_COOKIE]) ? trim((string) $_COOKIE[KS_VOTER_COOKIE]) : '';
+    if (ks_valid_voter_token($cookieToken)) {
+        return strtolower($cookieToken);
+    }
+    if (ks_valid_voter_token($clientToken)) {
+        $token = strtolower((string) $clientToken);
+    } else {
+        $token = bin2hex(random_bytes(16));
+    }
+
+    if (!headers_sent()) {
+        $secure = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+            || strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
+        setcookie(KS_VOTER_COOKIE, $token, [
+            'expires' => time() + KS_VOTER_TTL,
+            'path' => '/',
+            'secure' => $secure,
+            'httponly' => false,
+            'samesite' => 'Lax',
+        ]);
+    }
+    $_COOKIE[KS_VOTER_COOKIE] = $token;
+    return $token;
+}
+
+function ks_voter_hash(string $token): string
+{
+    return hash('sha256', strtolower(trim($token)));
+}
+
+function ks_str_len(string $s): int
+{
+    return function_exists('mb_strlen') ? mb_strlen($s, 'UTF-8') : strlen($s);
+}
+
+function ks_clamp_unit($val): float
+{
+    $f = (float) $val;
+    if (!is_finite($f)) {
+        return 0.0;
+    }
+    return max(0.0, min(1.0, $f));
+}
+
+function ks_create_post(array $input, array $regulationDocs, ?string $authorToken = null): array
+{
+    $title = trim((string) ($input['title'] ?? ''));
+    $body = trim((string) ($input['body'] ?? ''));
+    $author = trim((string) ($input['author'] ?? ''));
+    if ($author === '') {
+        $author = 'Anonim';
+    }
+
+    if (ks_str_len($title) < 3 || ks_str_len($title) > 160) {
+        return ['ok' => false, 'error' => 'Judul saran harus antara 3 hingga 160 karakter.'];
+    }
+    if (ks_str_len($body) < 5 || ks_str_len($body) > 3000) {
+        return ['ok' => false, 'error' => 'Isi saran harus antara 5 hingga 3000 karakter.'];
+    }
+    if (ks_str_len($author) > 60) {
+        return ['ok' => false, 'error' => 'Nama pengirim maksimal 60 karakter.'];
+    }
+
+    $docId = trim((string) ($input['doc_id'] ?? ''));
+    $category = ($docId !== '') ? 'aturan' : 'umum';
+    $docRef = null;
+
+    if ($category === 'aturan') {
+        $matchedDoc = null;
+        foreach ($regulationDocs as $doc) {
+            if (($doc['id'] ?? '') === $docId) {
+                $matchedDoc = $doc;
+                break;
+            }
+        }
+        if ($matchedDoc === null) {
+            return ['ok' => false, 'error' => 'Dokumen aturan yang dipilih tidak ditemukan.'];
+        }
+
+        $docPage = (int) ($input['doc_page'] ?? 0);
+        if ($docPage < 1) {
+            return ['ok' => false, 'error' => 'Nomor halaman dokumen wajib diisi (minimal halaman 1).'];
+        }
+
+        $docSection = trim((string) ($input['doc_section'] ?? ''));
+        if ($docSection === '' || ks_str_len($docSection) > 160) {
+            return ['ok' => false, 'error' => 'Bagian / Pasal / Ayat yang dimaksud wajib diisi (maksimal 160 karakter).'];
+        }
+
+        $docQuote = trim((string) ($input['doc_quote'] ?? ''));
+        if (ks_str_len($docQuote) > 600) {
+            return ['ok' => false, 'error' => 'Kutipan teks maksimal 600 karakter.'];
+        }
+
+        $highlights = [];
+        $rawHighlightsJson = trim((string) ($input['highlights_json'] ?? ''));
+        if ($rawHighlightsJson !== '') {
+            $decodedHighlights = json_decode($rawHighlightsJson, true);
+            if (is_array($decodedHighlights)) {
+                foreach ($decodedHighlights as $hlItem) {
+                    if (!is_array($hlItem)) {
+                        continue;
+                    }
+                    $hPage = (int) ($hlItem['page'] ?? 0);
+                    if ($hPage < 1) {
+                        continue;
+                    }
+                    $hx = ks_clamp_unit($hlItem['x'] ?? 0);
+                    $hy = ks_clamp_unit($hlItem['y'] ?? 0);
+                    $hw = ks_clamp_unit($hlItem['w'] ?? 0);
+                    $hh = ks_clamp_unit($hlItem['h'] ?? 0);
+                    if ($hw > 0.005 && $hh > 0.005) {
+                        $highlights[] = [
+                            'page' => $hPage,
+                            'x' => round($hx, 4),
+                            'y' => round($hy, 4),
+                            'w' => round(min($hw, 1.0 - $hx), 4),
+                            'h' => round(min($hh, 1.0 - $hy), 4),
+                        ];
+                        if (count($highlights) >= 20) {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        if (empty($highlights) && isset($input['highlight_x'], $input['highlight_y'], $input['highlight_w'], $input['highlight_h'])
+            && $input['highlight_w'] !== '' && $input['highlight_h'] !== ''
+        ) {
+            $hx = ks_clamp_unit($input['highlight_x']);
+            $hy = ks_clamp_unit($input['highlight_y']);
+            $hw = ks_clamp_unit($input['highlight_w']);
+            $hh = ks_clamp_unit($input['highlight_h']);
+            if ($hw > 0.005 && $hh > 0.005) {
+                $highlights[] = [
+                    'page' => $docPage,
+                    'x' => round($hx, 4),
+                    'y' => round($hy, 4),
+                    'w' => round(min($hw, 1.0 - $hx), 4),
+                    'h' => round(min($hh, 1.0 - $hy), 4),
+                ];
+            }
+        }
+
+        if (!empty($highlights)) {
+            usort($highlights, static function (array $a, array $b): int {
+                return ($a['page'] ?? 0) <=> ($b['page'] ?? 0);
+            });
+            $docPage = (int) $highlights[0]['page'];
+            $highlight = [
+                'x' => $highlights[0]['x'],
+                'y' => $highlights[0]['y'],
+                'w' => $highlights[0]['w'],
+                'h' => $highlights[0]['h'],
+            ];
+        } else {
+            $highlight = null;
+        }
+
+        $docRef = [
+            'doc_id' => $matchedDoc['id'],
+            'doc_title' => $matchedDoc['title'],
+            'doc_period' => $matchedDoc['period'] ?? '',
+            'page' => $docPage,
+            'section' => $docSection,
+            'quote' => $docQuote,
+            'highlight' => $highlight,
+            'highlights' => $highlights,
+        ];
+    }
+
+    $authorHash = ks_valid_voter_token($authorToken) ? ks_voter_hash((string) $authorToken) : '';
+
+    $post = [
+        'id' => 'ks_' . bin2hex(random_bytes(6)),
+        'category' => $category,
+        'title' => $title,
+        'body' => $body,
+        'author' => $author,
+        'author_hash' => $authorHash,
+        'created_at' => date('c'),
+        'doc_ref' => $docRef,
+        'votes' => [],
+        'comments' => [],
+    ];
+
+    $store = ks_read_store();
+    array_unshift($store['posts'], $post);
+    if (!ks_write_store($store)) {
+        return ['ok' => false, 'error' => 'Gagal menyimpan saran ke penyimpanan.'];
+    }
+
+    return ['ok' => true, 'post' => $post];
+}
+
+function ks_summarize_votes(array $post, ?string $voterHash): array
+{
+    $votes = isset($post['votes']) && is_array($post['votes']) ? $post['votes'] : [];
+    $up = 0;
+    $down = 0;
+    foreach ($votes as $dir) {
+        if ($dir === 'up') {
+            $up++;
+        } elseif ($dir === 'down') {
+            $down++;
+        }
+    }
+    $myVote = null;
+    if ($voterHash !== null && $voterHash !== '' && isset($votes[$voterHash])) {
+        $v = $votes[$voterHash];
+        if ($v === 'up' || $v === 'down') {
+            $myVote = $v;
+        }
+    }
+    return [
+        'upvotes' => $up,
+        'downvotes' => $down,
+        'score' => $up - $down,
+        'my_vote' => $myVote,
+    ];
+}
+
+function ks_vote_post(string $postId, string $direction, string $voterToken): array
+{
+    if ($direction !== 'up' && $direction !== 'down') {
+        return ['ok' => false, 'error' => 'Arah dukungan tidak valid.'];
+    }
+    if (!ks_valid_voter_token($voterToken)) {
+        return ['ok' => false, 'error' => 'Token pemilih tidak valid.'];
+    }
+
+    $store = ks_read_store();
+    $hash = ks_voter_hash($voterToken);
+    $updatedPost = null;
+
+    foreach ($store['posts'] as &$post) {
+        if (!is_array($post) || ($post['id'] ?? '') !== $postId) {
+            continue;
+        }
+        if (($post['category'] ?? '') !== 'aturan') {
+            return ['ok' => false, 'error' => 'Dukung naik/turun hanya tersedia untuk usulan terkait dokumen aturan.'];
+        }
+        if (!isset($post['votes']) || !is_array($post['votes'])) {
+            $post['votes'] = [];
+        }
+        $current = $post['votes'][$hash] ?? null;
+        if ($current === $direction) {
+            unset($post['votes'][$hash]);
+        } else {
+            $post['votes'][$hash] = $direction;
+        }
+        $updatedPost = $post;
+        break;
+    }
+    unset($post);
+
+    if ($updatedPost === null) {
+        return ['ok' => false, 'error' => 'Postingan tidak ditemukan.'];
+    }
+
+    if (!ks_write_store($store)) {
+        return ['ok' => false, 'error' => 'Gagal menyimpan suara.'];
+    }
+
+    $summary = ks_summarize_votes($updatedPost, $hash);
+    $summary['ok'] = true;
+    return $summary;
+}
+
+function ks_append_reply_recursive(array &$comments, string $parentId, array $newComment): bool
+{
+    foreach ($comments as &$comment) {
+        if (!is_array($comment)) {
+            continue;
+        }
+        if (($comment['id'] ?? '') === $parentId) {
+            if (!isset($comment['replies']) || !is_array($comment['replies'])) {
+                $comment['replies'] = [];
+            }
+            $comment['replies'][] = $newComment;
+            return true;
+        }
+        if (!empty($comment['replies']) && is_array($comment['replies'])) {
+            if (ks_append_reply_recursive($comment['replies'], $parentId, $newComment)) {
+                return true;
+            }
+        }
+    }
+    unset($comment);
+    return false;
+}
+
+function ks_add_comment(string $postId, string $author, string $body, ?string $parentId = null): array
+{
+    $author = trim($author);
+    if ($author === '') {
+        $author = 'Anonim';
+    }
+    $body = trim($body);
+
+    if (ks_str_len($author) > 60) {
+        return ['ok' => false, 'error' => 'Nama pengomentar maksimal 60 karakter.'];
+    }
+    if (ks_str_len($body) < 2 || ks_str_len($body) > 1500) {
+        return ['ok' => false, 'error' => 'Komentar harus antara 2 hingga 1500 karakter.'];
+    }
+
+    $store = ks_read_store();
+    $newComment = [
+        'id' => 'ksc_' . bin2hex(random_bytes(5)),
+        'author' => $author,
+        'body' => $body,
+        'created_at' => date('c'),
+        'replies' => [],
+    ];
+
+    $found = false;
+    foreach ($store['posts'] as &$post) {
+        if (!is_array($post) || ($post['id'] ?? '') !== $postId) {
+            continue;
+        }
+        if (($post['category'] ?? '') !== 'umum') {
+            return ['ok' => false, 'error' => 'Komentar hanya tersedia untuk kategori saran umum.'];
+        }
+        if (!isset($post['comments']) || !is_array($post['comments'])) {
+            $post['comments'] = [];
+        }
+        if ($parentId !== null && $parentId !== '') {
+            if (!ks_append_reply_recursive($post['comments'], $parentId, $newComment)) {
+                return ['ok' => false, 'error' => 'Komentar induk tidak ditemukan.'];
+            }
+        } else {
+            $post['comments'][] = $newComment;
+        }
+        $found = true;
+        break;
+    }
+    unset($post);
+
+    if (!$found) {
+        return ['ok' => false, 'error' => 'Postingan tidak ditemukan.'];
+    }
+
+    if (!ks_write_store($store)) {
+        return ['ok' => false, 'error' => 'Gagal menyimpan komentar.'];
+    }
+
+    return ['ok' => true, 'comment' => $newComment];
+}
+
+function ks_toggle_approve_post(string $postId, bool $approved, string $note = ''): array
+{
+    $note = trim($note);
+    if (ks_str_len($note) > 240) {
+        return ['ok' => false, 'error' => 'Catatan persetujuan maksimal 240 karakter.'];
+    }
+
+    $store = ks_read_store();
+    $found = false;
+    foreach ($store['posts'] as &$post) {
+        if (!is_array($post) || ($post['id'] ?? '') !== $postId) {
+            continue;
+        }
+        $post['approved'] = $approved;
+        $post['approved_at'] = $approved ? date('c') : null;
+        $post['approved_note'] = $approved ? $note : '';
+        $found = true;
+        break;
+    }
+    unset($post);
+
+    if (!$found) {
+        return ['ok' => false, 'error' => 'Postingan tidak ditemukan.'];
+    }
+
+    if (!ks_write_store($store)) {
+        return ['ok' => false, 'error' => 'Gagal menyimpan status persetujuan.'];
+    }
+
+    return ['ok' => true, 'approved' => $approved];
+}
+
+function ks_reset_post_votes(string $postId): array
+{
+    $store = ks_read_store();
+    $found = false;
+    foreach ($store['posts'] as &$post) {
+        if (!is_array($post) || ($post['id'] ?? '') !== $postId) {
+            continue;
+        }
+        if (($post['category'] ?? '') !== 'aturan') {
+            return ['ok' => false, 'error' => 'Reset suara hanya berlaku untuk usulan aturan.'];
+        }
+        $post['votes'] = [];
+        $found = true;
+        break;
+    }
+    unset($post);
+
+    if (!$found) {
+        return ['ok' => false, 'error' => 'Postingan tidak ditemukan.'];
+    }
+
+    if (!ks_write_store($store)) {
+        return ['ok' => false, 'error' => 'Gagal mereset suara postingan.'];
+    }
+
+    return ['ok' => true];
+}
+
+function ks_reset_all_votes(): array
+{
+    $store = ks_read_store();
+    $resetCount = 0;
+    foreach ($store['posts'] as &$post) {
+        if (!is_array($post) || ($post['category'] ?? '') !== 'aturan') {
+            continue;
+        }
+        if (!empty($post['votes'])) {
+            $resetCount++;
+        }
+        $post['votes'] = [];
+    }
+    unset($post);
+
+    if (!ks_write_store($store)) {
+        return ['ok' => false, 'error' => 'Gagal mereset seluruh suara.'];
+    }
+
+    return ['ok' => true, 'reset_count' => $resetCount];
+}
+
+function ks_is_post_owner(array $post, ?string $voterHash): bool
+{
+    if ($voterHash === null || $voterHash === '') {
+        return false;
+    }
+    $authorHash = isset($post['author_hash']) && is_string($post['author_hash']) ? $post['author_hash'] : '';
+    if ($authorHash === '') {
+        return false;
+    }
+    return hash_equals($authorHash, $voterHash);
+}
+
+function ks_cancel_own_post(string $postId, string $voterToken): array
+{
+    if (!ks_valid_voter_token($voterToken)) {
+        return ['ok' => false, 'error' => 'Token pengirim tidak valid.'];
+    }
+
+    $hash = ks_voter_hash($voterToken);
+    $store = ks_read_store();
+    $foundPost = null;
+    foreach ($store['posts'] as $post) {
+        if (is_array($post) && ($post['id'] ?? '') === $postId) {
+            $foundPost = $post;
+            break;
+        }
+    }
+
+    if ($foundPost === null) {
+        return ['ok' => false, 'error' => 'Postingan tidak ditemukan.'];
+    }
+
+    if (!ks_is_post_owner($foundPost, $hash)) {
+        return ['ok' => false, 'error' => 'Kamu hanya dapat membatalkan postingan yang kamu buat sendiri dari peramban ini.'];
+    }
+
+    $store['posts'] = array_values(array_filter($store['posts'], static function ($post) use ($postId): bool {
+        return !is_array($post) || ($post['id'] ?? '') !== $postId;
+    }));
+
+    if (!ks_write_store($store)) {
+        return ['ok' => false, 'error' => 'Gagal membatalkan postingan.'];
+    }
+
+    return ['ok' => true];
+}
+
+function ks_delete_post(string $postId): array
+{
+    $store = ks_read_store();
+    $before = count($store['posts']);
+    $store['posts'] = array_values(array_filter($store['posts'], static function ($post) use ($postId): bool {
+        return !is_array($post) || ($post['id'] ?? '') !== $postId;
+    }));
+
+    if (count($store['posts']) === $before) {
+        return ['ok' => false, 'error' => 'Postingan tidak ditemukan.'];
+    }
+
+    if (!ks_write_store($store)) {
+        return ['ok' => false, 'error' => 'Gagal menghapus postingan.'];
+    }
+
+    return ['ok' => true];
+}

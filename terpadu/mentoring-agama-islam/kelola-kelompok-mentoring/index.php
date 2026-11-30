@@ -404,7 +404,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const allowedSet = new Set(allowedTeamIds.map(String));
         const matched = initialTeamOptions.filter(opt => allowedSet.has(String(opt.value)));
 
-        timSelect.innerHTML = '';
+        timSelect.replaceChildren();
         const placeholder = document.createElement('option');
         placeholder.value = '';
         placeholder.textContent = matched.length > 0
@@ -868,7 +868,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         function renderIdentities(list) {
-            divIdentities.innerHTML = '';
+            divIdentities.replaceChildren();
                 if (list.length === 0) {
                     divIdentities.innerHTML = '<p class="biometric-hint" style="color:#f87171">Tidak ada identitas terdaftar.</p>';
                     hintIdentities.textContent = '';
@@ -919,7 +919,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         function renderMethodsFor(v) {
-            divMethods.innerHTML = '';
+            divMethods.replaceChildren();
             selectedEntity = v;
 
             if (v.method === 'webauthn') {
@@ -1163,7 +1163,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     showState('bioStateMethod');
                     btnBack.style.display = 'inline-flex';
                     methodLabel.textContent = 'Verifikasi Sidik Jari / Wajah';
-                    divMethods.innerHTML = '';
+                    divMethods.replaceChildren();
                     const retryBtn = document.createElement('button');
                     retryBtn.type = 'button';
                     retryBtn.id = 'bioRetryWebauthn';
@@ -1224,7 +1224,7 @@ document.addEventListener('DOMContentLoaded', () => {
             teamDrafts.clear();
             activeTeamId = '';
             reportFormEl.reset();
-            previewBox.innerHTML = '';
+            previewBox.replaceChildren();
             compressionInfo.textContent = '';
 
             mentorSelect.value = '';

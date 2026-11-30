@@ -10,8 +10,8 @@
 // Migrasi idempoten. Payload lama di S3 data/data.json TIDAK dihapus, jadi
 // rollback tidak kehilangan data.
 
-require_once __DIR__ . '/data_store.php';
-require_once __DIR__ . '/maintenance_guard.php';
+require_once dirname(__DIR__) . '/data_store.php';
+require_once dirname(__DIR__) . '/maintenance_guard.php';
 
 $isCli = PHP_SAPI === 'cli';
 maintenance_require_json();
@@ -29,7 +29,7 @@ if ($action === 'rollback') {
         'action' => 'rollback',
     ];
 } elseif ($action === 'status') {
-    $local = store_read_local(__DIR__ . '/data.json');
+    $local = store_read_local(dirname(__DIR__) . '/data.json');
     $manifest = data_store_manifest_read();
     $result = [
         'ok' => true,

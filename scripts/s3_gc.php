@@ -15,8 +15,8 @@
 //
 // Dry-run adalah default; tidak ada penghapusan tanpa run=1/--run.
 
-require_once __DIR__ . '/s3_gc_helper.php';
-require_once __DIR__ . '/maintenance_guard.php';
+require_once dirname(__DIR__) . '/s3_gc_helper.php';
+require_once dirname(__DIR__) . '/maintenance_guard.php';
 
 $isCli = PHP_SAPI === 'cli';
 if (!$isCli) maintenance_require_json();

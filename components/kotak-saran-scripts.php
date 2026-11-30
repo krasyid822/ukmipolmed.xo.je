@@ -1,0 +1,778 @@
+<script>
+(function () {
+    const VOTER_KEY = 'ukmi_ks_voter';
+
+    function getCookie(name) {
+        const m = document.cookie.match(new RegExp('(?:^|; )' + name + '=([^;]+)'));
+        return m ? decodeURIComponent(m[1]) : '';
+    }
+
+    function setCookie(name, val) {
+        const secure = location.protocol === 'https:' ? '; Secure' : '';
+        document.cookie = name + '=' + encodeURIComponent(val) + '; path=/; max-age=' + (365 * 24 * 3600) + '; SameSite=Lax' + secure;
+    }
+
+    function ensureVoterToken() {
+        let token = '';
+        try {
+            token = localStorage.getItem(VOTER_KEY) || '';
+        } catch (e) {}
+        if (!/^[a-f0-9]{32,64}$/i.test(token)) {
+            token = getCookie(VOTER_KEY);
+        }
+        if (/^[a-f0-9]{32,64}$/i.test(token)) {
+            try { localStorage.setItem(VOTER_KEY, token); } catch (e) {}
+            if (!getCookie(VOTER_KEY)) setCookie(VOTER_KEY, token);
+        }
+        return token;
+    }
+
+    function saveVoterToken(token) {
+        if (!/^[a-f0-9]{32,64}$/i.test(token || '')) return;
+        try { localStorage.setItem(VOTER_KEY, token); } catch (e) {}
+        setCookie(VOTER_KEY, token);
+    }
+
+    let pdfJsPromise = null;
+    function loadPdfJs() {
+        if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+        if (pdfJsPromise) return pdfJsPromise;
+        pdfJsPromise = new Promise((resolve, reject) => {
+            const script = document.createElement('script');
+            script.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+            script.onload = () => {
+                if (window.pdfjsLib) {
+                    window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+                    resolve(window.pdfjsLib);
+                } else {
+                    reject(new Error('pdf.js gagal dimuat'));
+                }
+            };
+            script.onerror = () => reject(new Error('Gagal memuat pdf.js'));
+            document.head.appendChild(script);
+        });
+        return pdfJsPromise;
+    }
+
+    function drawHighlight(canvas, rects) {
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        const list = Array.isArray(rects) ? rects : (rects ? [rects] : []);
+        list.forEach((rect) => {
+            if (!rect || rect.w <= 0.005 || rect.h <= 0.005) return;
+            const x = rect.x * canvas.width;
+            const y = rect.y * canvas.height;
+            const w = rect.w * canvas.width;
+            const h = rect.h * canvas.height;
+            ctx.fillStyle = 'rgba(250, 204, 21, 0.38)';
+            ctx.fillRect(x, y, w, h);
+            ctx.strokeStyle = 'rgba(217, 119, 6, 0.95)';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(x, y, w, h);
+        });
+    }
+
+    async function renderPdfPage(pdfDoc, pageNum, pdfCanvas, hlCanvas, highlightRect) {
+        const clamped = Math.max(1, Math.min(pageNum, pdfDoc.numPages));
+        const page = await pdfDoc.getPage(clamped);
+        const containerWidth = (pdfCanvas.parentElement && pdfCanvas.parentElement.clientWidth) ? pdfCanvas.parentElement.clientWidth - 4 : 680;
+        const baseViewport = page.getViewport({ scale: 1 });
+        const scale = Math.max(0.6, Math.min(1.8, containerWidth / baseViewport.width));
+        const viewport = page.getViewport({ scale });
+
+        pdfCanvas.width = Math.floor(viewport.width);
+        pdfCanvas.height = Math.floor(viewport.height);
+        hlCanvas.width = pdfCanvas.width;
+        hlCanvas.height = pdfCanvas.height;
+
+        const ctx = pdfCanvas.getContext('2d');
+        await page.render({ canvasContext: ctx, viewport }).promise;
+        drawHighlight(hlCanvas, highlightRect);
+        return clamped;
+    }
+
+    // Composer toggle & mode switch
+    const toggleBtn = document.getElementById('ks-toggle-composer');
+    const cancelBtn = document.getElementById('ks-cancel-composer');
+    const composerCard = document.getElementById('ks-composer-card');
+    const docFields = document.getElementById('ks-doc-fields');
+    const docSelect = document.getElementById('ks-doc-select');
+    const docSection = document.getElementById('ks-doc-section');
+    const pdfPicker = document.getElementById('ks-pdf-picker');
+    const modeRadios = Array.from(document.querySelectorAll('input[name="post_mode"]'));
+
+    if (toggleBtn && composerCard) {
+        const setComposerOpen = (open) => {
+            const shouldOpen = Boolean(open);
+            if (shouldOpen === !composerCard.hidden) return;
+
+            const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            toggleBtn.setAttribute('aria-expanded', shouldOpen ? 'true' : 'false');
+
+            const runFallbackReveal = () => {
+                if (!shouldOpen || reduceMotion) return;
+                composerCard.classList.remove('ks-composer-entering');
+                void composerCard.offsetWidth;
+                composerCard.classList.add('ks-composer-entering');
+                const cleanup = () => composerCard.classList.remove('ks-composer-entering');
+                composerCard.addEventListener('animationend', cleanup, { once: true });
+                setTimeout(cleanup, 350);
+            };
+
+            if (typeof document.startViewTransition === 'function' && !reduceMotion) {
+                if (shouldOpen) {
+                    toggleBtn.style.viewTransitionName = 'ks-composer-morph';
+                } else {
+                    composerCard.style.viewTransitionName = 'ks-composer-morph';
+                }
+
+                const transition = document.startViewTransition(() => {
+                    if (shouldOpen) {
+                        toggleBtn.style.viewTransitionName = '';
+                        composerCard.hidden = false;
+                        composerCard.style.viewTransitionName = 'ks-composer-morph';
+                    } else {
+                        composerCard.style.viewTransitionName = '';
+                        composerCard.hidden = true;
+                        toggleBtn.style.viewTransitionName = 'ks-composer-morph';
+                    }
+                });
+
+                transition.updateCallbackDone?.catch(() => {});
+                transition.ready?.catch(() => {
+                    if (shouldOpen) runFallbackReveal();
+                });
+                transition.finished
+                    .catch(() => {})
+                    .finally(() => {
+                        toggleBtn.style.viewTransitionName = '';
+                        composerCard.style.viewTransitionName = '';
+                        if (shouldOpen) {
+                            composerCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                        }
+                    });
+                return;
+            }
+
+            composerCard.hidden = !shouldOpen;
+            runFallbackReveal();
+            if (shouldOpen) {
+                composerCard.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'nearest' });
+            }
+        };
+
+        toggleBtn.addEventListener('click', () => setComposerOpen(composerCard.hidden));
+        if (cancelBtn) {
+            cancelBtn.addEventListener('click', () => setComposerOpen(false));
+        }
+    }
+
+    function syncModeUI() {
+        const selected = modeRadios.find((r) => r.checked);
+        const isAturan = !selected || selected.value === 'aturan';
+        if (docFields) docFields.hidden = !isAturan;
+        if (docSelect) docSelect.required = isAturan;
+        if (docSection) docSection.required = isAturan;
+    }
+    modeRadios.forEach((r) => r.addEventListener('change', syncModeUI));
+    syncModeUI();
+
+    // Composer PDF + Highlighter + Search
+    const compPdfCanvas = document.getElementById('ks-composer-pdf-canvas');
+    const compHlCanvas = document.getElementById('ks-composer-hl-canvas');
+    const compPageInput = document.getElementById('ks-doc-page');
+    const compTotalSpan = document.getElementById('ks-pdf-total');
+    const compPrevBtn = document.getElementById('ks-pdf-prev');
+    const compNextBtn = document.getElementById('ks-pdf-next');
+    const compClearBtn = document.getElementById('ks-hl-clear');
+    const compClearAllBtn = document.getElementById('ks-hl-clear-all');
+    const compHlStatus = document.getElementById('ks-hl-status');
+    const compHlChips = document.getElementById('ks-hl-chips');
+    const hlX = document.getElementById('ks-hl-x');
+    const hlY = document.getElementById('ks-hl-y');
+    const hlW = document.getElementById('ks-hl-w');
+    const hlH = document.getElementById('ks-hl-h');
+    const highlightsJsonInput = document.getElementById('ks-highlights-json');
+    const searchInput = document.getElementById('ks-pdf-search-input');
+    const searchBtn = document.getElementById('ks-pdf-search-btn');
+    const searchPrevBtn = document.getElementById('ks-pdf-search-prev');
+    const searchNextBtn = document.getElementById('ks-pdf-search-next');
+    const searchStatus = document.getElementById('ks-pdf-search-status');
+
+    let composerPdf = null;
+    let currentComposerPage = 1;
+    const highlightsByPage = new Map();
+    let docTextCache = new Map();
+    let searchMatches = [];
+    let searchMatchIdx = -1;
+
+    function syncHighlightState() {
+        const sorted = Array.from(highlightsByPage.entries())
+            .sort((a, b) => a[0] - b[0])
+            .map(([page, rect]) => ({ page, x: rect.x, y: rect.y, w: rect.w, h: rect.h }));
+
+        if (highlightsJsonInput) {
+            highlightsJsonInput.value = sorted.length > 0 ? JSON.stringify(sorted) : '';
+        }
+
+        const first = sorted[0] || null;
+        if (!first) {
+            if (hlX) hlX.value = '';
+            if (hlY) hlY.value = '';
+            if (hlW) hlW.value = '';
+            if (hlH) hlH.value = '';
+            if (compHlStatus) compHlStatus.textContent = 'Belum ada sorotan dipilih (opsional, namun sangat membantu).';
+        } else {
+            if (hlX) hlX.value = first.x.toFixed(4);
+            if (hlY) hlY.value = first.y.toFixed(4);
+            if (hlW) hlW.value = first.w.toFixed(4);
+            if (hlH) hlH.value = first.h.toFixed(4);
+            if (compHlStatus) {
+                compHlStatus.textContent = sorted.length === 1
+                    ? 'Sorotan aktif pada halaman ' + first.page + '.'
+                    : 'Sorotan aktif pada ' + sorted.length + ' halaman.';
+            }
+        }
+
+        if (compClearAllBtn) {
+            compClearAllBtn.hidden = sorted.length <= 1;
+        }
+
+        if (compHlChips) {
+            compHlChips.innerHTML = '';
+            sorted.forEach((item) => {
+                const chip = document.createElement('button');
+                chip.type = 'button';
+                chip.className = 'ks-hl-chip' + (item.page === currentComposerPage ? ' active' : '');
+                chip.textContent = 'Hal. ' + item.page;
+                chip.addEventListener('click', () => goComposerPage(item.page));
+                compHlChips.appendChild(chip);
+            });
+        }
+
+        drawHighlight(compHlCanvas, highlightsByPage.get(currentComposerPage) || null);
+    }
+
+    function resetSearchState() {
+        docTextCache = new Map();
+        searchMatches = [];
+        searchMatchIdx = -1;
+        if (searchInput) searchInput.value = '';
+        if (searchPrevBtn) searchPrevBtn.hidden = true;
+        if (searchNextBtn) searchNextBtn.hidden = true;
+        if (searchStatus) searchStatus.textContent = '';
+    }
+
+    async function loadComposerDoc(docId) {
+        if (!docId || !pdfPicker) {
+            if (pdfPicker) pdfPicker.hidden = true;
+            composerPdf = null;
+            return;
+        }
+        pdfPicker.hidden = false;
+        highlightsByPage.clear();
+        currentComposerPage = 1;
+        resetSearchState();
+        syncHighlightState();
+        try {
+            const pdfjsLib = await loadPdfJs();
+            composerPdf = await pdfjsLib.getDocument('/dokumen?id=' + encodeURIComponent(docId)).promise;
+            if (compTotalSpan) compTotalSpan.textContent = '/ ' + composerPdf.numPages;
+            if (compPageInput) {
+                compPageInput.max = String(composerPdf.numPages);
+                compPageInput.value = '1';
+            }
+            await renderPdfPage(composerPdf, 1, compPdfCanvas, compHlCanvas, highlightsByPage.get(1) || null);
+        } catch (err) {
+            if (compHlStatus) compHlStatus.textContent = 'Gagal memuat PDF: ' + (err && err.message ? err.message : 'kesalahan jaringan');
+        }
+    }
+
+    if (docSelect) {
+        docSelect.addEventListener('change', () => loadComposerDoc(docSelect.value));
+        if (typeof window.initSearchableSelect === 'function') {
+            window.initSearchableSelect(docSelect);
+        }
+    }
+
+    async function goComposerPage(num) {
+        if (!composerPdf) return;
+        const clamped = Math.max(1, Math.min(num, composerPdf.numPages));
+        currentComposerPage = clamped;
+        await renderPdfPage(composerPdf, clamped, compPdfCanvas, compHlCanvas, highlightsByPage.get(clamped) || null);
+        if (compPageInput) compPageInput.value = String(clamped);
+        syncHighlightState();
+    }
+
+    if (compPrevBtn) compPrevBtn.addEventListener('click', () => goComposerPage((parseInt(compPageInput.value, 10) || 1) - 1));
+    if (compNextBtn) compNextBtn.addEventListener('click', () => goComposerPage((parseInt(compPageInput.value, 10) || 1) + 1));
+    if (compPageInput) compPageInput.addEventListener('change', () => goComposerPage(parseInt(compPageInput.value, 10) || 1));
+    if (compClearBtn) {
+        compClearBtn.addEventListener('click', () => {
+            highlightsByPage.delete(currentComposerPage);
+            syncHighlightState();
+        });
+    }
+    if (compClearAllBtn) {
+        compClearAllBtn.addEventListener('click', () => {
+            highlightsByPage.clear();
+            syncHighlightState();
+        });
+    }
+
+    async function runPdfSearch() {
+        if (!composerPdf || !searchInput) return;
+        const q = searchInput.value.trim().toLowerCase();
+        if (!q) {
+            searchMatches = [];
+            searchMatchIdx = -1;
+            if (searchPrevBtn) searchPrevBtn.hidden = true;
+            if (searchNextBtn) searchNextBtn.hidden = true;
+            if (searchStatus) searchStatus.textContent = '';
+            return;
+        }
+        if (searchStatus) searchStatus.textContent = 'Mencari...';
+        try {
+            const matches = [];
+            for (let p = 1; p <= composerPdf.numPages; p++) {
+                let text = docTextCache.get(p);
+                if (text === undefined) {
+                    const page = await composerPdf.getPage(p);
+                    const tc = await page.getTextContent();
+                    text = tc.items.map((it) => it.str || '').join(' ').toLowerCase();
+                    docTextCache.set(p, text);
+                }
+                if (text.includes(q)) matches.push(p);
+            }
+            searchMatches = matches;
+            if (matches.length === 0) {
+                searchMatchIdx = -1;
+                if (searchPrevBtn) searchPrevBtn.hidden = true;
+                if (searchNextBtn) searchNextBtn.hidden = true;
+                if (searchStatus) searchStatus.textContent = 'Tidak ditemukan.';
+                return;
+            }
+            searchMatchIdx = 0;
+            const hasMulti = matches.length > 1;
+            if (searchPrevBtn) searchPrevBtn.hidden = !hasMulti;
+            if (searchNextBtn) searchNextBtn.hidden = !hasMulti;
+            if (searchStatus) searchStatus.textContent = 'Ditemukan di ' + matches.length + ' halaman (1/' + matches.length + ') — Hal. ' + matches[0];
+            await goComposerPage(matches[0]);
+        } catch (err) {
+            if (searchStatus) searchStatus.textContent = 'Gagal mencari teks.';
+        }
+    }
+
+    async function stepPdfSearch(delta) {
+        if (searchMatches.length === 0) return;
+        searchMatchIdx = (searchMatchIdx + delta + searchMatches.length) % searchMatches.length;
+        const pageNum = searchMatches[searchMatchIdx];
+        if (searchStatus) {
+            searchStatus.textContent = 'Ditemukan di ' + searchMatches.length + ' halaman (' + (searchMatchIdx + 1) + '/' + searchMatches.length + ') — Hal. ' + pageNum;
+        }
+        await goComposerPage(pageNum);
+    }
+
+    if (searchBtn) searchBtn.addEventListener('click', runPdfSearch);
+    if (searchPrevBtn) searchPrevBtn.addEventListener('click', () => stepPdfSearch(-1));
+    if (searchNextBtn) searchNextBtn.addEventListener('click', () => stepPdfSearch(1));
+    if (searchInput) {
+        searchInput.addEventListener('keydown', (ev) => {
+            if (ev.key === 'Enter') {
+                ev.preventDefault();
+                runPdfSearch();
+            }
+        });
+    }
+
+    if (compHlCanvas) {
+        let dragging = false;
+        let startX = 0;
+        let startY = 0;
+
+        const getNormPos = (ev) => {
+            const rect = compHlCanvas.getBoundingClientRect();
+            const clientX = ev.touches ? ev.touches[0].clientX : ev.clientX;
+            const clientY = ev.touches ? ev.touches[0].clientY : ev.clientY;
+            return {
+                x: Math.max(0, Math.min(1, (clientX - rect.left) / rect.width)),
+                y: Math.max(0, Math.min(1, (clientY - rect.top) / rect.height)),
+            };
+        };
+
+        const onStart = (ev) => {
+            if (!composerPdf) return;
+            ev.preventDefault();
+            dragging = true;
+            const p = getNormPos(ev);
+            startX = p.x;
+            startY = p.y;
+        };
+
+        const onMove = (ev) => {
+            if (!dragging) return;
+            ev.preventDefault();
+            const p = getNormPos(ev);
+            const rect = {
+                x: Math.min(startX, p.x),
+                y: Math.min(startY, p.y),
+                w: Math.abs(p.x - startX),
+                h: Math.abs(p.y - startY),
+            };
+            drawHighlight(compHlCanvas, rect);
+        };
+
+        const onEnd = (ev) => {
+            if (!dragging) return;
+            dragging = false;
+            const p = ev.changedTouches ? (() => {
+                const r = compHlCanvas.getBoundingClientRect();
+                return {
+                    x: Math.max(0, Math.min(1, (ev.changedTouches[0].clientX - r.left) / r.width)),
+                    y: Math.max(0, Math.min(1, (ev.changedTouches[0].clientY - r.top) / r.height)),
+                };
+            })() : getNormPos(ev);
+            const rect = {
+                x: Math.min(startX, p.x),
+                y: Math.min(startY, p.y),
+                w: Math.abs(p.x - startX),
+                h: Math.abs(p.y - startY),
+            };
+            if (rect.w > 0.01 && rect.h > 0.01) {
+                highlightsByPage.set(currentComposerPage, rect);
+            } else {
+                highlightsByPage.delete(currentComposerPage);
+            }
+            syncHighlightState();
+        };
+
+        compHlCanvas.addEventListener('mousedown', onStart);
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onEnd);
+        compHlCanvas.addEventListener('touchstart', onStart, { passive: false });
+        window.addEventListener('touchmove', onMove, { passive: false });
+        window.addEventListener('touchend', onEnd);
+    }
+
+    // Voting & Post ownership (browser-based deduplication)
+    const initialToken = ensureVoterToken();
+    const createVoterInput = document.getElementById('ks-create-voter-token');
+    if (createVoterInput) {
+        createVoterInput.value = initialToken;
+        const createForm = createVoterInput.closest('form');
+        createForm?.addEventListener('submit', () => {
+            createVoterInput.value = ensureVoterToken();
+        });
+    }
+
+    document.addEventListener('click', async (ev) => {
+        const cancelBtn = ev.target.closest('.ks-cancel-post-btn');
+        if (!cancelBtn) return;
+        const postId = cancelBtn.getAttribute('data-post-id') || '';
+        if (!postId) return;
+        const confirmed = await window.uiConfirmAsync(
+            'Batalkan dan hapus postingan ini? Tindakan ini tidak dapat dibatalkan.',
+            { title: 'Batalkan Postingan', okText: 'Ya, Batalkan', danger: true }
+        );
+        if (!confirmed) return;
+
+        cancelBtn.disabled = true;
+        try {
+            const body = new URLSearchParams();
+            body.set('ks_csrf', window.__KS_CSRF__ || '');
+            body.set('action', 'cancel_post');
+            body.set('post_id', postId);
+            body.set('voter_token', ensureVoterToken());
+
+            const res = await fetch('/faq/kotak-saran', {
+                method: 'POST',
+                headers: { 'Accept': 'application/json' },
+                body,
+            });
+            const data = await res.json();
+            if (!res.ok || !data.ok) {
+                await window.uiAlert(data.error || 'Gagal membatalkan postingan.', { title: 'Gagal' });
+                cancelBtn.disabled = false;
+                return;
+            }
+            const card = cancelBtn.closest('.ks-card');
+            if (card) {
+                card.classList.add('is-removing');
+                setTimeout(() => card.remove(), 220);
+            }
+        } catch (err) {
+            await window.uiAlert('Terjadi kesalahan jaringan saat membatalkan postingan.', { title: 'Kesalahan Jaringan' });
+            cancelBtn.disabled = false;
+        }
+    });
+
+    document.addEventListener('click', async (ev) => {
+        const btn = ev.target.closest('.ks-vote-btn');
+        if (!btn) return;
+        const col = btn.closest('.ks-vote-col');
+        if (!col) return;
+        const postId = col.getAttribute('data-post-id') || '';
+        const dir = btn.getAttribute('data-dir') || '';
+        if (!postId || !dir) return;
+
+        btn.disabled = true;
+        btn.classList.add('is-voting');
+        try {
+            const body = new URLSearchParams();
+            body.set('ks_csrf', window.__KS_CSRF__ || '');
+            body.set('action', 'vote');
+            body.set('post_id', postId);
+            body.set('direction', dir);
+            body.set('voter_token', ensureVoterToken());
+
+            const res = await fetch('/faq/kotak-saran', {
+                method: 'POST',
+                headers: { 'Accept': 'application/json' },
+                body,
+            });
+            const data = await res.json();
+            if (!res.ok || !data.ok) {
+                await window.uiAlert(data.error || 'Gagal mencatat suara.', { title: 'Gagal' });
+                return;
+            }
+            if (data.voter_token) saveVoterToken(data.voter_token);
+
+            const upCount = col.querySelector('[data-role="up"]');
+            const downCount = col.querySelector('[data-role="down"]');
+            const scoreEl = col.querySelector('[data-role="score"]');
+            const upBtn = col.querySelector('.ks-vote-up');
+            const downBtn = col.querySelector('.ks-vote-down');
+
+            if (upCount) upCount.textContent = String(data.upvotes);
+            if (downCount) downCount.textContent = String(data.downvotes);
+            if (scoreEl) scoreEl.textContent = String(data.score);
+            if (upBtn) {
+                upBtn.classList.toggle('active', data.my_vote === 'up');
+                upBtn.setAttribute('aria-pressed', data.my_vote === 'up' ? 'true' : 'false');
+            }
+            if (downBtn) {
+                downBtn.classList.toggle('active', data.my_vote === 'down');
+                downBtn.setAttribute('aria-pressed', data.my_vote === 'down' ? 'true' : 'false');
+            }
+
+            const triggerPop = (el, cls) => {
+                if (!el) return;
+                el.classList.remove(cls);
+                void el.offsetWidth;
+                el.classList.add(cls);
+                const cleanup = () => el.classList.remove(cls);
+                el.addEventListener('animationend', cleanup, { once: true });
+                setTimeout(cleanup, 450);
+            };
+            triggerPop(btn, 'is-voted-pop');
+            triggerPop(scoreEl, 'is-score-pop');
+
+            const card = col.closest('.ks-card-aturan');
+            const feed = card ? card.closest('.ks-feed') : null;
+            if (card) {
+                card.setAttribute('data-score', String(data.score));
+            }
+            const sortMode = feed ? feed.getAttribute('data-sort-mode') : '';
+            if (feed && (sortMode === 'top' || sortMode === 'lowest')) {
+                const cards = Array.from(feed.querySelectorAll('.ks-card-aturan'));
+                const beforeTop = new Map(cards.map((el) => [el, el.getBoundingClientRect().top]));
+                const sorted = cards.slice().sort((a, b) => {
+                    const sa = Number(a.dataset.score || 0);
+                    const sb = Number(b.dataset.score || 0);
+                    const diff = sortMode === 'lowest' ? (sa - sb) : (sb - sa);
+                    if (diff !== 0) return diff;
+                    return (b.dataset.created || '').localeCompare(a.dataset.created || '');
+                });
+                const changed = sorted.some((el, idx) => el !== cards[idx]);
+                if (changed) {
+                    const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                    sorted.forEach((el) => feed.appendChild(el));
+                    if (!reduceMotion) {
+                        sorted.forEach((el) => {
+                            const dy = (beforeTop.get(el) || 0) - el.getBoundingClientRect().top;
+                            if (Math.abs(dy) < 1) return;
+                            el.style.transition = 'none';
+                            el.style.transform = `translateY(${dy}px)`;
+                        });
+                        requestAnimationFrame(() => {
+                            sorted.forEach((el) => {
+                                if (!el.style.transform) return;
+                                el.style.transition = 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)';
+                                el.style.transform = '';
+                                el.addEventListener('transitionend', () => {
+                                    el.style.transition = '';
+                                }, { once: true });
+                            });
+                        });
+                    }
+                }
+            }
+        } catch (err) {
+            await window.uiAlert('Terjadi kesalahan jaringan saat mengirim suara.', { title: 'Kesalahan Jaringan' });
+        } finally {
+            btn.classList.remove('is-voting');
+            btn.disabled = false;
+        }
+    });
+
+    // Live feed search filtering
+    const feedSearchInput = document.getElementById('ks-feed-search-input');
+    const feedContainer = document.querySelector('.ks-feed');
+    const feedSearchEmpty = document.getElementById('ks-search-empty');
+    if (feedSearchInput && feedContainer) {
+        const filterFeedCards = () => {
+            const rawVal = feedSearchInput.value.trim();
+            const q = rawVal.toLowerCase();
+            const cards = Array.from(feedContainer.querySelectorAll('.ks-card'));
+            if (cards.length > 0) {
+                let visibleCount = 0;
+                cards.forEach((card) => {
+                    const text = (card.textContent || '').toLowerCase();
+                    const match = !q || text.includes(q);
+                    card.hidden = !match;
+                    if (match) visibleCount++;
+                });
+                if (feedSearchEmpty) {
+                    feedSearchEmpty.hidden = visibleCount > 0;
+                }
+            }
+            document.querySelectorAll('.ks-sort-links a').forEach((link) => {
+                try {
+                    const u = new URL(link.href, window.location.origin);
+                    if (rawVal) {
+                        u.searchParams.set('q', rawVal);
+                    } else {
+                        u.searchParams.delete('q');
+                    }
+                    link.href = u.pathname + u.search;
+                } catch (_) {}
+            });
+            try {
+                const cur = new URL(window.location.href);
+                if (rawVal) {
+                    cur.searchParams.set('q', rawVal);
+                } else {
+                    cur.searchParams.delete('q');
+                }
+                window.history.replaceState(null, '', cur.pathname + cur.search + cur.hash);
+            } catch (_) {}
+        };
+        feedSearchInput.addEventListener('input', filterFeedCards);
+    }
+
+    // Reply form toggles on Umum tab
+    document.addEventListener('click', (ev) => {
+        const btn = ev.target.closest('.ks-reply-toggle');
+        if (!btn) return;
+        const targetId = btn.getAttribute('data-reply-target');
+        if (!targetId) return;
+        const form = document.querySelector('.ks-reply-form[data-parent-id="' + targetId + '"]');
+        if (form) form.hidden = !form.hidden;
+    });
+
+    // Preview modal for Aturan posts
+    const previewModal = document.getElementById('ks-preview-modal');
+    const previewClose = document.getElementById('ks-preview-close');
+    const previewTitle = document.getElementById('ks-preview-title');
+    const previewMeta = document.getElementById('ks-preview-meta');
+    const previewQuote = document.getElementById('ks-preview-quote');
+    const previewNewTab = document.getElementById('ks-preview-newtab');
+    const prevPdfCanvas = document.getElementById('ks-preview-pdf-canvas');
+    const prevHlCanvas = document.getElementById('ks-preview-hl-canvas');
+    const previewToolbar = document.getElementById('ks-preview-toolbar');
+    const previewPrevBtn = document.getElementById('ks-preview-prev');
+    const previewNextBtn = document.getElementById('ks-preview-next');
+    const previewPageInfo = document.getElementById('ks-preview-page-info');
+    const previewHlChips = document.getElementById('ks-preview-hl-chips');
+
+    let previewPdf = null;
+    let previewPage = 1;
+    let previewHighlights = [];
+
+    async function renderPreviewPage(pageNum) {
+        if (!previewPdf) return;
+        const clamped = Math.max(1, Math.min(pageNum, previewPdf.numPages));
+        previewPage = clamped;
+        const pageHls = previewHighlights.filter((h) => Number(h.page) === clamped);
+        await renderPdfPage(previewPdf, clamped, prevPdfCanvas, prevHlCanvas, pageHls);
+        if (previewPageInfo) previewPageInfo.textContent = 'Hal. ' + clamped + ' / ' + previewPdf.numPages;
+        if (previewPrevBtn) previewPrevBtn.disabled = clamped <= 1;
+        if (previewNextBtn) previewNextBtn.disabled = clamped >= previewPdf.numPages;
+        if (previewHlChips) {
+            Array.from(previewHlChips.querySelectorAll('.ks-hl-chip')).forEach((chip) => {
+                chip.classList.toggle('active', Number(chip.dataset.page) === clamped);
+            });
+        }
+    }
+
+    if (previewPrevBtn) previewPrevBtn.addEventListener('click', () => renderPreviewPage(previewPage - 1));
+    if (previewNextBtn) previewNextBtn.addEventListener('click', () => renderPreviewPage(previewPage + 1));
+
+    document.addEventListener('click', async (ev) => {
+        const btn = ev.target.closest('.ks-preview-btn');
+        if (!btn || !previewModal) return;
+
+        const docId = btn.getAttribute('data-doc-id') || '';
+        const docTitle = btn.getAttribute('data-doc-title') || 'Dokumen Aturan';
+        const docPage = parseInt(btn.getAttribute('data-doc-page') || '1', 10) || 1;
+        const docSection = btn.getAttribute('data-doc-section') || '';
+        const docQuote = btn.getAttribute('data-doc-quote') || '';
+        let highlights = [];
+        try {
+            const parsedList = JSON.parse(btn.getAttribute('data-doc-highlights') || '[]');
+            if (Array.isArray(parsedList)) highlights = parsedList;
+        } catch (e) {}
+        if (highlights.length === 0) {
+            try {
+                const single = JSON.parse(btn.getAttribute('data-doc-highlight') || 'null');
+                if (single && typeof single === 'object') {
+                    highlights = [Object.assign({ page: docPage }, single)];
+                }
+            } catch (e) {}
+        }
+
+        previewHighlights = highlights;
+        previewPdf = null;
+
+        if (previewTitle) previewTitle.textContent = docTitle;
+        if (previewMeta) previewMeta.textContent = 'Halaman ' + docPage + (docSection ? ' · ' + docSection : '');
+        if (previewQuote) {
+            previewQuote.textContent = docQuote;
+            previewQuote.hidden = !docQuote;
+        }
+        if (previewNewTab) previewNewTab.href = '/dokumen?id=' + encodeURIComponent(docId) + '#page=' + docPage;
+        if (previewToolbar) previewToolbar.hidden = true;
+        if (previewHlChips) {
+            previewHlChips.innerHTML = '';
+            const uniquePages = Array.from(new Set(highlights.map((h) => Number(h.page) || 1))).sort((a, b) => a - b);
+            uniquePages.forEach((p) => {
+                const chip = document.createElement('button');
+                chip.type = 'button';
+                chip.className = 'ks-hl-chip';
+                chip.dataset.page = String(p);
+                chip.textContent = 'Sorotan Hal. ' + p;
+                chip.addEventListener('click', () => renderPreviewPage(p));
+                previewHlChips.appendChild(chip);
+            });
+        }
+
+        previewModal.hidden = false;
+        try {
+            const pdfjsLib = await loadPdfJs();
+            previewPdf = await pdfjsLib.getDocument('/dokumen?id=' + encodeURIComponent(docId)).promise;
+            if (previewToolbar) previewToolbar.hidden = false;
+            await renderPreviewPage(docPage);
+        } catch (err) {
+            if (previewMeta) previewMeta.textContent = 'Gagal memuat preview PDF.';
+        }
+    });
+
+    if (previewClose && previewModal) {
+        previewClose.addEventListener('click', () => { previewModal.hidden = true; });
+        previewModal.addEventListener('click', (ev) => {
+            if (ev.target === previewModal) previewModal.hidden = true;
+        });
+    }
+})();
+</script>

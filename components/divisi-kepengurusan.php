@@ -6,7 +6,7 @@ if (($adminComponentMode ?? '') === 'handle') {
 		if (ukmi_verify_admin_key((string) ($config['key'] ?? ''), $code)) {
 			$divisionUnlocked = true;
 			$_SESSION['division_unlocked'] = true;
-			$message = 'Mode superadmin aktif untuk divisi.';
+			$message = 'Mode akses tinggi aktif untuk divisi.';
 		} else {
 			$error = 'Key admin saat ini salah.';
 		}
@@ -59,7 +59,7 @@ if (($adminComponentMode ?? '') === 'handle') {
 			if (!empty($submittedDivisions)) {
 				$divisions = $submittedDivisions;
 			}
-			$error = 'Masukkan kode superadmin sebelum mengubah divisi.';
+			$error = 'Masukkan sandi mode akses tinggi sebelum mengubah divisi.';
 		} else {
 			$oldRefs = [];
 			if (!empty($divisions) && is_array($divisions)) {

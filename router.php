@@ -31,6 +31,15 @@ if (preg_match('#^/asesmen/?$#', $uri)) {
     require __DIR__ . '/asesmen.php';
     return true;
 }
+if (preg_match('#^/faq/kotak-saran/umum/?$#', $uri)) {
+    $_GET['tab'] = 'umum';
+    require __DIR__ . '/kotak-saran.php';
+    return true;
+}
+if (preg_match('#^/faq/kotak-saran/?$#', $uri)) {
+    require __DIR__ . '/kotak-saran.php';
+    return true;
+}
 if (preg_match('#^/penulis/?$#', $uri)) {
     $_GET['u'] = 'admin';
     require __DIR__ . '/penulis.php';

@@ -2110,7 +2110,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         function renderControlsWithSlots(maxSlots) {
-            controlsDiv.innerHTML = '';
+            controlsDiv.replaceChildren();
 
             // Tombol Prev
             const prevBtn = document.createElement('button');

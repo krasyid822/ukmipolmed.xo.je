@@ -494,7 +494,7 @@ if (($adminComponentMode ?? '') === 'handle') {
 		<?php endif; ?>
 	</div>
 </div>
-<script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js" integrity="sha384-gzn2n++arkvyhdNLmUf1s6F5NZ8iAbZ7FhIt+Zw7Jlf1n/vNTmZ3+cYr7S4ogyco" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <script>
 (function () {
 	const blogImageFile = document.getElementById('blog_image_file');
@@ -597,7 +597,7 @@ if (($adminComponentMode ?? '') === 'handle') {
 		renderFocalPreview();
 		if (blogEmbedToggle) blogEmbedToggle.checked = false;
 		syncEmbedVisibility();
-		if (blogEmbedList) { blogEmbedList.innerHTML = ''; addEmbedItem(''); }
+		if (blogEmbedList) { blogEmbedList.replaceChildren(); addEmbedItem(''); }
 	}
 	blogResetBtn?.addEventListener('click', clearBlogForm);
 	function syncEmbedVisibility() { if (blogEmbedWrap && blogEmbedToggle) blogEmbedWrap.style.display = blogEmbedToggle.checked ? '' : 'none'; }

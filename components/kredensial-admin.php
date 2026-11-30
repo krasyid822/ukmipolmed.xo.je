@@ -5,7 +5,7 @@ if (($adminComponentMode ?? '') === 'handle') {
 		if (ukmi_verify_admin_key((string) ($config['key'] ?? ''), $code)) {
 			$credentialUnlocked = true;
 			$_SESSION['credential_unlocked'] = true;
-			$message = 'Mode superadmin aktif untuk kredensial admin.';
+			$message = 'Mode akses tinggi aktif untuk kredensial admin.';
 		} else {
 			$error = 'Key admin saat ini salah.';
 		}
@@ -17,7 +17,7 @@ if (($adminComponentMode ?? '') === 'handle') {
 		$confirm = (string) ($_POST['new_key_confirm'] ?? '');
 
 		if (!$credentialUnlocked) {
-			$error = 'Masukkan kode superadmin sebelum mengubah user/key.';
+			$error = 'Masukkan sandi mode akses tinggi sebelum mengubah user/key.';
 		} elseif ($newUser === '' || $newKey === '' || $confirm === '') {
 			$error = 'User, key, dan konfirmasi wajib diisi.';
 		} elseif ($newKey !== $confirm) {

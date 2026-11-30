@@ -146,6 +146,11 @@ function store_read_local($path)
     return store_decode((string) @file_get_contents($path));
 }
 
+function store_should_write_stub($path)
+{
+    return basename((string) $path) === 'data.json';
+}
+
 function store_stub_write($path, $key, $bytes, $updatedAt = null)
 {
     $stub = [
@@ -284,7 +289,7 @@ function store_read_json($path, $default = null, $ttl = STORE_TTL)
             $data = store_decode($res['body'] ?? null);
             if (is_array($data)) {
                 store_cache_write($name, $key, $data);
-                if (!store_is_stub($local)) {
+                if (!store_is_stub($local) && store_should_write_stub($path)) {
                     store_stub_write($path, $key, strlen((string) $res['body']));
                 }
                 return $memo[$path] = $data;
@@ -456,7 +461,9 @@ function store_save_raw($path, $json, $lock = true)
     }
 
     store_cache_write($name, $key, $data);
-    store_stub_write($path, $key, strlen($json));
+    if (store_should_write_stub($path)) {
+        store_stub_write($path, $key, strlen($json));
+    }
     $memo = &store_memo();
     $memo[$path] = $data;
 

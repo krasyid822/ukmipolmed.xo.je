@@ -267,7 +267,7 @@
                 if (items.length === 0) {
                     queuePanel.classList.remove('has-items');
                     if (btnSyncNow) btnSyncNow.style.display = 'none';
-                    queueList.innerHTML = '';
+                    queueList.replaceChildren();
                     return;
                 }
 
@@ -276,7 +276,7 @@
                     btnSyncNow.style.display = navigator.onLine ? 'inline-block' : 'none';
                 }
 
-                queueList.innerHTML = '';
+                queueList.replaceChildren();
                 items.forEach((item) => {
                     const row = document.createElement('div');
                     row.className = 'pwa-queue-item';

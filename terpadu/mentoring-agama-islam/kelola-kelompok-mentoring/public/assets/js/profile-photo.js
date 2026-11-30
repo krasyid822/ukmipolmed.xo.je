@@ -108,7 +108,7 @@ class ProfilePhotoPicker {
 
     reset() {
         if (this.preview) {
-            this.preview.innerHTML = '';
+            this.preview.replaceChildren();
             this.preview.style.display = 'none';
         }
     }
@@ -202,7 +202,7 @@ class ProfilePhotoPicker {
             this._isInternalChange = false;
 
             if (this.preview) {
-                this.preview.innerHTML = '';
+                this.preview.replaceChildren();
                 const img = document.createElement('img');
                 img.src = URL.createObjectURL(blob);
                 img.alt = 'Pratinjau foto profil';

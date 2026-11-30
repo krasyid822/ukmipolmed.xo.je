@@ -206,7 +206,7 @@
                 'Viewport: ' + window.innerWidth + 'x' + window.innerHeight,
                 'JS Error tertangkap: ' + jsErrors.length
             ];
-            techList.innerHTML = '';
+            techList.replaceChildren();
             items.forEach(function (txt) {
                 var li = document.createElement('li');
                 li.textContent = txt;

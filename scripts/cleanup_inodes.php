@@ -12,8 +12,8 @@
 //
 // Tidak menyentuh kode, data.json, media, .git, atau isi seo-cache yang aktif.
 
-require_once __DIR__ . '/seo_cache.php';
-require_once __DIR__ . '/maintenance_guard.php';
+require_once dirname(__DIR__) . '/seo_cache.php';
+require_once dirname(__DIR__) . '/maintenance_guard.php';
 
 $isCli = PHP_SAPI === 'cli';
 maintenance_require_json();
@@ -81,15 +81,15 @@ function ci_remove($path)
 seo_cache_dir();
 
 $targets = [
-    __DIR__ . '/.backups',
-    __DIR__ . '/.store',
-    __DIR__ . '/.s3_usage.json',
-    __DIR__ . '/.s3_uploads.json',
-    __DIR__ . '/.hosting_usage.json',
+    dirname(__DIR__) . '/.backups',
+    dirname(__DIR__) . '/.store',
+    dirname(__DIR__) . '/.s3_usage.json',
+    dirname(__DIR__) . '/.s3_uploads.json',
+    dirname(__DIR__) . '/.hosting_usage.json',
 ];
-foreach ((array) glob(__DIR__ . '/*.tmp') as $f) $targets[] = $f;
-foreach ((array) glob(__DIR__ . '/*.synup') as $f) $targets[] = $f;
-foreach ((array) glob(__DIR__ . '/*.part') as $f) $targets[] = $f;
+foreach ((array) glob(dirname(__DIR__) . '/*.tmp') as $f) $targets[] = $f;
+foreach ((array) glob(dirname(__DIR__) . '/*.synup') as $f) $targets[] = $f;
+foreach ((array) glob(dirname(__DIR__) . '/*.part') as $f) $targets[] = $f;
 foreach ((array) glob(seo_cache_dir() . '/*.tmp') as $f) $targets[] = $f;
 
 $report = [];
@@ -98,7 +98,7 @@ foreach (array_unique($targets) as $path) {
     if (!file_exists($path) && !is_link($path)) continue;
     $m = ci_measure($path);
     $item = [
-        'path' => ltrim(str_replace('\\', '/', substr($path, strlen(__DIR__))), '/'),
+        'path' => ltrim(str_replace('\\', '/', substr($path, strlen(dirname(__DIR__)))), '/'),
         'files' => $m['files'],
         'directories' => $m['directories'],
         'bytes' => $m['bytes'],

@@ -798,7 +798,7 @@ function renderMentorPage(page) {
     }
 
     function renderMentorControlsWithSlots(maxSlots) {
-        controlsDiv.innerHTML = '';
+        controlsDiv.replaceChildren();
 
         const prevBtn = document.createElement('button');
         prevBtn.type = 'button';
@@ -882,14 +882,14 @@ function renderMentorShowcase(gender, keepSelection = false) {
     });
 
     if (filtered.length === 0) {
-        grid.innerHTML = '';
+        grid.replaceChildren();
         if (paginationContainer) paginationContainer.style.display = 'none';
         if (emptyBox) emptyBox.style.display = 'block';
         return;
     }
 
     if (emptyBox) emptyBox.style.display = 'none';
-    grid.innerHTML = '';
+    grid.replaceChildren();
 
     filtered.forEach(m => {
         const initial = (m.nama_lengkap || '?').trim().charAt(0).toUpperCase();
@@ -1112,7 +1112,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     const preview = document.getElementById('reg-photo-preview');
                     const info = document.getElementById('reg-photo-info');
                     if (preview) {
-                        preview.innerHTML = '';
+                        preview.replaceChildren();
                         const img = document.createElement('img');
                         img.src = draft.foto_data_url;
                         img.alt = 'Pratinjau foto profil';

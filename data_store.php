@@ -101,6 +101,15 @@ function data_store_pointer_write()
         '_sharded' => true,
         '_key' => data_store_key('manifest.json'),
         'version' => DATA_STORE_VERSION,
+        'shards' => [
+            'data' => data_store_key('manifest.json'),
+            'assessments' => function_exists('assessments_store_key')
+                ? assessments_store_key('manifest.json')
+                : s3_prefix() . 'assessments_json/manifest.json',
+            'authors' => store_key('authors'),
+            'insights' => store_key('insights'),
+            'kotak_saran' => data_store_key('kotak_saran.json'),
+        ],
         'updated_at' => date('c'),
     ];
     $json = json_encode($stub, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
