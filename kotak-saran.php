@@ -66,6 +66,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'highlight_w' => $_POST['highlight_w'] ?? '',
                 'highlight_h' => $_POST['highlight_h'] ?? '',
                 'highlights_json' => $_POST['highlights_json'] ?? '',
+                'doc_refs_json' => ($mode === 'umum') ? '' : ($_POST['doc_refs_json'] ?? ''),
             ];
             $clientToken = trim((string) ($_POST['voter_token'] ?? ''));
             $authorToken = ks_get_or_create_voter_token($clientToken !== '' ? $clientToken : null);
