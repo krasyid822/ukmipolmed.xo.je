@@ -168,11 +168,18 @@
         }
     }
 
+    const addDocBtn = document.getElementById('ks-add-doc-btn');
+    const selectedDocsList = document.getElementById('ks-selected-docs-list');
+    const docRefsJsonInput = document.getElementById('ks-doc-refs-json');
+    const docQuote = document.getElementById('ks-doc-quote');
+    const selectedDocs = [];
+    let activeDocId = '';
+
     function syncModeUI() {
         const selected = modeRadios.find((r) => r.checked);
         const isAturan = !selected || selected.value === 'aturan';
         if (docFields) docFields.hidden = !isAturan;
-        if (docSelect) docSelect.required = isAturan;
+        if (docSelect) docSelect.required = isAturan && selectedDocs.length === 0;
         if (docSection) docSection.required = isAturan;
     }
     modeRadios.forEach((r) => r.addEventListener('change', syncModeUI));
@@ -289,11 +296,145 @@
         }
     }
 
+    function collectCurrentHighlights() {
+        const list = [];
+        highlightsByPage.forEach((rect, p) => {
+            if (rect && rect.w > 0.005 && rect.h > 0.005) {
+                list.push({ page: p, x: rect.x, y: rect.y, w: rect.w, h: rect.h });
+            }
+        });
+        list.sort((a, b) => a.page - b.page);
+        return list;
+    }
+
+    function saveActiveDocState() {
+        if (!activeDocId) return;
+        const item = selectedDocs.find((d) => d.doc_id === activeDocId);
+        if (!item) return;
+        item.page = Math.max(1, parseInt((compPageInput && compPageInput.value) || '1', 10) || 1);
+        item.section = docSection ? docSection.value.trim() : '';
+        item.quote = docQuote ? docQuote.value.trim() : '';
+        item.highlights = collectCurrentHighlights();
+    }
+
+    function renderSelectedDocs() {
+        if (!selectedDocsList) return;
+        selectedDocsList.innerHTML = '';
+        selectedDocsList.hidden = selectedDocs.length === 0;
+        selectedDocs.forEach((item) => {
+            const chip = document.createElement('div');
+            chip.className = 'ks-selected-doc-chip' + (item.doc_id === activeDocId ? ' active' : '');
+            chip.setAttribute('data-doc-id', item.doc_id);
+
+            const label = document.createElement('span');
+            const hlCount = Array.isArray(item.highlights) ? item.highlights.length : 0;
+            label.textContent = item.doc_title + (hlCount > 0 ? ' (' + hlCount + ' sorotan)' : '');
+            chip.appendChild(label);
+
+            const rm = document.createElement('button');
+            rm.type = 'button';
+            rm.className = 'ks-selected-doc-remove';
+            rm.setAttribute('aria-label', 'Hapus ' + item.doc_title);
+            rm.textContent = '×';
+            rm.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                removeDocSelection(item.doc_id);
+            });
+            chip.appendChild(rm);
+
+            chip.addEventListener('click', () => activateDoc(item.doc_id));
+            selectedDocsList.appendChild(chip);
+        });
+        syncModeUI();
+    }
+
+    async function activateDoc(docId) {
+        if (!docId) return;
+        if (activeDocId && activeDocId !== docId) {
+            saveActiveDocState();
+        }
+        const item = selectedDocs.find((d) => d.doc_id === docId);
+        if (!item) return;
+        activeDocId = docId;
+        if (docSelect) docSelect.value = docId;
+        if (docSection) docSection.value = item.section || '';
+        if (docQuote) docQuote.value = item.quote || '';
+        await loadComposerDoc(docId);
+        highlightsByPage.clear();
+        (item.highlights || []).forEach((h) => {
+            if (h && h.page >= 1) {
+                highlightsByPage.set(h.page, { x: h.x, y: h.y, w: h.w, h: h.h });
+            }
+        });
+        const targetPage = Math.max(1, item.page || 1);
+        if (composerPdf && targetPage <= composerPdf.numPages) {
+            await goComposerPage(targetPage);
+        } else {
+            syncHighlightState();
+        }
+        renderSelectedDocs();
+    }
+
+    function addDocSelection(docId) {
+        if (!docId) return;
+        if (selectedDocs.some((d) => d.doc_id === docId)) {
+            activateDoc(docId);
+            return;
+        }
+        if (selectedDocs.length >= 10) {
+            if (typeof window.uiAlert === 'function') {
+                window.uiAlert('Maksimal 10 dokumen aturan dapat dipilih dalam satu usulan.');
+            }
+            return;
+        }
+        const opt = docSelect ? Array.from(docSelect.options).find((o) => o.value === docId) : null;
+        const docTitle = opt ? opt.textContent.trim() : docId;
+        saveActiveDocState();
+        selectedDocs.push({
+            doc_id: docId,
+            doc_title: docTitle,
+            page: 1,
+            section: '',
+            quote: '',
+            highlights: [],
+        });
+        activateDoc(docId);
+    }
+
+    function removeDocSelection(docId) {
+        const idx = selectedDocs.findIndex((d) => d.doc_id === docId);
+        if (idx === -1) return;
+        selectedDocs.splice(idx, 1);
+        if (activeDocId === docId) {
+            activeDocId = '';
+            if (selectedDocs.length > 0) {
+                activateDoc(selectedDocs[0].doc_id);
+                return;
+            }
+            if (docSelect) docSelect.value = '';
+            if (docSection) docSection.value = '';
+            if (docQuote) docQuote.value = '';
+            loadComposerDoc('');
+        }
+        renderSelectedDocs();
+    }
+
     if (docSelect) {
-        docSelect.addEventListener('change', () => loadComposerDoc(docSelect.value));
+        docSelect.addEventListener('change', () => {
+            if (docSelect.value) {
+                addDocSelection(docSelect.value);
+            }
+        });
         if (typeof window.initSearchableSelect === 'function') {
             window.initSearchableSelect(docSelect);
         }
+    }
+    if (addDocBtn && docSelect) {
+        addDocBtn.addEventListener('click', () => {
+            if (docSelect.value) {
+                addDocSelection(docSelect.value);
+            }
+        });
     }
 
     async function goComposerPage(num) {
@@ -461,8 +602,31 @@
     if (createVoterInput) {
         createVoterInput.value = initialToken;
         const createForm = createVoterInput.closest('form');
-        createForm?.addEventListener('submit', () => {
+        createForm?.addEventListener('submit', (ev) => {
             createVoterInput.value = ensureVoterToken();
+            const selected = modeRadios.find((r) => r.checked);
+            const isAturan = !selected || selected.value === 'aturan';
+            if (isAturan) {
+                saveActiveDocState();
+                if (selectedDocs.length === 0 && docSelect && docSelect.value) {
+                    addDocSelection(docSelect.value);
+                    saveActiveDocState();
+                }
+                const missingSection = selectedDocs.find((d) => !d.section || d.section.trim() === '');
+                if (missingSection) {
+                    ev.preventDefault();
+                    activateDoc(missingSection.doc_id);
+                    if (typeof window.uiAlert === 'function') {
+                        window.uiAlert('Bagian / Pasal / Ayat pada "' + missingSection.doc_title + '" wajib diisi.');
+                    }
+                    return;
+                }
+                if (docRefsJsonInput) {
+                    docRefsJsonInput.value = JSON.stringify(selectedDocs);
+                }
+            } else if (docRefsJsonInput) {
+                docRefsJsonInput.value = '';
+            }
         });
     }
 

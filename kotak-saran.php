@@ -189,10 +189,10 @@ function ks_post_matches_query(array $post, string $query): bool
         (string) ($post['body'] ?? ''),
         (string) ($post['author'] ?? ''),
     ];
-    if (!empty($post['doc_ref']) && is_array($post['doc_ref'])) {
-        $fields[] = (string) ($post['doc_ref']['doc_title'] ?? '');
-        $fields[] = (string) ($post['doc_ref']['section'] ?? '');
-        $fields[] = (string) ($post['doc_ref']['quote'] ?? '');
+    foreach (ks_get_post_doc_refs($post) as $ref) {
+        $fields[] = (string) ($ref['doc_title'] ?? '');
+        $fields[] = (string) ($ref['section'] ?? '');
+        $fields[] = (string) ($ref['quote'] ?? '');
     }
     foreach ($fields as $field) {
         if ($field === '') {
@@ -464,15 +464,20 @@ $breadcrumbSchema = [
                         <?php else: ?>
                             <div class="ks-form-grid">
                                 <div class="ks-field">
-                                    <label for="ks-doc-select">Dokumen Aturan *</label>
-                                    <select id="ks-doc-select" name="doc_id">
-                                        <option value="">-- Pilih Dokumen Aturan --</option>
-                                        <?php foreach ($regulationDocs as $doc): ?>
-                                            <option value="<?php echo ks_e($doc['id']); ?>">
-                                                <?php echo ks_e($doc['title'] . ($doc['period'] !== '' ? ' (' . $doc['period'] . ')' : '')); ?>
-                                            </option>
-                                        <?php endforeach; ?>
-                                    </select>
+                                    <label for="ks-doc-select">Dokumen Aturan * (bisa pilih lebih dari satu)</label>
+                                    <div class="ks-doc-select-row">
+                                        <select id="ks-doc-select" name="doc_id">
+                                            <option value="">-- Pilih Dokumen Aturan --</option>
+                                            <?php foreach ($regulationDocs as $doc): ?>
+                                                <option value="<?php echo ks_e($doc['id']); ?>">
+                                                    <?php echo ks_e($doc['title'] . ($doc['period'] !== '' ? ' (' . $doc['period'] . ')' : '')); ?>
+                                                </option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                        <button type="button" id="ks-add-doc-btn" class="ks-btn">+ Tambah</button>
+                                    </div>
+                                    <div id="ks-selected-docs-list" class="ks-selected-docs-list" hidden></div>
+                                    <input type="hidden" id="ks-doc-refs-json" name="doc_refs_json" value="">
                                 </div>
                                 <div class="ks-field">
                                     <label for="ks-doc-section">Bagian / Pasal / Ayat *</label>
@@ -564,22 +569,10 @@ $breadcrumbSchema = [
                         <?php foreach ($aturanPosts as $post): ?>
                             <?php
                             $pid = (string) ($post['id'] ?? '');
-                            $docRef = is_array($post['doc_ref'] ?? null) ? $post['doc_ref'] : [];
+                            $docRefs = ks_get_post_doc_refs($post);
                             $summary = ks_summarize_votes($post, $voterHash);
-                            $hlJson = json_encode($docRef['highlight'] ?? null, JSON_UNESCAPED_SLASHES);
-                            $highlightsList = [];
-                            if (!empty($docRef['highlights']) && is_array($docRef['highlights'])) {
-                                $highlightsList = $docRef['highlights'];
-                            } elseif (!empty($docRef['highlight']) && is_array($docRef['highlight'])) {
-                                $highlightsList = [array_merge(['page' => (int) ($docRef['page'] ?? 1)], $docRef['highlight'])];
-                            }
-                            $hlPages = array_values(array_unique(array_map(static function (array $h): int {
-                                return (int) ($h['page'] ?? 1);
-                            }, $highlightsList)));
-                            sort($hlPages);
-                            $pageLabel = !empty($hlPages) ? implode(', ', $hlPages) : (string) ((int) ($docRef['page'] ?? 1));
-                            $hlsJson = json_encode($highlightsList, JSON_UNESCAPED_SLASHES);
                             $isOwner = ks_is_post_owner($post, $voterHash);
+                            $multiDoc = count($docRefs) > 1;
                             ?>
                             <article class="ks-card ks-card-aturan" id="post-<?php echo ks_e($pid); ?>" data-score="<?php echo (int) $summary['score']; ?>" data-created="<?php echo ks_e($post['created_at'] ?? ''); ?>">
                                 <div class="ks-vote-col" data-post-id="<?php echo ks_e($pid); ?>">
@@ -609,7 +602,20 @@ $breadcrumbSchema = [
                                         <div class="ks-approved-note">Catatan admin: <?php echo ks_e($post['approved_note']); ?></div>
                                     <?php endif; ?>
                                     <h2 class="ks-card-title"><?php echo ks_e($post['title'] ?? ''); ?></h2>
-                                    <?php if (!empty($docRef)): ?>
+                                    <?php foreach ($docRefs as $docRef): ?>
+                                        <?php
+                                        $highlightsList = [];
+                                        if (!empty($docRef['highlights']) && is_array($docRef['highlights'])) {
+                                            $highlightsList = $docRef['highlights'];
+                                        } elseif (!empty($docRef['highlight']) && is_array($docRef['highlight'])) {
+                                            $highlightsList = [array_merge(['page' => (int) ($docRef['page'] ?? 1)], $docRef['highlight'])];
+                                        }
+                                        $hlPages = array_values(array_unique(array_map(static function (array $h): int {
+                                            return (int) ($h['page'] ?? 1);
+                                        }, $highlightsList)));
+                                        sort($hlPages);
+                                        $pageLabel = !empty($hlPages) ? implode(', ', $hlPages) : (string) ((int) ($docRef['page'] ?? 1));
+                                        ?>
                                         <div class="ks-doc-badge">
                                             <span><strong><?php echo ks_e($docRef['doc_title'] ?? ''); ?></strong></span>
                                             <span>&middot; Hal. <?php echo ks_e($pageLabel); ?></span>
@@ -618,23 +624,40 @@ $breadcrumbSchema = [
                                         <?php if (!empty($docRef['quote'])): ?>
                                             <blockquote class="ks-quote"><?php echo ks_e($docRef['quote']); ?></blockquote>
                                         <?php endif; ?>
-                                    <?php endif; ?>
+                                    <?php endforeach; ?>
                                     <div class="ks-card-body"><?php echo nl2br(ks_e($post['body'] ?? '')); ?></div>
-                                    <?php if (!empty($docRef['doc_id'])): ?>
+                                    <?php
+                                    $previewRefs = array_values(array_filter($docRefs, static function (array $r): bool {
+                                        return !empty($r['doc_id']);
+                                    }));
+                                    ?>
+                                    <?php if (!empty($previewRefs)): ?>
                                         <div class="ks-card-footer">
-                                            <button
-                                                type="button"
-                                                class="ks-btn ks-preview-btn"
-                                                data-doc-id="<?php echo ks_e($docRef['doc_id']); ?>"
-                                                data-doc-title="<?php echo ks_e($docRef['doc_title'] ?? ''); ?>"
-                                                data-doc-page="<?php echo (int) ($docRef['page'] ?? 1); ?>"
-                                                data-doc-section="<?php echo ks_e($docRef['section'] ?? ''); ?>"
-                                                data-doc-quote="<?php echo ks_e($docRef['quote'] ?? ''); ?>"
-                                                data-doc-highlight="<?php echo ks_e($hlJson ?: 'null'); ?>"
-                                                data-doc-highlights="<?php echo ks_e($hlsJson ?: '[]'); ?>"
-                                            >
-                                                Preview Dokumen &amp; Sorotan
-                                            </button>
+                                            <?php foreach ($previewRefs as $docRef): ?>
+                                                <?php
+                                                $hlJson = json_encode($docRef['highlight'] ?? null, JSON_UNESCAPED_SLASHES);
+                                                $highlightsList = [];
+                                                if (!empty($docRef['highlights']) && is_array($docRef['highlights'])) {
+                                                    $highlightsList = $docRef['highlights'];
+                                                } elseif (!empty($docRef['highlight']) && is_array($docRef['highlight'])) {
+                                                    $highlightsList = [array_merge(['page' => (int) ($docRef['page'] ?? 1)], $docRef['highlight'])];
+                                                }
+                                                $hlsJson = json_encode($highlightsList, JSON_UNESCAPED_SLASHES);
+                                                ?>
+                                                <button
+                                                    type="button"
+                                                    class="ks-btn ks-preview-btn"
+                                                    data-doc-id="<?php echo ks_e($docRef['doc_id']); ?>"
+                                                    data-doc-title="<?php echo ks_e($docRef['doc_title'] ?? ''); ?>"
+                                                    data-doc-page="<?php echo (int) ($docRef['page'] ?? 1); ?>"
+                                                    data-doc-section="<?php echo ks_e($docRef['section'] ?? ''); ?>"
+                                                    data-doc-quote="<?php echo ks_e($docRef['quote'] ?? ''); ?>"
+                                                    data-doc-highlight="<?php echo ks_e($hlJson ?: 'null'); ?>"
+                                                    data-doc-highlights="<?php echo ks_e($hlsJson ?: '[]'); ?>"
+                                                >
+                                                    Preview <?php echo $multiDoc ? ks_e($docRef['doc_title'] ?? 'Dokumen') : 'Dokumen &amp; Sorotan'; ?>
+                                                </button>
+                                            <?php endforeach; ?>
                                         </div>
                                     <?php endif; ?>
                                 </div>

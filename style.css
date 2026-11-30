@@ -5184,3 +5184,49 @@ body.page-kotak-saran .ks-approved-note {
     color: var(--color-foreground);
     box-shadow: var(--shadow);
 }
+
+.ks-doc-select-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+.ks-doc-select-row select {
+    flex: 1;
+    min-width: 0;
+}
+.ks-selected-docs-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 8px;
+}
+.ks-selected-doc-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    border-radius: 999px;
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    background: rgba(15, 23, 42, 0.45);
+    color: inherit;
+    font-size: 13px;
+    cursor: pointer;
+}
+.ks-selected-doc-chip.active {
+    border-color: rgba(56, 189, 248, 0.85);
+    background: rgba(14, 165, 233, 0.18);
+    font-weight: 600;
+}
+.ks-selected-doc-remove {
+    background: transparent;
+    border: 0;
+    color: inherit;
+    opacity: 0.75;
+    cursor: pointer;
+    padding: 0 2px;
+    font-size: 15px;
+    line-height: 1;
+}
+.ks-selected-doc-remove:hover {
+    opacity: 1;
+}
