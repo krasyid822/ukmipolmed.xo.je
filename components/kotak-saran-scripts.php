@@ -54,26 +54,27 @@
         return pdfJsPromise;
     }
 
-    function drawHighlight(canvas, rects) {
+    function drawHighlight(canvas, rects, activeRect = null) {
         if (!canvas) return;
         const ctx = canvas.getContext('2d');
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         const list = Array.isArray(rects) ? rects : (rects ? [rects] : []);
         list.forEach((rect) => {
             if (!rect || rect.w <= 0.005 || rect.h <= 0.005) return;
+            const isActive = activeRect && rect === activeRect;
             const x = rect.x * canvas.width;
             const y = rect.y * canvas.height;
             const w = rect.w * canvas.width;
             const h = rect.h * canvas.height;
-            ctx.fillStyle = 'rgba(250, 204, 21, 0.38)';
+            ctx.fillStyle = isActive ? 'rgba(250, 204, 21, 0.46)' : 'rgba(250, 204, 21, 0.32)';
             ctx.fillRect(x, y, w, h);
-            ctx.strokeStyle = 'rgba(217, 119, 6, 0.95)';
-            ctx.lineWidth = 2;
+            ctx.strokeStyle = isActive ? 'rgba(234, 88, 12, 1)' : 'rgba(217, 119, 6, 0.9)';
+            ctx.lineWidth = isActive ? 3 : 2;
             ctx.strokeRect(x, y, w, h);
         });
     }
 
-    async function renderPdfPage(pdfDoc, pageNum, pdfCanvas, hlCanvas, highlightRect) {
+    async function renderPdfPage(pdfDoc, pageNum, pdfCanvas, hlCanvas, highlightRect, activeRect = null) {
         const clamped = Math.max(1, Math.min(pageNum, pdfDoc.numPages));
         const page = await pdfDoc.getPage(clamped);
         const containerWidth = (pdfCanvas.parentElement && pdfCanvas.parentElement.clientWidth) ? pdfCanvas.parentElement.clientWidth - 4 : 680;
@@ -88,7 +89,7 @@
 
         const ctx = pdfCanvas.getContext('2d');
         await page.render({ canvasContext: ctx, viewport }).promise;
-        drawHighlight(hlCanvas, highlightRect);
+        drawHighlight(hlCanvas, highlightRect, activeRect);
         return clamped;
     }
 
@@ -171,6 +172,8 @@
                         composerCard.style.viewTransitionName = '';
                         if (shouldOpen) {
                             scrollToComposer(Boolean(sourceEl));
+                        } else {
+                            toggleBtn?.focus({ preventScroll: true });
                         }
                     });
                 return;
@@ -180,6 +183,8 @@
             runFallbackReveal();
             if (shouldOpen) {
                 scrollToComposer(Boolean(sourceEl));
+            } else {
+                toggleBtn?.focus({ preventScroll: true });
             }
         };
 
@@ -205,6 +210,7 @@
     const selectedDocsList = document.getElementById('ks-selected-docs-list');
     const docRefsJsonInput = document.getElementById('ks-doc-refs-json');
     const docQuote = document.getElementById('ks-doc-quote');
+    const docQuoteLabel = document.getElementById('ks-doc-quote-label');
     const composerTitleEl = document.getElementById('ks-composer-title');
     const formActionInput = document.getElementById('ks-form-action');
     const editPostIdInput = document.getElementById('ks-edit-post-id');
@@ -270,15 +276,44 @@
 
     let composerPdf = null;
     let currentComposerPage = 1;
-    const highlightsByPage = new Map();
+    let composerHighlights = [];
+    let activeHighlightIdx = -1;
     let docTextCache = new Map();
     let searchMatches = [];
     let searchMatchIdx = -1;
 
+    function getActiveHighlight() {
+        if (activeHighlightIdx >= 0 && activeHighlightIdx < composerHighlights.length) {
+            return composerHighlights[activeHighlightIdx];
+        }
+        return null;
+    }
+
+    function syncQuoteInputFromActiveHighlight() {
+        const curHl = getActiveHighlight();
+        if (docQuote) {
+            docQuote.value = curHl ? (curHl.quote || '') : '';
+        }
+    }
+
+    if (docQuote) {
+        docQuote.addEventListener('input', () => {
+            const curHl = getActiveHighlight();
+            if (curHl) {
+                curHl.quote = docQuote.value;
+            }
+        });
+    }
+
     function syncHighlightState() {
-        const sorted = Array.from(highlightsByPage.entries())
-            .sort((a, b) => a[0] - b[0])
-            .map(([page, rect]) => ({ page, x: rect.x, y: rect.y, w: rect.w, h: rect.h }));
+        const sorted = composerHighlights.slice();
+
+        if (docQuoteLabel) {
+            const curHl = getActiveHighlight();
+            docQuoteLabel.textContent = curHl
+                ? ('Kutipan Teks — Sorotan #' + (activeHighlightIdx + 1) + ' (Hal. ' + curHl.page + ', opsional)')
+                : 'Kutipan Teks yang Dimaksud (opsional)';
+        }
 
         if (highlightsJsonInput) {
             highlightsJsonInput.value = sorted.length > 0 ? JSON.stringify(sorted) : '';
@@ -298,8 +333,8 @@
             if (hlH) hlH.value = first.h.toFixed(4);
             if (compHlStatus) {
                 compHlStatus.textContent = sorted.length === 1
-                    ? 'Sorotan aktif pada halaman ' + first.page + '.'
-                    : 'Sorotan aktif pada ' + sorted.length + ' halaman.';
+                    ? '1 sorotan aktif (Hal. ' + first.page + ').'
+                    : sorted.length + ' sorotan aktif.';
             }
         }
 
@@ -309,17 +344,36 @@
 
         if (compHlChips) {
             compHlChips.innerHTML = '';
+            const pageCounts = new Map();
             sorted.forEach((item) => {
+                pageCounts.set(item.page, (pageCounts.get(item.page) || 0) + 1);
+            });
+            const pageSeen = new Map();
+            sorted.forEach((item, idx) => {
+                const n = (pageSeen.get(item.page) || 0) + 1;
+                pageSeen.set(item.page, n);
                 const chip = document.createElement('button');
                 chip.type = 'button';
-                chip.className = 'ks-hl-chip' + (item.page === currentComposerPage ? ' active' : '');
-                chip.textContent = 'Hal. ' + item.page;
-                chip.addEventListener('click', () => goComposerPage(item.page));
+                chip.className = 'ks-hl-chip' + (idx === activeHighlightIdx ? ' active' : '');
+                chip.textContent = (pageCounts.get(item.page) > 1)
+                    ? ('Hal. ' + item.page + ' #' + n)
+                    : ('Hal. ' + item.page);
+                chip.addEventListener('click', () => {
+                    activeHighlightIdx = idx;
+                    if (item.page !== currentComposerPage) {
+                        goComposerPage(item.page);
+                    } else {
+                        syncHighlightState();
+                        syncQuoteInputFromActiveHighlight();
+                    }
+                });
                 compHlChips.appendChild(chip);
             });
         }
 
-        drawHighlight(compHlCanvas, highlightsByPage.get(currentComposerPage) || null);
+        const pageRects = composerHighlights.filter((h) => h.page === currentComposerPage);
+        const curHl = getActiveHighlight();
+        drawHighlight(compHlCanvas, pageRects, curHl && curHl.page === currentComposerPage ? curHl : null);
     }
 
     function resetSearchState() {
@@ -339,7 +393,8 @@
             return;
         }
         pdfPicker.hidden = false;
-        highlightsByPage.clear();
+        composerHighlights = [];
+        activeHighlightIdx = -1;
         currentComposerPage = 1;
         resetSearchState();
         syncHighlightState();
@@ -351,19 +406,24 @@
                 compPageInput.max = String(composerPdf.numPages);
                 compPageInput.value = '1';
             }
-            await renderPdfPage(composerPdf, 1, compPdfCanvas, compHlCanvas, highlightsByPage.get(1) || null);
+            const pageRects = composerHighlights.filter((h) => h.page === 1);
+            await renderPdfPage(composerPdf, 1, compPdfCanvas, compHlCanvas, pageRects);
         } catch (err) {
             if (compHlStatus) compHlStatus.textContent = 'Gagal memuat PDF: ' + (err && err.message ? err.message : 'kesalahan jaringan');
         }
     }
 
     function collectCurrentHighlights() {
-        const list = [];
-        highlightsByPage.forEach((rect, p) => {
-            if (rect && rect.w > 0.005 && rect.h > 0.005) {
-                list.push({ page: p, x: rect.x, y: rect.y, w: rect.w, h: rect.h });
-            }
-        });
+        const list = composerHighlights
+            .filter((rect) => rect && rect.w > 0.005 && rect.h > 0.005)
+            .map((rect) => ({
+                page: rect.page,
+                x: rect.x,
+                y: rect.y,
+                w: rect.w,
+                h: rect.h,
+                quote: (rect.quote || '').trim(),
+            }));
         list.sort((a, b) => a.page - b.page);
         return list;
     }
@@ -374,8 +434,8 @@
         if (!item) return;
         item.page = Math.max(1, parseInt((compPageInput && compPageInput.value) || '1', 10) || 1);
         item.section = docSection ? docSection.value.trim() : '';
-        item.quote = docQuote ? docQuote.value.trim() : '';
         item.highlights = collectCurrentHighlights();
+        item.quote = (item.highlights.length === 0 && docQuote) ? docQuote.value.trim() : '';
     }
 
     function renderSelectedDocs() {
@@ -421,17 +481,22 @@
         if (docSection) docSection.value = item.section || '';
         if (docQuote) docQuote.value = item.quote || '';
         await loadComposerDoc(docId);
-        highlightsByPage.clear();
+        composerHighlights = [];
         (item.highlights || []).forEach((h) => {
             if (h && h.page >= 1) {
-                highlightsByPage.set(h.page, { x: h.x, y: h.y, w: h.w, h: h.h });
+                composerHighlights.push({ page: h.page, x: h.x, y: h.y, w: h.w, h: h.h, quote: h.quote || '' });
             }
         });
         const targetPage = Math.max(1, item.page || 1);
+        activeHighlightIdx = composerHighlights.findIndex((h) => h.page === targetPage);
+        if (activeHighlightIdx === -1 && composerHighlights.length > 0) {
+            activeHighlightIdx = 0;
+        }
         if (composerPdf && targetPage <= composerPdf.numPages) {
             await goComposerPage(targetPage);
         } else {
             syncHighlightState();
+            syncQuoteInputFromActiveHighlight();
         }
         renderSelectedDocs();
     }
@@ -495,9 +560,23 @@
         if (!composerPdf) return;
         const clamped = Math.max(1, Math.min(num, composerPdf.numPages));
         currentComposerPage = clamped;
-        await renderPdfPage(composerPdf, clamped, compPdfCanvas, compHlCanvas, highlightsByPage.get(clamped) || null);
+        const pageRects = composerHighlights.filter((h) => h.page === clamped);
+        const curHl = getActiveHighlight();
+        if (!curHl || curHl.page !== clamped) {
+            activeHighlightIdx = composerHighlights.findIndex((h) => h.page === clamped);
+        }
+        const activeOnPage = getActiveHighlight();
+        await renderPdfPage(
+            composerPdf,
+            clamped,
+            compPdfCanvas,
+            compHlCanvas,
+            pageRects,
+            activeOnPage && activeOnPage.page === clamped ? activeOnPage : null
+        );
         if (compPageInput) compPageInput.value = String(clamped);
         syncHighlightState();
+        syncQuoteInputFromActiveHighlight();
     }
 
     if (compPrevBtn) compPrevBtn.addEventListener('click', () => goComposerPage((parseInt(compPageInput.value, 10) || 1) - 1));
@@ -505,13 +584,22 @@
     if (compPageInput) compPageInput.addEventListener('change', () => goComposerPage(parseInt(compPageInput.value, 10) || 1));
     if (compClearBtn) {
         compClearBtn.addEventListener('click', () => {
-            highlightsByPage.delete(currentComposerPage);
+            const curHl = getActiveHighlight();
+            if (curHl && curHl.page === currentComposerPage) {
+                composerHighlights.splice(activeHighlightIdx, 1);
+            } else {
+                composerHighlights = composerHighlights.filter((h) => h.page !== currentComposerPage);
+            }
+            activeHighlightIdx = composerHighlights.findIndex((h) => h.page === currentComposerPage);
             syncHighlightState();
+            syncQuoteInputFromActiveHighlight();
         });
     }
     if (compClearAllBtn) {
         compClearAllBtn.addEventListener('click', () => {
-            highlightsByPage.clear();
+            composerHighlights = [];
+            activeHighlightIdx = -1;
+            if (docQuote) docQuote.value = '';
             syncHighlightState();
         });
     }
@@ -576,6 +664,7 @@
         searchInput.addEventListener('keydown', (ev) => {
             if (ev.key === 'Enter') {
                 ev.preventDefault();
+                if (ev.isComposing || ev.keyCode === 229) return;
                 runPdfSearch();
             }
         });
@@ -635,11 +724,34 @@
                 h: Math.abs(p.y - startY),
             };
             if (rect.w > 0.01 && rect.h > 0.01) {
-                highlightsByPage.set(currentComposerPage, rect);
+                if (composerHighlights.length >= 200) {
+                    if (typeof window.uiAlert === 'function') {
+                        window.uiAlert('Maksimal 200 sorotan per dokumen.');
+                    }
+                    syncHighlightState();
+                    return;
+                }
+                composerHighlights.push({
+                    page: currentComposerPage,
+                    x: rect.x,
+                    y: rect.y,
+                    w: rect.w,
+                    h: rect.h,
+                    quote: '',
+                });
+                activeHighlightIdx = composerHighlights.length - 1;
             } else {
-                highlightsByPage.delete(currentComposerPage);
+                const hitIdx = composerHighlights.findIndex((h) =>
+                    h.page === currentComposerPage &&
+                    p.x >= h.x && p.x <= (h.x + h.w) &&
+                    p.y >= h.y && p.y <= (h.y + h.h)
+                );
+                if (hitIdx !== -1) {
+                    activeHighlightIdx = hitIdx;
+                }
             }
             syncHighlightState();
+            syncQuoteInputFromActiveHighlight();
         };
 
         compHlCanvas.addEventListener('mousedown', onStart);
@@ -688,17 +800,19 @@
     const historyCloseEl = document.getElementById('ks-history-close');
     if (historyCloseEl && historyModalEl) {
         historyCloseEl.addEventListener('click', () => {
-            historyModalEl.hidden = true;
+            historyModalEl.close();
         });
-        historyModalEl.addEventListener('click', (ev) => {
-            if (ev.target === historyModalEl) {
-                historyModalEl.hidden = true;
-            }
-        });
-        document.addEventListener('keydown', (ev) => {
-            if (ev.key === 'Escape' && !historyModalEl.hidden) {
-                historyModalEl.hidden = true;
-            }
+    }
+
+    if (!('closedBy' in HTMLDialogElement.prototype)) {
+        const outside = (e, dlg) => {
+            const r = dlg.getBoundingClientRect();
+            return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+        };
+        document.querySelectorAll('dialog.ks-modal[closedby="any"]').forEach((dlg) => {
+            let pressedOutside = false;
+            dlg.addEventListener('pointerdown', (e) => { pressedOutside = outside(e, dlg); });
+            dlg.addEventListener('pointerup', (e) => { if (pressedOutside && outside(e, dlg)) dlg.close(); });
         });
     }
 
@@ -770,7 +884,11 @@
 
                 historyList.appendChild(item);
             });
-            historyModal.hidden = false;
+            if (typeof historyModal.showModal === 'function') {
+                historyModal.showModal();
+            } else {
+                historyModal.setAttribute('open', '');
+            }
             return;
         }
 
@@ -1066,6 +1184,7 @@
     let previewPdf = null;
     let previewPage = 1;
     let previewHighlights = [];
+    let previewFallbackQuote = '';
 
     async function renderPreviewPage(pageNum) {
         if (!previewPdf) return;
@@ -1073,6 +1192,18 @@
         previewPage = clamped;
         const pageHls = previewHighlights.filter((h) => Number(h.page) === clamped);
         await renderPdfPage(previewPdf, clamped, prevPdfCanvas, prevHlCanvas, pageHls);
+        if (previewQuote) {
+            const hasPerHlQuotes = previewHighlights.some((h) => (h.quote || '').trim() !== '');
+            const pageQuotes = pageHls.map((h) => (h.quote || '').trim()).filter(Boolean);
+            const activeQuote = hasPerHlQuotes ? pageQuotes.join('\n\n') : previewFallbackQuote;
+            if (activeQuote) {
+                previewQuote.textContent = activeQuote;
+                previewQuote.hidden = false;
+            } else {
+                previewQuote.textContent = '';
+                previewQuote.hidden = true;
+            }
+        }
         if (previewPageInfo) previewPageInfo.textContent = 'Hal. ' + clamped + ' / ' + previewPdf.numPages;
         if (previewPrevBtn) previewPrevBtn.disabled = clamped <= 1;
         if (previewNextBtn) previewNextBtn.disabled = clamped >= previewPdf.numPages;
@@ -1114,6 +1245,7 @@
 
         if (previewTitle) previewTitle.textContent = docTitle;
         if (previewMeta) previewMeta.textContent = 'Halaman ' + docPage + (docSection ? ' · ' + docSection : '');
+        previewFallbackQuote = docQuote || '';
         if (previewQuote) {
             previewQuote.textContent = docQuote;
             previewQuote.hidden = !docQuote;
@@ -1134,7 +1266,11 @@
             });
         }
 
-        previewModal.hidden = false;
+        if (typeof previewModal.showModal === 'function') {
+            previewModal.showModal();
+        } else {
+            previewModal.setAttribute('open', '');
+        }
         try {
             const pdfjsLib = await loadPdfJs();
             previewPdf = await pdfjsLib.getDocument('/dokumen?id=' + encodeURIComponent(docId)).promise;
@@ -1146,9 +1282,12 @@
     });
 
     if (previewClose && previewModal) {
-        previewClose.addEventListener('click', () => { previewModal.hidden = true; });
-        previewModal.addEventListener('click', (ev) => {
-            if (ev.target === previewModal) previewModal.hidden = true;
+        previewClose.addEventListener('click', () => {
+            if (typeof previewModal.close === 'function' && previewModal.open) {
+                previewModal.close();
+            } else {
+                previewModal.removeAttribute('open');
+            }
         });
     }
 })();

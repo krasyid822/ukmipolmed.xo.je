@@ -4959,21 +4959,30 @@ body.page-kotak-saran .ks-no-comments {
     color: var(--muted);
     font-size: 0.88rem;
 }
-body.page-kotak-saran .ks-modal {
-    position: fixed;
-    inset: 0;
+body.page-kotak-saran dialog.ks-modal {
+    border: none;
+    padding: 0;
+    background: transparent;
+    width: min(860px, calc(100% - 32px));
+    max-width: none;
+    max-height: 92vh;
+    margin: auto;
+    overflow: auto;
     z-index: 1200;
-    background: rgba(0, 0, 0, 0.78);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 16px;
 }
-body.page-kotak-saran .ks-modal[hidden] {
-    display: none;
+body.page-kotak-saran dialog.ks-modal[open] {
+    display: block;
+}
+body.page-kotak-saran dialog.ks-modal:modal {
+    overscroll-behavior: contain;
+}
+body.page-kotak-saran dialog.ks-modal::backdrop {
+    background: rgba(0, 0, 0, 0.78);
+    overflow: hidden;
+    overscroll-behavior: contain;
 }
 body.page-kotak-saran .ks-modal-dialog {
-    width: min(860px, 100%);
+    width: 100%;
     max-height: 92vh;
     overflow: auto;
     background: #0f172a;
@@ -5176,8 +5185,8 @@ body.page-kotak-saran .ks-approved-note {
 [data-theme="light"] body.page-kotak-saran .ks-reply-toggle {
     color: var(--color-primary);
 }
-[data-theme="light"] body.page-kotak-saran .ks-modal {
-    background: rgba(34, 40, 37, 0.45);
+[data-theme="light"] body.page-kotak-saran dialog.ks-modal::backdrop {
+    background: rgba(34, 40, 37, 0.5);
 }
 [data-theme="light"] body.page-kotak-saran .ks-modal-dialog {
     background: #ffffff;
@@ -5273,6 +5282,11 @@ body.page-kotak-saran .ks-composer.ks-composer-edit-focus {
 @media (prefers-reduced-motion: reduce) {
     body.page-kotak-saran .ks-composer.ks-composer-edit-focus {
         animation: none;
+    }
+    ::view-transition-group(*),
+    ::view-transition-old(*),
+    ::view-transition-new(*) {
+        animation: none !important;
     }
 }
 }

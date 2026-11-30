@@ -542,7 +542,7 @@ $breadcrumbSchema = [
                                     <button type="button" id="ks-hl-clear-all" class="ks-btn" hidden>Hapus Semua</button>
                                 </div>
                                 <div class="ks-pdf-search">
-                                    <input type="search" id="ks-pdf-search-input" placeholder="Cari kata/pasal di dokumen..." autocomplete="off">
+                                    <input type="search" id="ks-pdf-search-input" aria-label="Cari kata atau pasal di dokumen PDF" placeholder="Cari kata/pasal di dokumen..." autocomplete="off">
                                     <button type="button" id="ks-pdf-search-btn" class="ks-btn">Cari</button>
                                     <button type="button" id="ks-pdf-search-prev" class="ks-btn" hidden aria-label="Hasil sebelumnya">&lsaquo;</button>
                                     <button type="button" id="ks-pdf-search-next" class="ks-btn" hidden aria-label="Hasil berikutnya">&rsaquo;</button>
@@ -560,7 +560,7 @@ $breadcrumbSchema = [
                             </div>
 
                             <div class="ks-field">
-                                <label for="ks-doc-quote">Kutipan Teks yang Dimaksud (opsional)</label>
+                                <label for="ks-doc-quote" id="ks-doc-quote-label">Kutipan Teks yang Dimaksud (opsional)</label>
                                 <textarea id="ks-doc-quote" name="doc_quote" rows="2" maxlength="3000" placeholder="Salin kalimat dari pasal/bagian tersebut jika perlu"></textarea>
                             </div>
                         <?php endif; ?>
@@ -580,7 +580,7 @@ $breadcrumbSchema = [
 
             <form class="ks-search-bar" action="<?php echo $activeTab === 'umum' ? '/faq/kotak-saran/umum' : '/faq/kotak-saran'; ?>" method="get" role="search" aria-label="Cari di Kotak Saran">
                 <input type="hidden" name="sort" value="<?php echo ks_e($sortMode); ?>">
-                <input type="search" id="ks-feed-search-input" name="q" value="<?php echo ks_e($searchQuery); ?>" placeholder="Cari judul, isi, penulis<?php echo $activeTab === 'aturan' ? ', atau dokumen aturan' : ''; ?>..." autocomplete="off">
+                <input type="search" id="ks-feed-search-input" name="q" aria-label="Cari postingan Kotak Saran" value="<?php echo ks_e($searchQuery); ?>" placeholder="Cari judul, isi, penulis<?php echo $activeTab === 'aturan' ? ', atau dokumen aturan' : ''; ?>..." autocomplete="off">
                 <?php if ($searchQuery !== ''): ?>
                     <a href="<?php echo ks_e(ks_build_feed_url($activeTab, $sortMode)); ?>" class="ks-btn">Reset</a>
                 <?php endif; ?>
@@ -656,7 +656,7 @@ $breadcrumbSchema = [
                                                         'body' => (string) ($rev['body'] ?? ''),
                                                         'doc_refs' => (!empty($rev['doc_refs']) && is_array($rev['doc_refs'])) ? $rev['doc_refs'] : [],
                                                     ];
-                                                }, $editHistory),
+                                                }, ks_reconstruct_edit_history($post)),
                                             ];
                                             ?>
                                             <button type="button" class="ks-edited-badge ks-history-btn" data-history-json="<?php echo ks_e(json_encode($historyPayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}'); ?>">(diedit &middot; <?php echo count($editHistory); ?> riwayat)</button>
@@ -704,7 +704,16 @@ $breadcrumbSchema = [
                                             <span>&middot; Hal. <?php echo ks_e($pageLabel); ?></span>
                                             <span>&middot; <?php echo ks_e($docRef['section'] ?? ''); ?></span>
                                         </div>
-                                        <?php if (!empty($docRef['quote'])): ?>
+                                        <?php
+                                        $hlQuotes = array_values(array_filter($highlightsList, static function (array $h): bool {
+                                            return trim((string) ($h['quote'] ?? '')) !== '';
+                                        }));
+                                        ?>
+                                        <?php if (!empty($hlQuotes)): ?>
+                                            <?php foreach ($hlQuotes as $hq): ?>
+                                                <blockquote class="ks-quote"><strong>Hal. <?php echo (int) ($hq['page'] ?? 1); ?>:</strong> <?php echo ks_e($hq['quote']); ?></blockquote>
+                                            <?php endforeach; ?>
+                                        <?php elseif (!empty($docRef['quote'])): ?>
                                             <blockquote class="ks-quote"><?php echo ks_e($docRef['quote']); ?></blockquote>
                                         <?php endif; ?>
                                     <?php endforeach; ?>
@@ -808,7 +817,7 @@ $breadcrumbSchema = [
                                                         'body' => (string) ($rev['body'] ?? ''),
                                                         'doc_refs' => [],
                                                     ];
-                                                }, $editHistory),
+                                                }, ks_reconstruct_edit_history($post)),
                                             ];
                                             ?>
                                             <button type="button" class="ks-edited-badge ks-history-btn" data-history-json="<?php echo ks_e(json_encode($historyPayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}'); ?>">(diedit &middot; <?php echo count($editHistory); ?> riwayat)</button>
@@ -869,7 +878,7 @@ $breadcrumbSchema = [
         </div>
     </div>
 
-    <div class="ks-modal" id="ks-preview-modal" hidden role="dialog" aria-modal="true" aria-labelledby="ks-preview-title">
+    <dialog class="ks-modal" id="ks-preview-modal" closedby="any" aria-labelledby="ks-preview-title">
         <div class="ks-modal-dialog">
             <div class="ks-modal-header">
                 <div>
@@ -897,9 +906,9 @@ $breadcrumbSchema = [
                 </div>
             </div>
         </div>
-    </div>
+    </dialog>
 
-    <div class="ks-modal" id="ks-history-modal" hidden role="dialog" aria-modal="true" aria-labelledby="ks-history-title">
+    <dialog class="ks-modal" id="ks-history-modal" closedby="any" aria-labelledby="ks-history-title">
         <div class="ks-modal-dialog">
             <div class="ks-modal-header">
                 <div>
@@ -914,7 +923,7 @@ $breadcrumbSchema = [
                 <div id="ks-history-list" class="ks-history-list"></div>
             </div>
         </div>
-    </div>
+    </dialog>
 
     <script>
         window.__KS_CSRF__ = <?php echo json_encode($csrfToken); ?>;

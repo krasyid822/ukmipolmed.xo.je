@@ -249,6 +249,10 @@ function ks_parse_doc_refs(array $input, array $regulationDocs): array
             $hy = ks_clamp_unit($hlItem['y'] ?? 0);
             $hw = ks_clamp_unit($hlItem['w'] ?? 0);
             $hh = ks_clamp_unit($hlItem['h'] ?? 0);
+            $hQuote = trim((string) ($hlItem['quote'] ?? ''));
+            if (ks_str_len($hQuote) > 3000) {
+                return ['ok' => false, 'error' => 'Kutipan teks maksimal 3000 karakter.'];
+            }
             if ($hw > 0.005 && $hh > 0.005) {
                 $highlights[] = [
                     'page' => $hPage,
@@ -256,8 +260,9 @@ function ks_parse_doc_refs(array $input, array $regulationDocs): array
                     'y' => round($hy, 4),
                     'w' => round(min($hw, 1.0 - $hx), 4),
                     'h' => round(min($hh, 1.0 - $hy), 4),
+                    'quote' => $hQuote,
                 ];
-                if (count($highlights) >= 20) {
+                if (count($highlights) >= 200) {
                     break;
                 }
             }
@@ -652,29 +657,49 @@ function ks_update_own_post(string $postId, array $input, array $regulationDocs,
         if (!isset($post['edit_history']) || !is_array($post['edit_history'])) {
             $post['edit_history'] = [];
         }
-        $snapshot = [
+
+        $oldAuthor = (string) ($post['author'] ?? 'Anonim');
+        $oldTitle = (string) ($post['title'] ?? '');
+        $oldBody = (string) ($post['body'] ?? '');
+        $diff = [
             'version' => count($post['edit_history']) + 1,
             'edited_at' => (string) ($post['updated_at'] ?? ($post['created_at'] ?? date('c'))),
-            'author' => (string) ($post['author'] ?? 'Anonim'),
-            'title' => (string) ($post['title'] ?? ''),
-            'body' => (string) ($post['body'] ?? ''),
+            'diff' => true,
         ];
-        if ($category === 'aturan') {
-            $snapshot['doc_refs'] = ks_get_post_doc_refs($post);
+        $hasChanges = false;
+        if ($oldAuthor !== $author) {
+            $diff['author'] = $oldAuthor;
+            $hasChanges = true;
         }
-        $post['edit_history'][] = $snapshot;
-        if (count($post['edit_history']) > 50) {
-            $post['edit_history'] = array_slice($post['edit_history'], -50);
+        if ($oldTitle !== $title) {
+            $diff['title'] = $oldTitle;
+            $hasChanges = true;
         }
-
+        if ($oldBody !== $body) {
+            $diff['body'] = $oldBody;
+            $hasChanges = true;
+        }
         if ($category === 'aturan') {
+            $oldDocRefs = ks_get_post_doc_refs($post);
+            if (json_encode($oldDocRefs) !== json_encode($parsed['doc_refs'])) {
+                $diff['doc_refs'] = $oldDocRefs;
+                $hasChanges = true;
+            }
             $post['doc_refs'] = $parsed['doc_refs'];
             $post['doc_ref'] = $parsed['doc_ref'];
         }
+
+        if ($hasChanges) {
+            $post['edit_history'][] = $diff;
+            if (count($post['edit_history']) > 50) {
+                $post['edit_history'] = array_slice($post['edit_history'], -50);
+            }
+            $post['updated_at'] = date('c');
+        }
+
         $post['title'] = $title;
         $post['body'] = $body;
         $post['author'] = $author;
-        $post['updated_at'] = date('c');
         $updatedPost = $post;
         break;
     }
@@ -689,6 +714,61 @@ function ks_update_own_post(string $postId, array $input, array $regulationDocs,
     }
 
     return ['ok' => true, 'post' => $updatedPost];
+}
+
+function ks_reconstruct_edit_history(array $post): array
+{
+    $history = (!empty($post['edit_history']) && is_array($post['edit_history'])) ? $post['edit_history'] : [];
+    if (empty($history)) {
+        return [];
+    }
+
+    $state = [
+        'author' => (string) ($post['author'] ?? 'Anonim'),
+        'title' => (string) ($post['title'] ?? ''),
+        'body' => (string) ($post['body'] ?? ''),
+        'doc_refs' => ks_get_post_doc_refs($post),
+    ];
+
+    $reconstructed = [];
+    for ($i = count($history) - 1; $i >= 0; $i--) {
+        $entry = $history[$i];
+        if (!is_array($entry)) {
+            continue;
+        }
+        if (!empty($entry['diff'])) {
+            if (array_key_exists('author', $entry)) {
+                $state['author'] = (string) $entry['author'];
+            }
+            if (array_key_exists('title', $entry)) {
+                $state['title'] = (string) $entry['title'];
+            }
+            if (array_key_exists('body', $entry)) {
+                $state['body'] = (string) $entry['body'];
+            }
+            if (array_key_exists('doc_refs', $entry) && is_array($entry['doc_refs'])) {
+                $state['doc_refs'] = $entry['doc_refs'];
+            }
+        } else {
+            $state = [
+                'author' => (string) ($entry['author'] ?? 'Anonim'),
+                'title' => (string) ($entry['title'] ?? ''),
+                'body' => (string) ($entry['body'] ?? ''),
+                'doc_refs' => (!empty($entry['doc_refs']) && is_array($entry['doc_refs'])) ? $entry['doc_refs'] : [],
+            ];
+        }
+
+        $reconstructed[] = [
+            'version' => (int) ($entry['version'] ?? ($i + 1)),
+            'edited_at' => (string) ($entry['edited_at'] ?? ''),
+            'author' => $state['author'],
+            'title' => $state['title'],
+            'body' => $state['body'],
+            'doc_refs' => $state['doc_refs'],
+        ];
+    }
+
+    return array_reverse($reconstructed);
 }
 
 function ks_cancel_own_post(string $postId, string $voterToken): array
