@@ -4986,6 +4986,7 @@ body.page-kotak-saran .ks-modal-dialog {
     max-height: 92vh;
     overflow: auto;
     background: #0f172a;
+    color: var(--text, #f1f5f9);
     border: 1px solid rgba(255, 255, 255, 0.14);
     border-radius: 14px;
     padding: 18px;
@@ -5222,6 +5223,7 @@ body.page-kotak-saran .ks-approved-note {
     border-radius: 10px;
     padding: 12px 14px;
     background: #1e293b;
+    color: var(--text, #f1f5f9);
 }
 .ks-history-item.is-current {
     border-color: rgba(34, 197, 94, 0.45);
@@ -5232,14 +5234,15 @@ body.page-kotak-saran .ks-approved-note {
     gap: 8px;
     align-items: center;
     font-size: 0.85rem;
-    opacity: 0.85;
+    color: #cbd5e1;
     margin-bottom: 6px;
 }
 .ks-history-ver {
     font-weight: 700;
     padding: 2px 8px;
     border-radius: 999px;
-    background: rgba(148, 163, 184, 0.2);
+    background: rgba(148, 163, 184, 0.25);
+    color: #f1f5f9;
 }
 .ks-history-item.is-current .ks-history-ver {
     background: rgba(34, 197, 94, 0.2);
@@ -5257,6 +5260,14 @@ body.page-kotak-saran .ks-approved-note {
 [data-theme="light"] .ks-history-item {
     background: #ffffff;
     border-color: var(--line);
+    color: var(--color-foreground, #1e293b);
+}
+[data-theme="light"] .ks-history-item-head {
+    color: #475569;
+}
+[data-theme="light"] .ks-history-ver {
+    background: #e2e8f0;
+    color: #1e293b;
 }
 [data-theme="light"] .ks-history-item.is-current .ks-history-ver {
     background: #dcfce7;
