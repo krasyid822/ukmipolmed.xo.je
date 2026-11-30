@@ -162,18 +162,58 @@
             }
         };
 
-        toggleBtn.addEventListener('click', () => setComposerOpen(composerCard.hidden));
+        toggleBtn.addEventListener('click', () => {
+            const willOpen = composerCard.hidden;
+            if (!willOpen && typeof resetComposerToCreateMode === 'function') {
+                resetComposerToCreateMode();
+            }
+            setComposerOpen(willOpen);
+        });
         if (cancelBtn) {
-            cancelBtn.addEventListener('click', () => setComposerOpen(false));
+            cancelBtn.addEventListener('click', () => {
+                if (typeof resetComposerToCreateMode === 'function') {
+                    resetComposerToCreateMode();
+                }
+                setComposerOpen(false);
+            });
         }
+        window.__ksSetComposerOpen = setComposerOpen;
     }
 
-    const addDocBtn = document.getElementById('ks-add-doc-btn');
+    const addDocBtn = null;
     const selectedDocsList = document.getElementById('ks-selected-docs-list');
     const docRefsJsonInput = document.getElementById('ks-doc-refs-json');
     const docQuote = document.getElementById('ks-doc-quote');
+    const composerTitleEl = document.getElementById('ks-composer-title');
+    const formActionInput = document.getElementById('ks-form-action');
+    const editPostIdInput = document.getElementById('ks-edit-post-id');
+    const submitBtnEl = document.getElementById('ks-submit-btn');
+    const authorInput = document.getElementById('ks-author');
+    const titleInput = document.getElementById('ks-title');
+    const bodyInput = document.getElementById('ks-body');
     const selectedDocs = [];
     let activeDocId = '';
+
+    function resetComposerToCreateMode() {
+        if (formActionInput) formActionInput.value = 'create_post';
+        if (editPostIdInput) editPostIdInput.value = '';
+        if (composerTitleEl) composerTitleEl.textContent = 'Buat Postingan Kotak Saran';
+        if (submitBtnEl) submitBtnEl.textContent = 'Kirim Postingan';
+        modeRadios.forEach((r) => {
+            r.disabled = false;
+        });
+        if (authorInput) authorInput.value = '';
+        if (titleInput) titleInput.value = '';
+        if (bodyInput) bodyInput.value = '';
+        if (docSection) docSection.value = '';
+        if (docQuote) docQuote.value = '';
+        if (docSelect) docSelect.value = '';
+        selectedDocs.length = 0;
+        activeDocId = '';
+        if (docRefsJsonInput) docRefsJsonInput.value = '';
+        renderSelectedDocs();
+        loadComposerDoc('');
+    }
 
     function syncModeUI() {
         const selected = modeRadios.find((r) => r.checked);
@@ -429,13 +469,6 @@
             window.initSearchableSelect(docSelect);
         }
     }
-    if (addDocBtn && docSelect) {
-        addDocBtn.addEventListener('click', () => {
-            if (docSelect.value) {
-                addDocSelection(docSelect.value);
-            }
-        });
-    }
 
     async function goComposerPage(num) {
         if (!composerPdf) return;
@@ -630,7 +663,166 @@
         });
     }
 
+    const historyModalEl = document.getElementById('ks-history-modal');
+    const historyCloseEl = document.getElementById('ks-history-close');
+    if (historyCloseEl && historyModalEl) {
+        historyCloseEl.addEventListener('click', () => {
+            historyModalEl.hidden = true;
+        });
+        historyModalEl.addEventListener('click', (ev) => {
+            if (ev.target === historyModalEl) {
+                historyModalEl.hidden = true;
+            }
+        });
+        document.addEventListener('keydown', (ev) => {
+            if (ev.key === 'Escape' && !historyModalEl.hidden) {
+                historyModalEl.hidden = true;
+            }
+        });
+    }
+
     document.addEventListener('click', async (ev) => {
+        const historyBtn = ev.target.closest('.ks-history-btn');
+        if (historyBtn) {
+            const historyModal = document.getElementById('ks-history-modal');
+            const historyList = document.getElementById('ks-history-list');
+            if (!historyModal || !historyList) return;
+            let payload = null;
+            try {
+                payload = JSON.parse(historyBtn.getAttribute('data-history-json') || '{}');
+            } catch (err) {
+                return;
+            }
+            historyList.innerHTML = '';
+            const versions = [];
+            if (payload && payload.current) {
+                versions.push({ ...payload.current, isCurrent: true });
+            }
+            if (payload && Array.isArray(payload.revisions)) {
+                payload.revisions.slice().reverse().forEach((rev) => {
+                    versions.push({ ...rev, isCurrent: false });
+                });
+            }
+            versions.forEach((ver, idx) => {
+                const item = document.createElement('article');
+                item.className = 'ks-history-item' + (ver.isCurrent ? ' is-current' : '');
+
+                const head = document.createElement('div');
+                head.className = 'ks-history-item-head';
+
+                const badge = document.createElement('span');
+                badge.className = 'ks-history-ver';
+                const labelSuffix = ver.isCurrent ? ' (Terbaru)' : (idx === versions.length - 1 ? ' (Awal)' : '');
+                badge.textContent = 'v' + (ver.version || 1) + labelSuffix;
+                head.appendChild(badge);
+
+                const meta = document.createElement('span');
+                meta.textContent = (ver.author || 'Anonim') + ' · ' + (ver.edited_at || '-');
+                head.appendChild(meta);
+                item.appendChild(head);
+
+                const titleEl = document.createElement('h3');
+                titleEl.className = 'ks-history-item-title';
+                titleEl.textContent = ver.title || '';
+                item.appendChild(titleEl);
+
+                if (Array.isArray(ver.doc_refs) && ver.doc_refs.length > 0) {
+                    ver.doc_refs.forEach((ref) => {
+                        if (!ref) return;
+                        const docBadge = document.createElement('div');
+                        docBadge.className = 'ks-doc-badge';
+                        docBadge.textContent = (ref.doc_title || '') + ' · Hal. ' + (ref.page || 1) + (ref.section ? ' · ' + ref.section : '');
+                        item.appendChild(docBadge);
+                        if (ref.quote) {
+                            const quoteEl = document.createElement('blockquote');
+                            quoteEl.className = 'ks-quote';
+                            quoteEl.textContent = ref.quote;
+                            item.appendChild(quoteEl);
+                        }
+                    });
+                }
+
+                const bodyEl = document.createElement('div');
+                bodyEl.className = 'ks-history-body';
+                bodyEl.textContent = ver.body || '';
+                item.appendChild(bodyEl);
+
+                historyList.appendChild(item);
+            });
+            historyModal.hidden = false;
+            return;
+        }
+
+        const editBtn = ev.target.closest('.ks-edit-post-btn');
+        if (editBtn) {
+            const rawJson = editBtn.getAttribute('data-post-json') || '{}';
+            let postData = null;
+            try {
+                postData = JSON.parse(rawJson);
+            } catch (err) {
+                return;
+            }
+            if (!postData || !postData.id) return;
+
+            if (formActionInput) formActionInput.value = 'update_post';
+            if (editPostIdInput) editPostIdInput.value = postData.id;
+            if (composerTitleEl) composerTitleEl.textContent = 'Edit Postingan Kotak Saran';
+            if (submitBtnEl) submitBtnEl.textContent = 'Simpan Perubahan';
+
+            const cat = postData.category === 'umum' ? 'umum' : 'aturan';
+            modeRadios.forEach((r) => {
+                r.checked = (r.value === cat);
+                r.disabled = true;
+            });
+
+            if (authorInput) authorInput.value = (postData.author && postData.author !== 'Anonim') ? postData.author : '';
+            if (titleInput) titleInput.value = postData.title || '';
+            if (bodyInput) bodyInput.value = postData.body || '';
+
+            selectedDocs.length = 0;
+            activeDocId = '';
+            if (cat === 'aturan' && Array.isArray(postData.doc_refs)) {
+                postData.doc_refs.forEach((ref) => {
+                    if (!ref || !ref.doc_id) return;
+                    const hls = Array.isArray(ref.highlights) ? ref.highlights.slice() : [];
+                    if (hls.length === 0 && ref.highlight && typeof ref.highlight === 'object') {
+                        hls.push({
+                            page: Math.max(1, parseInt(ref.page || 1, 10) || 1),
+                            x: ref.highlight.x || 0,
+                            y: ref.highlight.y || 0,
+                            w: ref.highlight.w || 0,
+                            h: ref.highlight.h || 0,
+                        });
+                    }
+                    selectedDocs.push({
+                        doc_id: ref.doc_id,
+                        doc_title: ref.doc_title || ref.doc_id,
+                        page: Math.max(1, parseInt(ref.page || 1, 10) || 1),
+                        section: ref.section || '',
+                        quote: ref.quote || '',
+                        highlights: hls,
+                    });
+                });
+            }
+            renderSelectedDocs();
+            if (cat === 'aturan' && selectedDocs.length > 0) {
+                await activateDoc(selectedDocs[0].doc_id);
+            } else {
+                if (docSelect) docSelect.value = '';
+                if (docSection) docSection.value = '';
+                if (docQuote) docQuote.value = '';
+                loadComposerDoc('');
+            }
+            syncModeUI();
+            if (typeof window.__ksSetComposerOpen === 'function') {
+                window.__ksSetComposerOpen(true);
+            } else if (composerCard) {
+                composerCard.hidden = false;
+                composerCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }
+            return;
+        }
+
         const cancelBtn = ev.target.closest('.ks-cancel-post-btn');
         if (!cancelBtn) return;
         const postId = cancelBtn.getAttribute('data-post-id') || '';
@@ -670,6 +862,24 @@
             cancelBtn.disabled = false;
         }
     });
+
+    const historyModalEl = document.getElementById('ks-history-modal');
+    const historyCloseEl = document.getElementById('ks-history-close');
+    if (historyCloseEl && historyModalEl) {
+        historyCloseEl.addEventListener('click', () => {
+            historyModalEl.hidden = true;
+        });
+        historyModalEl.addEventListener('click', (ev) => {
+            if (ev.target === historyModalEl) {
+                historyModalEl.hidden = true;
+            }
+        });
+        document.addEventListener('keydown', (ev) => {
+            if (ev.key === 'Escape' && !historyModalEl.hidden) {
+                historyModalEl.hidden = true;
+            }
+        });
+    }
 
     document.addEventListener('click', async (ev) => {
         const btn = ev.target.closest('.ks-vote-btn');
@@ -872,6 +1082,24 @@
 
     if (previewPrevBtn) previewPrevBtn.addEventListener('click', () => renderPreviewPage(previewPage - 1));
     if (previewNextBtn) previewNextBtn.addEventListener('click', () => renderPreviewPage(previewPage + 1));
+
+    const historyModalEl = document.getElementById('ks-history-modal');
+    const historyCloseEl = document.getElementById('ks-history-close');
+    if (historyCloseEl && historyModalEl) {
+        historyCloseEl.addEventListener('click', () => {
+            historyModalEl.hidden = true;
+        });
+        historyModalEl.addEventListener('click', (ev) => {
+            if (ev.target === historyModalEl) {
+                historyModalEl.hidden = true;
+            }
+        });
+        document.addEventListener('keydown', (ev) => {
+            if (ev.key === 'Escape' && !historyModalEl.hidden) {
+                historyModalEl.hidden = true;
+            }
+        });
+    }
 
     document.addEventListener('click', async (ev) => {
         const btn = ev.target.closest('.ks-preview-btn');

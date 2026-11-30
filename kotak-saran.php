@@ -86,6 +86,49 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             $flashError = $msg;
         }
+    } elseif ($action === 'update_post') {
+        if (function_exists('ukmi_rate_limit') && ukmi_rate_limit('ks_edit_post', 20, 300)) {
+            $msg = 'Terlalu banyak permintaan edit dalam waktu singkat. Coba sebentar lagi.';
+            if (ks_wants_json()) {
+                ks_json_response(['ok' => false, 'error' => $msg], 429);
+            }
+            $flashError = $msg;
+        } else {
+            $postId = trim((string) ($_POST['post_id'] ?? ''));
+            $mode = trim((string) ($_POST['post_mode'] ?? 'aturan'));
+            $input = [
+                'author' => $_POST['author'] ?? '',
+                'title' => $_POST['title'] ?? '',
+                'body' => $_POST['body'] ?? '',
+                'doc_id' => ($mode === 'umum') ? '' : ($_POST['doc_id'] ?? ''),
+                'doc_page' => $_POST['doc_page'] ?? 1,
+                'doc_section' => $_POST['doc_section'] ?? '',
+                'doc_quote' => $_POST['doc_quote'] ?? '',
+                'highlight_x' => $_POST['highlight_x'] ?? '',
+                'highlight_y' => $_POST['highlight_y'] ?? '',
+                'highlight_w' => $_POST['highlight_w'] ?? '',
+                'highlight_h' => $_POST['highlight_h'] ?? '',
+                'highlights_json' => $_POST['highlights_json'] ?? '',
+                'doc_refs_json' => ($mode === 'umum') ? '' : ($_POST['doc_refs_json'] ?? ''),
+            ];
+            $clientToken = trim((string) ($_POST['voter_token'] ?? ''));
+            $voterToken = ks_get_or_create_voter_token($clientToken !== '' ? $clientToken : null);
+            $res = ks_update_own_post($postId, $input, $regulationDocs, $voterToken);
+            if (!empty($res['ok'])) {
+                $cat = $res['post']['category'] ?? 'aturan';
+                $redirectUrl = ($cat === 'umum') ? '/faq/kotak-saran/umum' : '/faq/kotak-saran';
+                if (ks_wants_json()) {
+                    ks_json_response(['ok' => true, 'post' => $res['post'], 'redirect' => $redirectUrl]);
+                }
+                header('Location: ' . $redirectUrl . '#post-' . rawurlencode($postId));
+                exit;
+            }
+            $msg = (string) ($res['error'] ?? 'Gagal memperbarui postingan.');
+            if (ks_wants_json()) {
+                ks_json_response(['ok' => false, 'error' => $msg], 400);
+            }
+            $flashError = $msg;
+        }
     } elseif ($action === 'vote') {
         if (function_exists('ukmi_rate_limit') && ukmi_rate_limit('ks_vote', 60, 60)) {
             ks_json_response(['ok' => false, 'error' => 'Terlalu banyak permintaan suara. Coba sebentar lagi.'], 429);
@@ -426,10 +469,11 @@ $breadcrumbSchema = [
             <?php endif; ?>
 
             <section id="ks-composer-card" class="ks-composer" hidden>
-                <h2>Buat Postingan Kotak Saran</h2>
+                <h2 id="ks-composer-title">Buat Postingan Kotak Saran</h2>
                 <form id="ks-post-form" action="/faq/kotak-saran" method="post">
                     <input type="hidden" name="ks_csrf" value="<?php echo ks_e($csrfToken); ?>">
-                    <input type="hidden" name="action" value="create_post">
+                    <input type="hidden" name="action" id="ks-form-action" value="create_post">
+                    <input type="hidden" name="post_id" id="ks-edit-post-id" value="">
                     <input type="hidden" name="voter_token" id="ks-create-voter-token" value="">
                     <input type="hidden" name="highlight_x" id="ks-hl-x" value="">
                     <input type="hidden" name="highlight_y" id="ks-hl-y" value="">
@@ -466,17 +510,14 @@ $breadcrumbSchema = [
                             <div class="ks-form-grid">
                                 <div class="ks-field">
                                     <label for="ks-doc-select">Dokumen Aturan * (bisa pilih lebih dari satu)</label>
-                                    <div class="ks-doc-select-row">
-                                        <select id="ks-doc-select" name="doc_id">
-                                            <option value="">-- Pilih Dokumen Aturan --</option>
-                                            <?php foreach ($regulationDocs as $doc): ?>
-                                                <option value="<?php echo ks_e($doc['id']); ?>">
-                                                    <?php echo ks_e($doc['title'] . ($doc['period'] !== '' ? ' (' . $doc['period'] . ')' : '')); ?>
-                                                </option>
-                                            <?php endforeach; ?>
-                                        </select>
-                                        <button type="button" id="ks-add-doc-btn" class="ks-btn">+ Tambah</button>
-                                    </div>
+                                    <select id="ks-doc-select" name="doc_id">
+                                        <option value="">-- Pilih Dokumen Aturan --</option>
+                                        <?php foreach ($regulationDocs as $doc): ?>
+                                            <option value="<?php echo ks_e($doc['id']); ?>">
+                                                <?php echo ks_e($doc['title'] . ($doc['period'] !== '' ? ' (' . $doc['period'] . ')' : '')); ?>
+                                            </option>
+                                        <?php endforeach; ?>
+                                    </select>
                                     <div id="ks-selected-docs-list" class="ks-selected-docs-list" hidden></div>
                                     <input type="hidden" id="ks-doc-refs-json" name="doc_refs_json" value="">
                                 </div>
@@ -520,7 +561,7 @@ $breadcrumbSchema = [
 
                             <div class="ks-field">
                                 <label for="ks-doc-quote">Kutipan Teks yang Dimaksud (opsional)</label>
-                                <textarea id="ks-doc-quote" name="doc_quote" rows="2" maxlength="600" placeholder="Salin kalimat dari pasal/bagian tersebut jika perlu"></textarea>
+                                <textarea id="ks-doc-quote" name="doc_quote" rows="2" maxlength="3000" placeholder="Salin kalimat dari pasal/bagian tersebut jika perlu"></textarea>
                             </div>
                         <?php endif; ?>
                     </div>
@@ -532,7 +573,7 @@ $breadcrumbSchema = [
 
                     <div class="ks-form-actions">
                         <button type="button" id="ks-cancel-composer" class="ks-btn">Batal</button>
-                        <button type="submit" class="ks-btn ks-btn-primary">Kirim Postingan</button>
+                        <button type="submit" id="ks-submit-btn" class="ks-btn ks-btn-primary">Kirim Postingan</button>
                     </div>
                 </form>
             </section>
@@ -592,10 +633,51 @@ $breadcrumbSchema = [
                                         <span class="ks-author"><?php echo ks_e($post['author'] ?? 'Anonim'); ?></span>
                                         <span>&middot;</span>
                                         <time><?php echo ks_e(ks_format_time($post['created_at'] ?? '')); ?></time>
+                                        <?php
+                                        $editHistory = (!empty($post['edit_history']) && is_array($post['edit_history'])) ? $post['edit_history'] : [];
+                                        ?>
+                                        <?php if (!empty($editHistory)): ?>
+                                            <?php
+                                            $historyPayload = [
+                                                'current' => [
+                                                    'version' => count($editHistory) + 1,
+                                                    'edited_at' => ks_format_time($post['updated_at'] ?? ($post['created_at'] ?? '')),
+                                                    'author' => (string) ($post['author'] ?? 'Anonim'),
+                                                    'title' => (string) ($post['title'] ?? ''),
+                                                    'body' => (string) ($post['body'] ?? ''),
+                                                    'doc_refs' => $docRefs,
+                                                ],
+                                                'revisions' => array_map(static function (array $rev): array {
+                                                    return [
+                                                        'version' => (int) ($rev['version'] ?? 1),
+                                                        'edited_at' => ks_format_time($rev['edited_at'] ?? ''),
+                                                        'author' => (string) ($rev['author'] ?? 'Anonim'),
+                                                        'title' => (string) ($rev['title'] ?? ''),
+                                                        'body' => (string) ($rev['body'] ?? ''),
+                                                        'doc_refs' => (!empty($rev['doc_refs']) && is_array($rev['doc_refs'])) ? $rev['doc_refs'] : [],
+                                                    ];
+                                                }, $editHistory),
+                                            ];
+                                            ?>
+                                            <button type="button" class="ks-edited-badge ks-history-btn" data-history-json="<?php echo ks_e(json_encode($historyPayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}'); ?>">(diedit &middot; <?php echo count($editHistory); ?> riwayat)</button>
+                                        <?php elseif (!empty($post['updated_at'])): ?>
+                                            <span class="ks-edited-badge">(diedit)</span>
+                                        <?php endif; ?>
                                         <?php if (!empty($post['approved'])): ?>
                                             <span class="ks-approved-badge">&#10003; Disetujui &amp; Diterapkan</span>
                                         <?php endif; ?>
                                         <?php if ($isOwner): ?>
+                                            <?php
+                                            $editPayload = [
+                                                'id' => $pid,
+                                                'category' => 'aturan',
+                                                'author' => (string) ($post['author'] ?? ''),
+                                                'title' => (string) ($post['title'] ?? ''),
+                                                'body' => (string) ($post['body'] ?? ''),
+                                                'doc_refs' => $docRefs,
+                                            ];
+                                            ?>
+                                            <button type="button" class="ks-btn ks-edit-post-btn" data-post-id="<?php echo ks_e($pid); ?>" data-post-json="<?php echo ks_e(json_encode($editPayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}'); ?>">Edit</button>
                                             <button type="button" class="ks-btn ks-cancel-post-btn" data-post-id="<?php echo ks_e($pid); ?>">Batalkan</button>
                                         <?php endif; ?>
                                     </div>
@@ -703,10 +785,51 @@ $breadcrumbSchema = [
                                         <time><?php echo ks_e(ks_format_time($post['created_at'] ?? '')); ?></time>
                                         <span>&middot;</span>
                                         <span><?php echo $commentCount; ?> komentar</span>
+                                        <?php
+                                        $editHistory = (!empty($post['edit_history']) && is_array($post['edit_history'])) ? $post['edit_history'] : [];
+                                        ?>
+                                        <?php if (!empty($editHistory)): ?>
+                                            <?php
+                                            $historyPayload = [
+                                                'current' => [
+                                                    'version' => count($editHistory) + 1,
+                                                    'edited_at' => ks_format_time($post['updated_at'] ?? ($post['created_at'] ?? '')),
+                                                    'author' => (string) ($post['author'] ?? 'Anonim'),
+                                                    'title' => (string) ($post['title'] ?? ''),
+                                                    'body' => (string) ($post['body'] ?? ''),
+                                                    'doc_refs' => [],
+                                                ],
+                                                'revisions' => array_map(static function (array $rev): array {
+                                                    return [
+                                                        'version' => (int) ($rev['version'] ?? 1),
+                                                        'edited_at' => ks_format_time($rev['edited_at'] ?? ''),
+                                                        'author' => (string) ($rev['author'] ?? 'Anonim'),
+                                                        'title' => (string) ($rev['title'] ?? ''),
+                                                        'body' => (string) ($rev['body'] ?? ''),
+                                                        'doc_refs' => [],
+                                                    ];
+                                                }, $editHistory),
+                                            ];
+                                            ?>
+                                            <button type="button" class="ks-edited-badge ks-history-btn" data-history-json="<?php echo ks_e(json_encode($historyPayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}'); ?>">(diedit &middot; <?php echo count($editHistory); ?> riwayat)</button>
+                                        <?php elseif (!empty($post['updated_at'])): ?>
+                                            <span class="ks-edited-badge">(diedit)</span>
+                                        <?php endif; ?>
                                         <?php if (!empty($post['approved'])): ?>
                                             <span class="ks-approved-badge">&#10003; Disetujui &amp; Diterapkan</span>
                                         <?php endif; ?>
                                         <?php if ($isOwner): ?>
+                                            <?php
+                                            $editPayload = [
+                                                'id' => $pid,
+                                                'category' => 'umum',
+                                                'author' => (string) ($post['author'] ?? ''),
+                                                'title' => (string) ($post['title'] ?? ''),
+                                                'body' => (string) ($post['body'] ?? ''),
+                                                'doc_refs' => [],
+                                            ];
+                                            ?>
+                                            <button type="button" class="ks-btn ks-edit-post-btn" data-post-id="<?php echo ks_e($pid); ?>" data-post-json="<?php echo ks_e(json_encode($editPayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}'); ?>">Edit</button>
                                             <button type="button" class="ks-btn ks-cancel-post-btn" data-post-id="<?php echo ks_e($pid); ?>">Batalkan</button>
                                         <?php endif; ?>
                                     </div>
@@ -772,6 +895,23 @@ $breadcrumbSchema = [
                     <canvas id="ks-preview-pdf-canvas"></canvas>
                     <canvas id="ks-preview-hl-canvas" class="ks-hl-overlay"></canvas>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="ks-modal" id="ks-history-modal" hidden role="dialog" aria-modal="true" aria-labelledby="ks-history-title">
+        <div class="ks-modal-dialog">
+            <div class="ks-modal-header">
+                <div>
+                    <h2 id="ks-history-title">Riwayat Perubahan Postingan</h2>
+                    <p class="ks-preview-meta">Seluruh versi yang pernah disimpan untuk postingan ini.</p>
+                </div>
+                <div class="ks-modal-actions">
+                    <button type="button" id="ks-history-close" class="ks-modal-close" aria-label="Tutup riwayat">&times;</button>
+                </div>
+            </div>
+            <div class="ks-modal-body">
+                <div id="ks-history-list" class="ks-history-list"></div>
             </div>
         </div>
     </div>

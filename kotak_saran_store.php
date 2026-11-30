@@ -151,6 +151,152 @@ function ks_clamp_unit($val): float
     return max(0.0, min(1.0, $f));
 }
 
+function ks_parse_doc_refs(array $input, array $regulationDocs): array
+{
+    $rawDocRefsJson = trim((string) ($input['doc_refs_json'] ?? ''));
+    $rawDocRefs = [];
+    if ($rawDocRefsJson !== '') {
+        $decodedRefs = json_decode($rawDocRefsJson, true);
+        if (is_array($decodedRefs)) {
+            $rawDocRefs = $decodedRefs;
+        }
+    }
+
+    $docId = trim((string) ($input['doc_id'] ?? ''));
+    $docsById = [];
+    foreach ($regulationDocs as $doc) {
+        $id = (string) ($doc['id'] ?? '');
+        if ($id !== '') {
+            $docsById[$id] = $doc;
+        }
+    }
+
+    if (empty($rawDocRefs)) {
+        $legacyHighlights = [];
+        $rawHighlightsJson = trim((string) ($input['highlights_json'] ?? ''));
+        if ($rawHighlightsJson !== '') {
+            $decodedHighlights = json_decode($rawHighlightsJson, true);
+            if (is_array($decodedHighlights)) {
+                $legacyHighlights = $decodedHighlights;
+            }
+        }
+        if (empty($legacyHighlights) && isset($input['highlight_x'], $input['highlight_y'], $input['highlight_w'], $input['highlight_h'])
+            && $input['highlight_w'] !== '' && $input['highlight_h'] !== ''
+        ) {
+            $legacyHighlights[] = [
+                'page' => (int) ($input['doc_page'] ?? 1),
+                'x' => $input['highlight_x'],
+                'y' => $input['highlight_y'],
+                'w' => $input['highlight_w'],
+                'h' => $input['highlight_h'],
+            ];
+        }
+        $rawDocRefs[] = [
+            'doc_id' => $docId,
+            'page' => (int) ($input['doc_page'] ?? 0),
+            'section' => (string) ($input['doc_section'] ?? ''),
+            'quote' => (string) ($input['doc_quote'] ?? ''),
+            'highlights' => $legacyHighlights,
+        ];
+    }
+
+    if (count($rawDocRefs) > 10) {
+        return ['ok' => false, 'error' => 'Maksimal 10 dokumen aturan dapat dipilih dalam satu usulan.'];
+    }
+
+    $docRefs = [];
+    $seenDocIds = [];
+    foreach ($rawDocRefs as $item) {
+        if (!is_array($item)) {
+            continue;
+        }
+        $itemDocId = trim((string) ($item['doc_id'] ?? ''));
+        if ($itemDocId === '' || !isset($docsById[$itemDocId])) {
+            return ['ok' => false, 'error' => 'Dokumen aturan yang dipilih tidak ditemukan.'];
+        }
+        if (isset($seenDocIds[$itemDocId])) {
+            continue;
+        }
+        $seenDocIds[$itemDocId] = true;
+        $matchedDoc = $docsById[$itemDocId];
+
+        $docPage = (int) ($item['page'] ?? 0);
+        if ($docPage < 1) {
+            return ['ok' => false, 'error' => 'Nomor halaman dokumen wajib diisi (minimal halaman 1).'];
+        }
+
+        $docSection = trim((string) ($item['section'] ?? ''));
+        if ($docSection === '' || ks_str_len($docSection) > 160) {
+            return ['ok' => false, 'error' => 'Bagian / Pasal / Ayat pada "' . $matchedDoc['title'] . '" wajib diisi (maksimal 160 karakter).'];
+        }
+
+        $docQuote = trim((string) ($item['quote'] ?? ''));
+        if (ks_str_len($docQuote) > 3000) {
+            return ['ok' => false, 'error' => 'Kutipan teks maksimal 3000 karakter.'];
+        }
+
+        $highlights = [];
+        $rawHls = isset($item['highlights']) && is_array($item['highlights']) ? $item['highlights'] : [];
+        foreach ($rawHls as $hlItem) {
+            if (!is_array($hlItem)) {
+                continue;
+            }
+            $hPage = (int) ($hlItem['page'] ?? 0);
+            if ($hPage < 1) {
+                continue;
+            }
+            $hx = ks_clamp_unit($hlItem['x'] ?? 0);
+            $hy = ks_clamp_unit($hlItem['y'] ?? 0);
+            $hw = ks_clamp_unit($hlItem['w'] ?? 0);
+            $hh = ks_clamp_unit($hlItem['h'] ?? 0);
+            if ($hw > 0.005 && $hh > 0.005) {
+                $highlights[] = [
+                    'page' => $hPage,
+                    'x' => round($hx, 4),
+                    'y' => round($hy, 4),
+                    'w' => round(min($hw, 1.0 - $hx), 4),
+                    'h' => round(min($hh, 1.0 - $hy), 4),
+                ];
+                if (count($highlights) >= 20) {
+                    break;
+                }
+            }
+        }
+
+        if (!empty($highlights)) {
+            usort($highlights, static function (array $a, array $b): int {
+                return ($a['page'] ?? 0) <=> ($b['page'] ?? 0);
+            });
+            $docPage = (int) $highlights[0]['page'];
+            $highlight = [
+                'x' => $highlights[0]['x'],
+                'y' => $highlights[0]['y'],
+                'w' => $highlights[0]['w'],
+                'h' => $highlights[0]['h'],
+            ];
+        } else {
+            $highlight = null;
+        }
+
+        $docRefs[] = [
+            'doc_id' => $matchedDoc['id'],
+            'doc_title' => $matchedDoc['title'],
+            'doc_period' => $matchedDoc['period'] ?? '',
+            'page' => $docPage,
+            'section' => $docSection,
+            'quote' => $docQuote,
+            'highlight' => $highlight,
+            'highlights' => $highlights,
+        ];
+    }
+
+    if (empty($docRefs)) {
+        return ['ok' => false, 'error' => 'Pilih minimal satu dokumen aturan.'];
+    }
+
+    return ['ok' => true, 'doc_refs' => $docRefs, 'doc_ref' => $docRefs[0]];
+}
+
 function ks_create_post(array $input, array $regulationDocs, ?string $authorToken = null): array
 {
     $title = trim((string) ($input['title'] ?? ''));
@@ -171,150 +317,18 @@ function ks_create_post(array $input, array $regulationDocs, ?string $authorToke
     }
 
     $rawDocRefsJson = trim((string) ($input['doc_refs_json'] ?? ''));
-    $rawDocRefs = [];
-    if ($rawDocRefsJson !== '') {
-        $decodedRefs = json_decode($rawDocRefsJson, true);
-        if (is_array($decodedRefs)) {
-            $rawDocRefs = $decodedRefs;
-        }
-    }
-
     $docId = trim((string) ($input['doc_id'] ?? ''));
-    $category = (!empty($rawDocRefs) || $docId !== '') ? 'aturan' : 'umum';
+    $category = ($rawDocRefsJson !== '' && $rawDocRefsJson !== '[]') || $docId !== '' ? 'aturan' : 'umum';
     $docRef = null;
     $docRefs = [];
 
     if ($category === 'aturan') {
-        $docsById = [];
-        foreach ($regulationDocs as $doc) {
-            $id = (string) ($doc['id'] ?? '');
-            if ($id !== '') {
-                $docsById[$id] = $doc;
-            }
+        $parsed = ks_parse_doc_refs($input, $regulationDocs);
+        if (empty($parsed['ok'])) {
+            return $parsed;
         }
-
-        if (empty($rawDocRefs)) {
-            $legacyHighlights = [];
-            $rawHighlightsJson = trim((string) ($input['highlights_json'] ?? ''));
-            if ($rawHighlightsJson !== '') {
-                $decodedHighlights = json_decode($rawHighlightsJson, true);
-                if (is_array($decodedHighlights)) {
-                    $legacyHighlights = $decodedHighlights;
-                }
-            }
-            if (empty($legacyHighlights) && isset($input['highlight_x'], $input['highlight_y'], $input['highlight_w'], $input['highlight_h'])
-                && $input['highlight_w'] !== '' && $input['highlight_h'] !== ''
-            ) {
-                $legacyHighlights[] = [
-                    'page' => (int) ($input['doc_page'] ?? 1),
-                    'x' => $input['highlight_x'],
-                    'y' => $input['highlight_y'],
-                    'w' => $input['highlight_w'],
-                    'h' => $input['highlight_h'],
-                ];
-            }
-            $rawDocRefs[] = [
-                'doc_id' => $docId,
-                'page' => (int) ($input['doc_page'] ?? 0),
-                'section' => (string) ($input['doc_section'] ?? ''),
-                'quote' => (string) ($input['doc_quote'] ?? ''),
-                'highlights' => $legacyHighlights,
-            ];
-        }
-
-        if (count($rawDocRefs) > 10) {
-            return ['ok' => false, 'error' => 'Maksimal 10 dokumen aturan dapat dipilih dalam satu usulan.'];
-        }
-
-        $seenDocIds = [];
-        foreach ($rawDocRefs as $item) {
-            if (!is_array($item)) {
-                continue;
-            }
-            $itemDocId = trim((string) ($item['doc_id'] ?? ''));
-            if ($itemDocId === '' || !isset($docsById[$itemDocId])) {
-                return ['ok' => false, 'error' => 'Dokumen aturan yang dipilih tidak ditemukan.'];
-            }
-            if (isset($seenDocIds[$itemDocId])) {
-                continue;
-            }
-            $seenDocIds[$itemDocId] = true;
-            $matchedDoc = $docsById[$itemDocId];
-
-            $docPage = (int) ($item['page'] ?? 0);
-            if ($docPage < 1) {
-                return ['ok' => false, 'error' => 'Nomor halaman dokumen wajib diisi (minimal halaman 1).'];
-            }
-
-            $docSection = trim((string) ($item['section'] ?? ''));
-            if ($docSection === '' || ks_str_len($docSection) > 160) {
-                return ['ok' => false, 'error' => 'Bagian / Pasal / Ayat pada "' . $matchedDoc['title'] . '" wajib diisi (maksimal 160 karakter).'];
-            }
-
-            $docQuote = trim((string) ($item['quote'] ?? ''));
-            if (ks_str_len($docQuote) > 600) {
-                return ['ok' => false, 'error' => 'Kutipan teks maksimal 600 karakter.'];
-            }
-
-            $highlights = [];
-            $rawHls = isset($item['highlights']) && is_array($item['highlights']) ? $item['highlights'] : [];
-            foreach ($rawHls as $hlItem) {
-                if (!is_array($hlItem)) {
-                    continue;
-                }
-                $hPage = (int) ($hlItem['page'] ?? 0);
-                if ($hPage < 1) {
-                    continue;
-                }
-                $hx = ks_clamp_unit($hlItem['x'] ?? 0);
-                $hy = ks_clamp_unit($hlItem['y'] ?? 0);
-                $hw = ks_clamp_unit($hlItem['w'] ?? 0);
-                $hh = ks_clamp_unit($hlItem['h'] ?? 0);
-                if ($hw > 0.005 && $hh > 0.005) {
-                    $highlights[] = [
-                        'page' => $hPage,
-                        'x' => round($hx, 4),
-                        'y' => round($hy, 4),
-                        'w' => round(min($hw, 1.0 - $hx), 4),
-                        'h' => round(min($hh, 1.0 - $hy), 4),
-                    ];
-                    if (count($highlights) >= 20) {
-                        break;
-                    }
-                }
-            }
-
-            if (!empty($highlights)) {
-                usort($highlights, static function (array $a, array $b): int {
-                    return ($a['page'] ?? 0) <=> ($b['page'] ?? 0);
-                });
-                $docPage = (int) $highlights[0]['page'];
-                $highlight = [
-                    'x' => $highlights[0]['x'],
-                    'y' => $highlights[0]['y'],
-                    'w' => $highlights[0]['w'],
-                    'h' => $highlights[0]['h'],
-                ];
-            } else {
-                $highlight = null;
-            }
-
-            $docRefs[] = [
-                'doc_id' => $matchedDoc['id'],
-                'doc_title' => $matchedDoc['title'],
-                'doc_period' => $matchedDoc['period'] ?? '',
-                'page' => $docPage,
-                'section' => $docSection,
-                'quote' => $docQuote,
-                'highlight' => $highlight,
-                'highlights' => $highlights,
-            ];
-        }
-
-        if (empty($docRefs)) {
-            return ['ok' => false, 'error' => 'Pilih minimal satu dokumen aturan.'];
-        }
-        $docRef = $docRefs[0];
+        $docRefs = $parsed['doc_refs'];
+        $docRef = $parsed['doc_ref'];
     }
 
     $authorHash = ks_valid_voter_token($authorToken) ? ks_voter_hash((string) $authorToken) : '';
@@ -589,6 +603,92 @@ function ks_is_post_owner(array $post, ?string $voterHash): bool
         return false;
     }
     return hash_equals($authorHash, $voterHash);
+}
+
+function ks_update_own_post(string $postId, array $input, array $regulationDocs, string $voterToken): array
+{
+    if (!ks_valid_voter_token($voterToken)) {
+        return ['ok' => false, 'error' => 'Token pengirim tidak valid.'];
+    }
+
+    $title = trim((string) ($input['title'] ?? ''));
+    $body = trim((string) ($input['body'] ?? ''));
+    $author = trim((string) ($input['author'] ?? ''));
+    if ($author === '') {
+        $author = 'Anonim';
+    }
+
+    if (ks_str_len($title) < 3 || ks_str_len($title) > 160) {
+        return ['ok' => false, 'error' => 'Judul saran harus antara 3 hingga 160 karakter.'];
+    }
+    if (ks_str_len($body) < 5 || ks_str_len($body) > 3000) {
+        return ['ok' => false, 'error' => 'Isi saran harus antara 5 hingga 3000 karakter.'];
+    }
+    if (ks_str_len($author) > 60) {
+        return ['ok' => false, 'error' => 'Nama pengirim maksimal 60 karakter.'];
+    }
+
+    $hash = ks_voter_hash($voterToken);
+    $store = ks_read_store();
+    $updatedPost = null;
+    $found = false;
+
+    foreach ($store['posts'] as &$post) {
+        if (!is_array($post) || ($post['id'] ?? '') !== $postId) {
+            continue;
+        }
+        $found = true;
+        if (!ks_is_post_owner($post, $hash)) {
+            return ['ok' => false, 'error' => 'Kamu hanya dapat mengedit postingan yang kamu buat sendiri dari peramban ini.'];
+        }
+        $category = (string) ($post['category'] ?? 'umum');
+        if ($category === 'aturan') {
+            $parsed = ks_parse_doc_refs($input, $regulationDocs);
+            if (empty($parsed['ok'])) {
+                return $parsed;
+            }
+        }
+
+        if (!isset($post['edit_history']) || !is_array($post['edit_history'])) {
+            $post['edit_history'] = [];
+        }
+        $snapshot = [
+            'version' => count($post['edit_history']) + 1,
+            'edited_at' => (string) ($post['updated_at'] ?? ($post['created_at'] ?? date('c'))),
+            'author' => (string) ($post['author'] ?? 'Anonim'),
+            'title' => (string) ($post['title'] ?? ''),
+            'body' => (string) ($post['body'] ?? ''),
+        ];
+        if ($category === 'aturan') {
+            $snapshot['doc_refs'] = ks_get_post_doc_refs($post);
+        }
+        $post['edit_history'][] = $snapshot;
+        if (count($post['edit_history']) > 50) {
+            $post['edit_history'] = array_slice($post['edit_history'], -50);
+        }
+
+        if ($category === 'aturan') {
+            $post['doc_refs'] = $parsed['doc_refs'];
+            $post['doc_ref'] = $parsed['doc_ref'];
+        }
+        $post['title'] = $title;
+        $post['body'] = $body;
+        $post['author'] = $author;
+        $post['updated_at'] = date('c');
+        $updatedPost = $post;
+        break;
+    }
+    unset($post);
+
+    if (!$found) {
+        return ['ok' => false, 'error' => 'Postingan tidak ditemukan.'];
+    }
+
+    if (!ks_write_store($store)) {
+        return ['ok' => false, 'error' => 'Gagal menyimpan perubahan postingan.'];
+    }
+
+    return ['ok' => true, 'post' => $updatedPost];
 }
 
 function ks_cancel_own_post(string $postId, string $voterToken): array
