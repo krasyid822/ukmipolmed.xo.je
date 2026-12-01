@@ -22,8 +22,12 @@ $lockedGender = AdminAuth::allowedGender();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!AdminAuth::verifyCsrfToken()) {
-        http_response_code(403);
-        die('Token CSRF tidak valid atau sesi kedaluwarsa. Muat ulang halaman lalu coba lagi.');
+        ukmi_respond_error(403, false, [
+            'headline' => 'Token CSRF Tidak Valid',
+            'message' => 'Token CSRF tidak valid atau sesi kedaluwarsa (403)',
+            'subdesc' => 'Muat ulang halaman Data Master lalu coba kirim ulang formulir.',
+            'actions' => [['label' => '← Kembali ke Data Master', 'href' => mentoring_base_path(__DIR__), 'style' => 'primary']],
+        ]);
     }
     $namaLengkap = trim($_POST['nama_lengkap'] ?? '');
     $nomorWa = trim($_POST['nomor_whatsapp'] ?? '');
@@ -284,25 +288,10 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('select.form-control').forEach(el => {
         if (typeof initSearchableSelect === 'function') initSearchableSelect(el);
     });
-    const toTitleCase = (val) => val.toLowerCase().replace(/(^|[\s\-'.,\/()])(\S)/g, (_, sep, ch) => sep + ch.toUpperCase());
-    ['tempat_lahir', 'alamat_sekarang', 'alamat_orang_tua'].forEach((name) => {
-        const el = document.querySelector(`input[name="${name}"]`);
-        if (!el) return;
-        el.addEventListener('input', () => {
-            const start = el.selectionStart;
-            const end = el.selectionEnd;
-            const formatted = toTitleCase(el.value);
-            if (el.value !== formatted) {
-                el.value = formatted;
-                if (start !== null && end !== null) el.setSelectionRange(start, end);
-            }
-        });
-        el.addEventListener('blur', () => {
-            el.value = toTitleCase(el.value).replace(/\s+/g, ' ').trim();
-        });
-    });
+    if (typeof initTitleCaseInputs === 'function') initTitleCaseInputs();
 });
 </script>
+<script src="<?= htmlspecialchars($appBase) ?>public/assets/js/master-form-utils.js"></script>
 <script src="<?= htmlspecialchars($appBase) ?>public/assets/js/profile-photo.js"></script>
 <script src="<?= htmlspecialchars($appBase) ?>public/assets/js/master-draft.js"></script>
 <script>

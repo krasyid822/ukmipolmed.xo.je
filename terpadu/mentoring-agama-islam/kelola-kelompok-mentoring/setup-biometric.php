@@ -24,29 +24,14 @@ $token = trim((string)($_GET['token'] ?? ''));
 $setup = Biometric::validateSetupToken($token);
 
 if ($setup === null) {
-    http_response_code(400);
-    $h = static fn($value): string => htmlspecialchars((string)$value, ENT_QUOTES);
-    ?>
-    <!DOCTYPE html>
-    <html lang="id">
-    <head>
-        <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>Link Tidak Valid</title>
-        <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/style.css?v=4">
-    </head>
-    <body>
-    <?php mentoring_loading_overlay(); ?>
-    <div class="container" style="max-width: 480px; margin: 60px auto;">
-        <div class="card" style="border-color: #7f1d1d;">
-            <h3 class="card-title" style="color: #f87171;">Link Tidak Valid</h3>
-            <p style="color: var(--text-muted);">Link pendaftaran biometrik tidak valid, sudah kedaluwarsa, atau sudah digunakan.</p>
-            <a href="<?= $h($appBase) ?>" class="btn-action">Kembali ke Form Pelaporan</a>
-        </div>
-    </div>
-    </body>
-    </html>
-    <?php
-    exit;
+    ukmi_respond_error(400, false, [
+        'headline' => 'Link Biometrik Tidak Valid',
+        'message' => 'Link pendaftaran biometrik tidak valid, kedaluwarsa, atau sudah digunakan (400)',
+        'subdesc' => 'Minta link pendaftaran biometrik baru kepada admin melalui Data Master → Pengaturan.',
+        'actions' => [
+            ['label' => '← Kembali ke Form Pelaporan', 'href' => $appBase, 'style' => 'primary'],
+        ],
+    ]);
 }
 
 $entityType = (string)($setup['entity_type'] ?? '');
@@ -130,7 +115,7 @@ $h = static fn($value): string => htmlspecialchars((string)$value, ENT_QUOTES);
     </div>
 </div>
 
-<script src="<?= $h($appBase) ?>public/assets/js/modal.js?v=2"></script>
+<script src="<?= $h($appBase) ?>public/assets/js/modal.js?v=4"></script>
 <script src="<?= $h($appBase) ?>public/assets/js/biometric.js?v=20261122-1"></script>
 <script>
 if ('serviceWorker' in navigator) {

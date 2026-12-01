@@ -54,14 +54,22 @@ if (!$verified) {
 }
 if (!$verified) {
     $jsonFail(403, 'biometric_required', 'Akses ditolak: verifikasi biometrik belum lulus. Silakan buka formulir dan verifikasi terlebih dahulu.');
-    http_response_code(403);
-    die("Akses ditolak: verifikasi biometrik belum lulus. Silakan buka formulir dan verifikasi terlebih dahulu.");
+    ukmi_respond_error(403, false, [
+        'headline' => 'Verifikasi Biometrik Diperlukan',
+        'message' => 'Akses ditolak: verifikasi biometrik belum lulus (403)',
+        'subdesc' => 'Silakan buka formulir pelaporan dan selesaikan verifikasi biometrik terlebih dahulu.',
+        'actions' => [['label' => '← Buka Form Pelaporan', 'href' => mentoring_base_path(__DIR__), 'style' => 'primary']],
+    ]);
 }
 
 if (!Biometric::isTeamAllowedForEntity((string)($verified['entity_type'] ?? ''), (string)($verified['entity_id'] ?? ''), $timId)) {
     $jsonFail(403, 'team_not_allowed', 'Akses ditolak: Anda tidak memiliki relasi langsung dengan kelompok mentoring yang dipilih.');
-    http_response_code(403);
-    die('Akses ditolak: Anda tidak memiliki relasi langsung dengan kelompok mentoring yang dipilih.');
+    ukmi_respond_error(403, false, [
+        'headline' => 'Kelompok Tidak Diizinkan',
+        'message' => 'Akses ditolak: Anda tidak memiliki relasi langsung dengan kelompok mentoring yang dipilih (403)',
+        'subdesc' => 'Pilih kelompok mentoring yang sesuai dengan akun biometrik Anda.',
+        'actions' => [['label' => '← Buka Form Pelaporan', 'href' => mentoring_base_path(__DIR__), 'style' => 'primary']],
+    ]);
 }
 
 $tanggal = trim($_POST['tanggal'] ?? date('Y-m-d'));
@@ -101,7 +109,12 @@ foreach ($teams as $t) {
 
 if (!$selectedTeam) {
     $jsonFail(422, 'invalid_team', 'Tim mentoring tidak valid.');
-    die("Tim mentoring tidak valid.");
+    ukmi_respond_error(400, false, [
+        'headline' => 'Tim Mentoring Tidak Valid',
+        'message' => 'Tim mentoring yang dipilih tidak valid (400)',
+        'subdesc' => 'Pilih kelompok mentoring yang valid pada formulir pelaporan.',
+        'actions' => [['label' => '← Buka Form Pelaporan', 'href' => mentoring_base_path(__DIR__), 'style' => 'primary']],
+    ]);
 }
 
 $namaTim = $selectedTeam['nama_tim'];

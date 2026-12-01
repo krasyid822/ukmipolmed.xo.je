@@ -1,3 +1,4 @@
+	<script src="/components/insight-helper.js"></script>
 	<script>
 		const blogSlug = <?php echo json_encode($filterSlug, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE); ?>;
 
@@ -431,13 +432,11 @@
 			};
 		})();
 
-		function sendInsight(name) {
-			if (!name) return;
-			fetch('/status?event=' + encodeURIComponent(name), {
-				method: 'POST',
-				keepalive: true,
-			}).catch(() => {});
-		}
+		const sendInsight = (name) => window.ukmiSendInsight && window.ukmiSendInsight(name);
+
+		document.querySelectorAll('[data-insight]').forEach(el => {
+			el.addEventListener('click', () => sendInsight(el.getAttribute('data-insight')));
+		});
 
 		function trackBlogView() {
 			if (!blogSlug) return;

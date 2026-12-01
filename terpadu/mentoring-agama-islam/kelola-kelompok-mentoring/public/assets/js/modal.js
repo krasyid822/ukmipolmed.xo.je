@@ -8,6 +8,8 @@
 
     let modalOverlay = null;
     let modalResolve = null;
+    let previousFocus = null;
+    let pressedOutside = false;
 
     function ensureModal() {
         if (modalOverlay) return modalOverlay;
@@ -24,15 +26,21 @@
         `;
         document.body.appendChild(modalOverlay);
 
-        modalOverlay.addEventListener('click', (e) => {
-            if (e.target === modalOverlay) {
-                closeModal('cancel');
+        modalOverlay.addEventListener('pointerdown', (e) => {
+            pressedOutside = e.target === modalOverlay;
+        });
+
+        modalOverlay.addEventListener('pointerup', (e) => {
+            const shouldClose = pressedOutside && e.target === modalOverlay;
+            pressedOutside = false;
+            if (shouldClose) {
+                closeModal(false);
             }
         });
 
         document.addEventListener('keydown', (e) => {
             if (e.key === 'Escape' && modalOverlay.classList.contains('active')) {
-                closeModal('cancel');
+                closeModal(false);
             }
         });
 
@@ -40,6 +48,7 @@
     }
 
     function showModal(options) {
+        previousFocus = document.activeElement;
         if (typeof window.ukmiHideLoadingOverlay === 'function') {
             window.ukmiHideLoadingOverlay();
         }
@@ -76,6 +85,7 @@
             { text: 'OK', type: 'primary', value: true }
         ];
 
+        let safeButton = null;
         buttons.forEach(btn => {
             const button = document.createElement('button');
             button.type = 'button';
@@ -83,9 +93,16 @@
             button.textContent = btn.text;
             button.addEventListener('click', () => closeModal(btn.value));
             actionsEl.appendChild(button);
+            if (btn.value === false && !safeButton) {
+                safeButton = button;
+            }
         });
 
         overlay.classList.add('active');
+        const targetFocus = safeButton || actionsEl.querySelector('button');
+        if (targetFocus) {
+            targetFocus.focus();
+        }
 
         const { promise, resolve } = Promise.withResolvers();
         modalResolve = resolve;
@@ -95,6 +112,10 @@
     function closeModal(value) {
         if (!modalOverlay) return;
         modalOverlay.classList.remove('active');
+        if (previousFocus && typeof previousFocus.focus === 'function') {
+            try { previousFocus.focus(); } catch (_) { /* noop */ }
+        }
+        previousFocus = null;
         if (modalResolve) {
             modalResolve(value);
             modalResolve = null;

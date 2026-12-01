@@ -1,11 +1,26 @@
 <?php
 if (!defined('UKMI_LOADING_OVERLAY')) {
 	define('UKMI_LOADING_OVERLAY', true);
+	$cfg = is_array($ukmiLoadingOverlayConfig ?? null) ? $ukmiLoadingOverlayConfig : [];
+	$gifSrc = (string) ($cfg['gifSrc'] ?? '/palestine.gif');
+	$logoSrc = (string) ($cfg['logoSrc'] ?? '/logo-ukmi.png');
+	$logoWebpSrc = (string) ($cfg['logoWebpSrc'] ?? '');
+	$logoAlt = (string) ($cfg['logoAlt'] ?? 'Logo UKMI POLMED');
+	$minVisible = (int) ($cfg['minVisible'] ?? 120);
+	$cssHref = (string) ($cfg['cssHref'] ?? '/components/loading-overlay.css');
 	?>
-<div class="ukmi-loading-overlay is-visible" id="ukmi-loading-overlay" role="status" aria-live="polite" aria-busy="true">
+<link rel="stylesheet" href="<?= htmlspecialchars($cssHref, ENT_QUOTES, 'UTF-8') ?>">
+<div class="ukmi-loading-overlay is-visible" id="ukmi-loading-overlay" role="progressbar" aria-busy="true" aria-label="Memuat konten">
 	<div class="ukmi-loading-media">
-		<img class="ukmi-loading-gif" src="/palestine.gif" alt="Animasi pemuatan" width="260" height="260">
-		<img class="ukmi-loading-logo" src="/logo-ukmi.png" alt="Logo UKMI POLMED" width="110" height="110">
+		<img class="ukmi-loading-gif" src="<?= htmlspecialchars($gifSrc, ENT_QUOTES, 'UTF-8') ?>" alt="Animasi pemuatan" width="260" height="260">
+		<?php if ($logoWebpSrc !== ''): ?>
+		<picture class="ukmi-loading-picture-logo">
+			<source srcset="<?= htmlspecialchars($logoWebpSrc, ENT_QUOTES, 'UTF-8') ?>" type="image/webp">
+			<img class="ukmi-loading-logo" src="<?= htmlspecialchars($logoSrc, ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($logoAlt, ENT_QUOTES, 'UTF-8') ?>" width="110" height="110" onerror="this.onerror=null;var p=this.parentNode;if(p){var s=p.querySelectorAll('source');for(var i=0;i<s.length;i++){p.removeChild(s[i]);}}this.src='<?= htmlspecialchars($logoSrc, ENT_QUOTES, 'UTF-8') ?>';">
+		</picture>
+		<?php else: ?>
+		<img class="ukmi-loading-logo" src="<?= htmlspecialchars($logoSrc, ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($logoAlt, ENT_QUOTES, 'UTF-8') ?>" width="110" height="110">
+		<?php endif; ?>
 	</div>
 	<div class="ukmi-loading-card">
 		<span id="ukmi-loading-text">Memuat konten, mohon tunggu...</span>
@@ -18,9 +33,10 @@ if (!defined('UKMI_LOADING_OVERLAY')) {
 	if (!el) return;
 	var textEl = document.getElementById('ukmi-loading-text');
 	var defaultText = 'Memuat konten, mohon tunggu...';
-	var minVisible = 120;
+	var minVisible = <?= $minVisible ?>;
 	var shownAt = Date.now();
 	var done = false;
+	var activeOverride = false;
 	var hideTimer = null;
 
 	function clearTimers() {
@@ -40,6 +56,7 @@ if (!defined('UKMI_LOADING_OVERLAY')) {
 		clearTimers();
 		ensureAttached();
 		done = false;
+		activeOverride = true;
 		if (textEl) {
 			textEl.textContent = customText || defaultText;
 		}
@@ -71,7 +88,9 @@ if (!defined('UKMI_LOADING_OVERLAY')) {
 	if (document.readyState === 'complete') {
 		hide();
 	} else {
-		window.addEventListener('load', hide);
+		window.addEventListener('load', function () {
+			if (!activeOverride) hide();
+		});
 	}
 
 	if (!window.__ukmiLoadingOverlayListenersBound) {

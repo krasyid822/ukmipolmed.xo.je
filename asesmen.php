@@ -3,7 +3,7 @@ require_once __DIR__ . '/assessments_helper.php';
 require_once __DIR__ . '/security_helper.php';
 ukmi_session_start();
 
-function h($s) { return htmlspecialchars((string) $s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); }
+require_once __DIR__ . '/html_helper.php';
 
 function norm_eq($a, $b)
 {
@@ -228,7 +228,7 @@ $isFileMode = $assessment && !empty($assessment['key_cells']);
 <title><?php echo h($assessment['title'] ?? 'Asesmen'); ?> – UKMI POLMED</title>
 <meta name="robots" content="noindex, follow">
 <link rel="icon" type="image/png" href="/logo-ukmi.png">
-<script src="/components/ui-modal.js"></script>
+<script src="/components/ui-modal.js?v=2"></script>
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js" integrity="sha384-Pqp51FUN2/qzfxZxBCtF0stpc9ONI6MYZpVqmo8m20SoaQCzf+arZvACkLkirlPz" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <link rel="stylesheet" href="/style.css">
 </head>

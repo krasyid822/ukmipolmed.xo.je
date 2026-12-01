@@ -43,8 +43,12 @@ if (!AdminAuth::canAccessGender($mentor['gender'] ?? '')) {
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!AdminAuth::verifyCsrfToken()) {
-        http_response_code(403);
-        die('Token CSRF tidak valid atau sesi kedaluwarsa. Muat ulang halaman lalu coba lagi.');
+        ukmi_respond_error(403, false, [
+            'headline' => 'Token CSRF Tidak Valid',
+            'message' => 'Token CSRF tidak valid atau sesi kedaluwarsa (403)',
+            'subdesc' => 'Muat ulang halaman Data Master lalu coba kirim ulang formulir.',
+            'actions' => [['label' => '← Kembali ke Data Master', 'href' => mentoring_base_path(__DIR__), 'style' => 'primary']],
+        ]);
     }
     $namaLengkap = trim($_POST['nama_lengkap'] ?? '');
     $nomorWa = trim($_POST['nomor_whatsapp'] ?? '');
@@ -360,51 +364,8 @@ foreach ($master['mentees'] ?? [] as $m) {
     </div>
 </div>
 
+<script src="<?= $h($appBase) ?>public/assets/js/master-form-utils.js"></script>
 <script>
-function getColContentHeight(col, actions) {
-    let height = 0;
-    const colTop = col.getBoundingClientRect().top;
-    for (const child of col.children) {
-        if (child === actions || child.style.display === 'none') continue;
-        const rect = child.getBoundingClientRect();
-        const bottom = rect.bottom - colTop;
-        if (bottom > height) height = bottom;
-    }
-    return height;
-}
-
-function relocateFormActions() {
-    const split = document.querySelector('.master-form-split');
-    const actions = split ? split.querySelector('.form-actions') : null;
-    if (!split || !actions) return;
-    const cols = split.querySelectorAll('.master-form-col');
-    if (cols.length < 2) return;
-    const [leftCol, rightCol] = cols;
-
-    if (window.innerWidth < 1024) {
-        if (actions.parentElement !== rightCol) rightCol.appendChild(actions);
-        return;
-    }
-
-    const leftHeight = getColContentHeight(leftCol, actions);
-    const rightHeight = getColContentHeight(rightCol, actions);
-
-    if (rightHeight > leftHeight) {
-        if (actions.parentElement !== leftCol) leftCol.appendChild(actions);
-    } else {
-        if (actions.parentElement !== rightCol) rightCol.appendChild(actions);
-    }
-}
-
-function toggleDetailKesibukan() {
-    const val = document.getElementById('mentor-status-kesibukan').value;
-    document.getElementById('detail-kuliah').style.display =
-        (val === 'Kuliah' || val === 'Kuliah & Bekerja') ? '' : 'none';
-    document.getElementById('detail-bekerja').style.display =
-        (val === 'Bekerja' || val === 'Kuliah & Bekerja') ? '' : 'none';
-    relocateFormActions();
-}
-
 document.addEventListener('DOMContentLoaded', () => {
     toggleDetailKesibukan();
     const selectCtrls = new Map();
@@ -486,23 +447,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     relocateFormActions();
     window.addEventListener('resize', relocateFormActions);
-    const toTitleCase = (val) => val.toLowerCase().replace(/(^|[\s\-'.,\/()])(\S)/g, (_, sep, ch) => sep + ch.toUpperCase());
-    ['tempat_lahir', 'alamat_sekarang', 'alamat_orang_tua'].forEach((name) => {
-        const el = document.querySelector(`input[name="${name}"]`);
-        if (!el) return;
-        el.addEventListener('input', () => {
-            const start = el.selectionStart;
-            const end = el.selectionEnd;
-            const formatted = toTitleCase(el.value);
-            if (el.value !== formatted) {
-                el.value = formatted;
-                if (start !== null && end !== null) el.setSelectionRange(start, end);
-            }
-        });
-        el.addEventListener('blur', () => {
-            el.value = toTitleCase(el.value).replace(/\s+/g, ' ').trim();
-        });
-    });
+    initTitleCaseInputs();
 });
 </script>
 <script src="<?= $h($appBase) ?>public/assets/js/searchable-select.js"></script>

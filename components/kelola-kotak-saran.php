@@ -57,6 +57,12 @@ if (($adminComponentMode ?? '') === 'handle') {
 
 $ksStore = ks_read_store();
 $ksPosts = is_array($ksStore['posts'] ?? null) ? $ksStore['posts'] : [];
+$ksTitleById = [];
+foreach ($ksPosts as $ksItem) {
+	if (is_array($ksItem) && !empty($ksItem['id'])) {
+		$ksTitleById[(string) $ksItem['id']] = (string) ($ksItem['title'] ?? '');
+	}
+}
 ?>
 <div class="section" style="margin-top: 10px;">
 	<div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px;">
@@ -103,11 +109,14 @@ $ksPosts = is_array($ksStore['posts'] ?? null) ? $ksStore['posts'] : [];
 					$docRef = is_array($post['doc_ref'] ?? null) ? $post['doc_ref'] : [];
 					$voteSummary = ks_summarize_votes($post, null);
 					$commentsCount = is_array($post['comments'] ?? null) ? count($post['comments']) : 0;
+					$parentId = trim((string) ($post['parent_id'] ?? ''));
+					$parentTitle = $parentId !== '' ? ($ksTitleById[$parentId] ?? '') : '';
 					$ksSearchBlob = implode(' ', array_filter([
 						(string) ($post['title'] ?? ''),
 						(string) ($post['body'] ?? ''),
 						(string) ($post['author'] ?? ''),
 						$cat === 'aturan' ? 'Usulan Aturan' : 'Saran Umum',
+						$parentId !== '' ? 'sub-postingan poin ' . $parentTitle : '',
 						(string) ($docRef['doc_title'] ?? ''),
 						(string) ($docRef['section'] ?? ''),
 						$approvedNote,
@@ -119,6 +128,9 @@ $ksPosts = is_array($ksStore['posts'] ?? null) ? $ksStore['posts'] : [];
 								<span style="font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; background:<?php echo $cat === 'aturan' ? 'rgba(56,189,248,0.16)' : 'rgba(168,85,247,0.16)'; ?>; color:<?php echo $cat === 'aturan' ? '#7dd3fc' : '#d8b4fe'; ?>;">
 									<?php echo $cat === 'aturan' ? 'Usulan Aturan' : 'Saran Umum'; ?>
 								</span>
+								<?php if ($parentId !== ''): ?>
+									<span style="font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; background:rgba(250,204,21,0.16); color:#fde047;">Poin / Sub-Postingan</span>
+								<?php endif; ?>
 								<?php if ($isApproved): ?>
 									<span style="font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; background:rgba(34,197,94,0.18); color:#86efac;">&#10003; Disetujui &amp; Diterapkan</span>
 								<?php endif; ?>
@@ -134,6 +146,9 @@ $ksPosts = is_array($ksStore['posts'] ?? null) ? $ksStore['posts'] : [];
 						</div>
 
 						<div style="font-weight:700; font-size:14px; margin-bottom:4px;"><?php echo htmlspecialchars((string) ($post['title'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></div>
+						<?php if ($parentId !== '' && $parentTitle !== ''): ?>
+							<div class="muted-text" style="font-size:12px; margin-bottom:4px;">Bagian dari: <strong><?php echo htmlspecialchars($parentTitle, ENT_QUOTES, 'UTF-8'); ?></strong></div>
+						<?php endif; ?>
 						<?php if ($cat === 'aturan' && !empty($docRef)): ?>
 							<div class="muted-text" style="font-size:12px; margin-bottom:4px;">
 								Dokumen: <strong><?php echo htmlspecialchars((string) ($docRef['doc_title'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></strong> &middot; Hal. <?php echo (int) ($docRef['page'] ?? 1); ?> &middot; <?php echo htmlspecialchars((string) ($docRef['section'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>

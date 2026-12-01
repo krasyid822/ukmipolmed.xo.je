@@ -22,6 +22,41 @@ Biometric::startSession();
 
 $action = $_GET['action'] ?? '';
 
+if (ukmi_is_browser_document_request()) {
+    ob_start();
+    register_shutdown_function(static function (): void {
+        $code = http_response_code();
+        if (!is_int($code) || $code < 400) {
+            if (ob_get_level() > 0) {
+                ob_end_flush();
+            }
+            return;
+        }
+        $raw = ob_get_level() > 0 ? (string) ob_get_clean() : '';
+        $decoded = json_decode($raw, true);
+        $msg = is_array($decoded) ? (string) ($decoded['message'] ?? $decoded['error'] ?? '') : '';
+        if ($msg === '') {
+            $msg = 'Permintaan API tidak dapat diproses.';
+        }
+        if (!headers_sent()) {
+            header('Content-Type: text/html; charset=utf-8');
+        }
+        $errorPage = dirname(__DIR__, 3) . '/error.php';
+        if (is_file($errorPage)) {
+            $GLOBALS['UKMI_ERROR_OPTIONS'] = [
+                'status' => $code,
+                'headline' => 'Endpoint API Mentoring',
+                'message' => $msg . ' (' . $code . ')',
+                'subdesc' => 'Endpoint ini adalah API internal modul Mentoring Agama Islam dan tidak dirancang untuk dibuka langsung di browser.',
+                'actions' => [
+                    ['label' => '← Buka Modul Mentoring', 'href' => mentoring_base_path(__DIR__), 'style' => 'primary'],
+                ],
+            ];
+            require $errorPage;
+        }
+    });
+}
+
 switch ($action) {
     case 'get_teams':
         $teams = MasterData::getTeamsForForm();
@@ -661,6 +696,15 @@ switch ($action) {
     }
 
     default:
+        if (ukmi_is_browser_document_request()) {
+            header('Content-Type: text/html; charset=utf-8');
+            ukmi_respond_error(400, false, [
+                'headline' => 'Endpoint API Mentoring',
+                'message' => 'Aksi API tidak valid atau tidak disertakan (400)',
+                'subdesc' => 'Endpoint ini adalah API internal modul Mentoring Agama Islam dan tidak dirancang untuk dibuka langsung di browser.',
+                'actions' => [['label' => '← Buka Modul Mentoring', 'href' => mentoring_base_path(__DIR__), 'style' => 'primary']],
+            ]);
+        }
         http_response_code(400);
         echo json_encode(['success' => false, 'message' => 'Aksi tidak valid']);
         break;

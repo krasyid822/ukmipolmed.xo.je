@@ -15,6 +15,7 @@ namespace Mentoring;
 
 class MasterData {
     private const POINTER_ID = 'master_latest';
+    private const DIFF_COLLECTIONS = ['mentors', 'teams', 'mentees', 'archived_mentors', 'archived_mentees', 'registrants'];
 
     public static function historyLimit(): int {
         return max(1, (int)Config::get('app.master_history_limit', 30));
@@ -136,6 +137,7 @@ class MasterData {
                 self::saveAll($updated, [
                     'expected_revision' => $snapshot['revision'],
                     'source' => $source,
+                    'previous_data' => $snapshot['data'],
                 ]);
 
                 return ['ok' => true, 'error' => null, 'error_key' => null, 'context' => []];
@@ -172,8 +174,11 @@ class MasterData {
             : null;
         $allowEmpty = !empty($options['allow_empty']);
         $source = (string)($options['source'] ?? 'unknown');
+        $previousData = (isset($options['previous_data']) && is_array($options['previous_data']))
+            ? MasterSchema::normalize($options['previous_data'])
+            : null;
 
-        return JsonFile::withLock(self::getLockFile(), static function () use ($data, $expectedRevision, $allowEmpty, $source): bool {
+        return JsonFile::withLock(self::getLockFile(), static function () use ($data, $expectedRevision, $allowEmpty, $source, $previousData): bool {
             $data = MasterSchema::normalize($data);
 
             $errors = MasterSchema::validate($data);
@@ -238,6 +243,33 @@ class MasterData {
                 $history[] = self::historyEntryFromPointer($pointer);
             }
 
+            $replacedSnapshotPath = '';
+            if ($history !== [] && ($history[0]['storage_mode'] ?? 'snapshot') === 'snapshot') {
+                $prev = $previousData;
+                if ($prev === null) {
+                    $fetchedPrev = self::fetchVersion($history[0]);
+                    if (is_array($fetchedPrev)) {
+                        $prev = MasterSchema::normalize($fetchedPrev);
+                    }
+                }
+                if ($prev !== null) {
+                    $reverseDiff = self::computeReverseDiff($prev, $data);
+                    $diffCrypto = Crypto::encryptData($reverseDiff);
+                    $diffPath = 'master_json/diff_' . gmdate('Ymd\THis\Z') . '_' . bin2hex(random_bytes(3)) . '.enc';
+                    if ($s3->putObject($diffPath, $diffCrypto['ciphertext_raw'], 'application/octet-stream', false)) {
+                        $replacedSnapshotPath = (string)($history[0]['s3_path'] ?? '');
+                        $history[0]['s3_path'] = $diffPath;
+                        $history[0]['crypto'] = [
+                            'key' => $diffCrypto['key_b64'],
+                            'iv' => $diffCrypto['iv_b64'],
+                            'tag' => $diffCrypto['tag_b64'],
+                        ];
+                        $history[0]['storage_mode'] = 'reverse_diff';
+                        $history[0]['diff_base_revision'] = $revision;
+                    }
+                }
+            }
+
             array_unshift($history, [
                 's3_path' => $s3Path,
                 'crypto' => [
@@ -249,6 +281,7 @@ class MasterData {
                 'summary' => $summary,
                 'updated_at' => date('c'),
                 'source' => $source,
+                'storage_mode' => 'snapshot',
             ]);
 
             $historyLimit = self::historyLimit();
@@ -282,7 +315,11 @@ class MasterData {
             foreach ($history as $entry) {
                 $retained[(string)($entry['s3_path'] ?? '')] = true;
             }
-            foreach ($pruned as $entry) {
+            $toDelete = $pruned;
+            if ($replacedSnapshotPath !== '' && !isset($retained[$replacedSnapshotPath]) && $replacedSnapshotPath !== $s3Path) {
+                $toDelete[] = ['s3_path' => $replacedSnapshotPath];
+            }
+            foreach ($toDelete as $entry) {
                 $oldPath = (string)($entry['s3_path'] ?? '');
                 if ($oldPath === '' || isset($retained[$oldPath]) || $oldPath === $s3Path) {
                     continue;
@@ -339,20 +376,21 @@ class MasterData {
      * @return array{ok:bool,error:?string}
      */
     public static function rollbackTo(string $revisionOrPath): array {
-        $entry = null;
-        foreach (self::history() as $candidate) {
+        $history = self::history();
+        $targetIndex = null;
+        foreach ($history as $idx => $candidate) {
             if (($candidate['revision'] ?? '') === $revisionOrPath
                 || ($candidate['s3_path'] ?? '') === $revisionOrPath) {
-                $entry = $candidate;
+                $targetIndex = $idx;
                 break;
             }
         }
 
-        if ($entry === null) {
+        if ($targetIndex === null) {
             return ['ok' => false, 'error' => 'Versi master yang dipilih tidak ditemukan pada riwayat.'];
         }
 
-        $data = self::fetchVersion($entry);
+        $data = self::reconstructVersion($history, $targetIndex);
         if ($data === null) {
             return ['ok' => false, 'error' => 'Versi master gagal diunduh atau didekripsi.'];
         }
@@ -894,6 +932,202 @@ class MasterData {
         return is_array($data) ? $data : null;
     }
 
+    private static function reconstructVersion(array $history, int $targetIndex): ?array {
+        $target = $history[$targetIndex] ?? null;
+        if (!is_array($target)) {
+            return null;
+        }
+        if (($target['storage_mode'] ?? 'snapshot') !== 'reverse_diff') {
+            return self::fetchVersion($target);
+        }
+
+        $baseIndex = null;
+        for ($i = $targetIndex - 1; $i >= 0; $i--) {
+            if (($history[$i]['storage_mode'] ?? 'snapshot') !== 'reverse_diff') {
+                $baseIndex = $i;
+                break;
+            }
+        }
+        if ($baseIndex === null) {
+            return null;
+        }
+
+        $state = self::fetchVersion($history[$baseIndex]);
+        if (!is_array($state)) {
+            return null;
+        }
+        $state = MasterSchema::normalize($state);
+
+        for ($j = $baseIndex + 1; $j <= $targetIndex; $j++) {
+            $entry = $history[$j] ?? null;
+            if (!is_array($entry)) {
+                return null;
+            }
+            if (($entry['storage_mode'] ?? 'snapshot') !== 'reverse_diff') {
+                $snap = self::fetchVersion($entry);
+                if (!is_array($snap)) {
+                    return null;
+                }
+                $state = MasterSchema::normalize($snap);
+                continue;
+            }
+            $diff = self::fetchVersion($entry);
+            if (!is_array($diff)) {
+                return null;
+            }
+            $state = self::applyReverseDiff($state, $diff);
+        }
+
+        return $state;
+    }
+
+    /**
+     * Hitung reverse-delta diff untuk merekonstruksi $oldData dari $newData.
+     */
+    public static function computeReverseDiff(array $oldData, array $newData): array {
+        $collections = [];
+        $keysSet = [];
+        $keysUnset = [];
+
+        foreach (self::DIFF_COLLECTIONS as $col) {
+            $oldList = is_array($oldData[$col] ?? null) ? array_values($oldData[$col]) : [];
+            $newList = is_array($newData[$col] ?? null) ? array_values($newData[$col]) : [];
+            if (json_encode($oldList) === json_encode($newList)) {
+                continue;
+            }
+
+            $oldById = [];
+            $oldOrder = [];
+            $canIndexById = true;
+            foreach ($oldList as $item) {
+                if (!is_array($item) || !isset($item['id']) || !is_string($item['id']) || $item['id'] === '') {
+                    $canIndexById = false;
+                    break;
+                }
+                $oldById[$item['id']] = $item;
+                $oldOrder[] = $item['id'];
+            }
+
+            $newById = [];
+            if ($canIndexById) {
+                foreach ($newList as $item) {
+                    if (!is_array($item) || !isset($item['id']) || !is_string($item['id']) || $item['id'] === '') {
+                        $canIndexById = false;
+                        break;
+                    }
+                    $newById[$item['id']] = $item;
+                }
+            }
+
+            if (!$canIndexById) {
+                $keysSet[$col] = $oldList;
+                continue;
+            }
+
+            $upsert = [];
+            foreach ($oldById as $id => $oldItem) {
+                if (!array_key_exists($id, $newById) || json_encode($oldItem) !== json_encode($newById[$id])) {
+                    $upsert[$id] = $oldItem;
+                }
+            }
+
+            $remove = [];
+            foreach ($newById as $id => $_) {
+                if (!array_key_exists($id, $oldById)) {
+                    $remove[] = $id;
+                }
+            }
+
+            $collections[$col] = [
+                'upsert' => $upsert,
+                'remove' => $remove,
+                'order' => $oldOrder,
+            ];
+        }
+
+        $diffSet = array_flip(self::DIFF_COLLECTIONS);
+        foreach ($oldData as $key => $oldVal) {
+            if (isset($diffSet[$key])) {
+                continue;
+            }
+            if (!array_key_exists($key, $newData) || json_encode($oldVal) !== json_encode($newData[$key])) {
+                $keysSet[$key] = $oldVal;
+            }
+        }
+        foreach ($newData as $key => $_) {
+            if (isset($diffSet[$key])) {
+                continue;
+            }
+            if (!array_key_exists($key, $oldData)) {
+                $keysUnset[] = $key;
+            }
+        }
+
+        return [
+            'format' => 'master-reverse-diff',
+            'version' => 1,
+            'collections' => $collections,
+            'keys_set' => $keysSet,
+            'keys_unset' => $keysUnset,
+        ];
+    }
+
+    /**
+     * Terapkan reverse-delta diff pada $newerData untuk menghasilkan state sebelumnya.
+     */
+    public static function applyReverseDiff(array $newerData, array $diff): array {
+        $result = $newerData;
+
+        if (is_array($diff['collections'] ?? null)) {
+            foreach ($diff['collections'] as $col => $colDiff) {
+                if (!is_array($colDiff)) {
+                    continue;
+                }
+                $current = is_array($result[$col] ?? null) ? $result[$col] : [];
+                $byId = [];
+                foreach ($current as $item) {
+                    if (is_array($item) && isset($item['id']) && is_string($item['id']) && $item['id'] !== '') {
+                        $byId[$item['id']] = $item;
+                    }
+                }
+                foreach ($colDiff['remove'] ?? [] as $removeId) {
+                    unset($byId[(string)$removeId]);
+                }
+                foreach ($colDiff['upsert'] ?? [] as $id => $oldItem) {
+                    if (is_array($oldItem)) {
+                        $byId[(string)$id] = $oldItem;
+                    }
+                }
+
+                $ordered = [];
+                foreach ($colDiff['order'] ?? [] as $id) {
+                    $sid = (string)$id;
+                    if (array_key_exists($sid, $byId)) {
+                        $ordered[] = $byId[$sid];
+                        unset($byId[$sid]);
+                    }
+                }
+                foreach ($byId as $remaining) {
+                    $ordered[] = $remaining;
+                }
+                $result[$col] = $ordered;
+            }
+        }
+
+        if (is_array($diff['keys_set'] ?? null)) {
+            foreach ($diff['keys_set'] as $key => $val) {
+                $result[$key] = $val;
+            }
+        }
+        if (is_array($diff['keys_unset'] ?? null)) {
+            foreach ($diff['keys_unset'] as $key) {
+                unset($result[$key]);
+            }
+        }
+
+        return MasterSchema::normalize($result);
+    }
+
     private static function historyEntryFromPointer(array $pointer): array {
         return [
             's3_path' => (string)($pointer['s3_path'] ?? ''),
@@ -902,6 +1136,7 @@ class MasterData {
             'summary' => is_array($pointer['summary'] ?? null) ? $pointer['summary'] : [],
             'updated_at' => (string)($pointer['updated_at'] ?? ''),
             'source' => (string)($pointer['source'] ?? ''),
+            'storage_mode' => (string)($pointer['storage_mode'] ?? 'snapshot'),
         ];
     }
 

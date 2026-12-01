@@ -691,7 +691,7 @@ if (!in_array($selectedGender, ['Laki-laki', 'Perempuan'], true)) {
 
 <script src="<?= $h($appBase) ?>public/assets/js/searchable-select.js"></script>
 <script src="<?= $h($appBase) ?>public/assets/js/profile-photo.js"></script>
-<script src="<?= $h($appBase) ?>public/assets/js/modal.js?v=2"></script>
+<script src="<?= $h($appBase) ?>public/assets/js/modal.js?v=4"></script>
 <script src="<?= $h($appBase) ?>public/assets/js/pwa-offline.js?v=1"></script>
 <script>
 const SHOWCASE_MENTORS = <?= json_encode($showcaseMentors, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;

@@ -323,23 +323,58 @@ function ks_create_post(array $input, array $regulationDocs, ?string $authorToke
 
     $rawDocRefsJson = trim((string) ($input['doc_refs_json'] ?? ''));
     $docId = trim((string) ($input['doc_id'] ?? ''));
-    $category = ($rawDocRefsJson !== '' && $rawDocRefsJson !== '[]') || $docId !== '' ? 'aturan' : 'umum';
+    $parentId = trim((string) ($input['parent_id'] ?? ''));
+    $authorHash = ks_valid_voter_token($authorToken) ? ks_voter_hash((string) $authorToken) : '';
+
+    $store = ks_read_store();
+    $hasDocInput = ($rawDocRefsJson !== '' && $rawDocRefsJson !== '[]') || $docId !== '';
     $docRef = null;
     $docRefs = [];
 
-    if ($category === 'aturan') {
-        $parsed = ks_parse_doc_refs($input, $regulationDocs);
-        if (empty($parsed['ok'])) {
-            return $parsed;
+    if ($parentId !== '') {
+        $parentPost = null;
+        foreach ($store['posts'] as $existingPost) {
+            if (is_array($existingPost) && ($existingPost['id'] ?? '') === $parentId) {
+                $parentPost = $existingPost;
+                break;
+            }
         }
-        $docRefs = $parsed['doc_refs'];
-        $docRef = $parsed['doc_ref'];
+        if ($parentPost === null) {
+            return ['ok' => false, 'error' => 'Postingan induk tidak ditemukan.'];
+        }
+        if (($parentPost['category'] ?? '') !== 'aturan') {
+            return ['ok' => false, 'error' => 'Sub-postingan (poin) hanya tersedia untuk usulan terkait dokumen aturan.'];
+        }
+        if (trim((string) ($parentPost['parent_id'] ?? '')) !== '') {
+            return ['ok' => false, 'error' => 'Sub-postingan hanya dapat dibuat di dalam postingan utama (maksimal 1 tingkat).'];
+        }
+        if (!ks_is_post_owner($parentPost, $authorHash)) {
+            return ['ok' => false, 'error' => 'Hanya pembuat postingan utama yang dapat menambahkan poin (sub-postingan) di dalamnya.'];
+        }
+        $category = 'aturan';
+        if ($hasDocInput) {
+            $parsed = ks_parse_doc_refs($input, $regulationDocs);
+            if (empty($parsed['ok'])) {
+                return $parsed;
+            }
+            $docRefs = $parsed['doc_refs'];
+            $docRef = $parsed['doc_ref'];
+        }
+    } else {
+        $category = $hasDocInput ? 'aturan' : 'umum';
+        if ($category === 'aturan') {
+            $parsed = ks_parse_doc_refs($input, $regulationDocs);
+            if (empty($parsed['ok'])) {
+                return $parsed;
+            }
+            $docRefs = $parsed['doc_refs'];
+            $docRef = $parsed['doc_ref'];
+        }
     }
-
-    $authorHash = ks_valid_voter_token($authorToken) ? ks_voter_hash((string) $authorToken) : '';
 
     $post = [
         'id' => 'ks_' . bin2hex(random_bytes(6)),
+        'parent_id' => $parentId !== '' ? $parentId : null,
         'category' => $category,
         'title' => $title,
         'body' => $body,
@@ -352,7 +387,6 @@ function ks_create_post(array $input, array $regulationDocs, ?string $authorToke
         'comments' => [],
     ];
 
-    $store = ks_read_store();
     array_unshift($store['posts'], $post);
     if (!ks_write_store($store)) {
         return ['ok' => false, 'error' => 'Gagal menyimpan saran ke penyimpanan.'];
@@ -647,10 +681,18 @@ function ks_update_own_post(string $postId, array $input, array $regulationDocs,
             return ['ok' => false, 'error' => 'Kamu hanya dapat mengedit postingan yang kamu buat sendiri dari peramban ini.'];
         }
         $category = (string) ($post['category'] ?? 'umum');
+        $isSubPost = trim((string) ($post['parent_id'] ?? '')) !== '';
         if ($category === 'aturan') {
-            $parsed = ks_parse_doc_refs($input, $regulationDocs);
-            if (empty($parsed['ok'])) {
-                return $parsed;
+            $rawDocRefsJson = trim((string) ($input['doc_refs_json'] ?? ''));
+            $docId = trim((string) ($input['doc_id'] ?? ''));
+            $hasDocInput = ($rawDocRefsJson !== '' && $rawDocRefsJson !== '[]') || $docId !== '';
+            if (!$isSubPost || $hasDocInput) {
+                $parsed = ks_parse_doc_refs($input, $regulationDocs);
+                if (empty($parsed['ok'])) {
+                    return $parsed;
+                }
+            } else {
+                $parsed = ['ok' => true, 'doc_refs' => [], 'doc_ref' => null];
             }
         }
 
@@ -658,11 +700,16 @@ function ks_update_own_post(string $postId, array $input, array $regulationDocs,
             $post['edit_history'] = [];
         }
 
+        $lastHistory = !empty($post['edit_history']) ? end($post['edit_history']) : null;
+        $nextVersion = (is_array($lastHistory) && isset($lastHistory['version']))
+            ? ((int) $lastHistory['version'] + 1)
+            : (count($post['edit_history']) + 1);
+
         $oldAuthor = (string) ($post['author'] ?? 'Anonim');
         $oldTitle = (string) ($post['title'] ?? '');
         $oldBody = (string) ($post['body'] ?? '');
         $diff = [
-            'version' => count($post['edit_history']) + 1,
+            'version' => $nextVersion,
             'edited_at' => (string) ($post['updated_at'] ?? ($post['created_at'] ?? date('c'))),
             'diff' => true,
         ];
@@ -736,26 +783,17 @@ function ks_reconstruct_edit_history(array $post): array
         if (!is_array($entry)) {
             continue;
         }
-        if (!empty($entry['diff'])) {
-            if (array_key_exists('author', $entry)) {
-                $state['author'] = (string) $entry['author'];
-            }
-            if (array_key_exists('title', $entry)) {
-                $state['title'] = (string) $entry['title'];
-            }
-            if (array_key_exists('body', $entry)) {
-                $state['body'] = (string) $entry['body'];
-            }
-            if (array_key_exists('doc_refs', $entry) && is_array($entry['doc_refs'])) {
-                $state['doc_refs'] = $entry['doc_refs'];
-            }
-        } else {
-            $state = [
-                'author' => (string) ($entry['author'] ?? 'Anonim'),
-                'title' => (string) ($entry['title'] ?? ''),
-                'body' => (string) ($entry['body'] ?? ''),
-                'doc_refs' => (!empty($entry['doc_refs']) && is_array($entry['doc_refs'])) ? $entry['doc_refs'] : [],
-            ];
+        if (array_key_exists('author', $entry)) {
+            $state['author'] = (string) $entry['author'];
+        }
+        if (array_key_exists('title', $entry)) {
+            $state['title'] = (string) $entry['title'];
+        }
+        if (array_key_exists('body', $entry)) {
+            $state['body'] = (string) $entry['body'];
+        }
+        if (array_key_exists('doc_refs', $entry) && is_array($entry['doc_refs'])) {
+            $state['doc_refs'] = $entry['doc_refs'];
         }
 
         $reconstructed[] = [
@@ -796,7 +834,10 @@ function ks_cancel_own_post(string $postId, string $voterToken): array
     }
 
     $store['posts'] = array_values(array_filter($store['posts'], static function ($post) use ($postId): bool {
-        return !is_array($post) || ($post['id'] ?? '') !== $postId;
+        if (!is_array($post)) {
+            return false;
+        }
+        return ($post['id'] ?? '') !== $postId && trim((string) ($post['parent_id'] ?? '')) !== $postId;
     }));
 
     if (!ks_write_store($store)) {
@@ -811,7 +852,10 @@ function ks_delete_post(string $postId): array
     $store = ks_read_store();
     $before = count($store['posts']);
     $store['posts'] = array_values(array_filter($store['posts'], static function ($post) use ($postId): bool {
-        return !is_array($post) || ($post['id'] ?? '') !== $postId;
+        if (!is_array($post)) {
+            return false;
+        }
+        return ($post['id'] ?? '') !== $postId && trim((string) ($post['parent_id'] ?? '')) !== $postId;
     }));
 
     if (count($store['posts']) === $before) {

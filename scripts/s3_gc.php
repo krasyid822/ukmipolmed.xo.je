@@ -25,6 +25,13 @@ if (!$isCli) maintenance_require_json();
 
 $run = $isCli ? in_array('--run', $argv, true) : (($_REQUEST['run'] ?? '') === '1');
 if (!$isCli && $run && ($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+    if (function_exists('ukmi_is_browser_document_request') && ukmi_is_browser_document_request()) {
+        ukmi_respond_error(405, false, [
+            'headline' => 'Metode Harus POST',
+            'message' => 'Eksekusi S3 GC (run=1) hanya diizinkan melalui metode POST (405)',
+            'subdesc' => 'Gunakan request POST atau mode dry-run (tanpa run=1) untuk melihat pratinjau.',
+        ]);
+    }
     http_response_code(405);
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode(['ok' => false, 'error' => 'run_requires_post']);

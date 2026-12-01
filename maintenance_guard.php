@@ -39,6 +39,13 @@ function maintenance_authorized()
 function maintenance_require_json()
 {
     if (maintenance_authorized()) return;
+    if (function_exists('ukmi_is_browser_document_request') && ukmi_is_browser_document_request()) {
+        ukmi_respond_error(403, false, [
+            'headline' => 'Akses Maintenance Ditolak',
+            'message' => 'Endpoint maintenance memerlukan otorisasi admin atau kunci maintenance (403)',
+            'subdesc' => 'Masuk sebagai admin atau sertakan kunci maintenance yang valid untuk menjalankan endpoint ini.',
+        ]);
+    }
     http_response_code(403);
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode(['ok' => false, 'error' => 'forbidden']);

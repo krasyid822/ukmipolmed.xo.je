@@ -59,6 +59,14 @@ function normalizeInsights(array $events, array $history): array
 
 function respond(array $data, int $code = 200): void
 {
+	if ($code >= 400 && function_exists('ukmi_is_browser_document_request') && ukmi_is_browser_document_request()) {
+		$msg = (string) ($data['error'] ?? $data['message'] ?? 'Permintaan tidak dapat diproses.');
+		ukmi_respond_error($code, false, [
+			'headline' => 'Status Layanan',
+			'message' => $msg . ' (' . $code . ')',
+			'subdesc' => 'Endpoint pemantauan status layanan UKMI POLMED.',
+		]);
+	}
 	http_response_code($code);
 	header('Content-Type: application/json');
 	echo json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
@@ -138,12 +146,12 @@ function buildSummary(array $insights, string $todayKey, string $storeFile, floa
 		'cta_clicks' => max(0, sumPrefixes($insights['events'], ['cta_']) - $ctaDaftarTotal),
 		'doc_opens' => sumPrefixes($insights['events'], ['doc_']),
 		'agenda_views' => sumPrefixes($insights['events'], ['agenda_view']),
+		'share_clicks' => sumPrefixes($insights['events'], ['share_']),
 	];
 
 	$conversion = [
 		'form_clicks' => sumPrefixes($insights['events'], ['cta_daftar', 'cta_daftar_', 'cta_daftar-', 'form_', 'daftar_', 'daftar-']),
 		'nav_daftar' => $insights['events']['nav_daftar'] ?? 0,
-		'cta_daftar_hero' => $insights['events']['cta_daftar_hero'] ?? 0,
 		'cta_daftar_banner' => $insights['events']['cta_daftar_banner'] ?? 0,
 	];
 
@@ -223,30 +231,43 @@ function buildSummary(array $insights, string $todayKey, string $storeFile, floa
 		'size_mb' => round($dataPayloadBytes / (1024*1024), 2),
 	];
 
-	// Pemakaian komentar dibaca dari index pecahan, tanpa memuat semua artikel.
+	// Pemakaian komentar & jumlah artikel dibaca dari index pecahan, tanpa memuat semua artikel.
 	$commentsInfo = [
 		'used_bytes' => 0,
 		'used_mb' => 0,
 	];
+	$blogPublished = 0;
+	$blogArchived = 0;
 	if ($sharded) {
 		$used = 0;
 		foreach (data_store_posts_index_read() as $row) {
 			$used += max(0, (int) ($row['comments_bytes'] ?? 0));
+			if (empty($row['archived'])) {
+				$blogPublished++;
+			} else {
+				$blogArchived++;
+			}
 		}
 		$commentsInfo['used_bytes'] = $used;
 		$commentsInfo['used_mb'] = round($used / (1024*1024), 3);
 	} else {
 		$cfg = store_read_json($dataJsonPath);
-		if (is_array($cfg) && !empty($cfg['posts']) && is_array($cfg['posts'])) {
-			$all = [];
-			foreach ($cfg['posts'] as $p) {
-				$all[] = $p['comments'] ?? [];
+		if (is_array($cfg)) {
+			if (!empty($cfg['posts']) && is_array($cfg['posts'])) {
+				$blogPublished = count($cfg['posts']);
+				$all = [];
+				foreach ($cfg['posts'] as $p) {
+					$all[] = $p['comments'] ?? [];
+				}
+				$enc = json_encode($all, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+				if ($enc !== false) {
+					$used = strlen($enc);
+					$commentsInfo['used_bytes'] = $used;
+					$commentsInfo['used_mb'] = round($used / (1024*1024), 3);
+				}
 			}
-			$enc = json_encode($all, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-			if ($enc !== false) {
-				$used = strlen($enc);
-				$commentsInfo['used_bytes'] = $used;
-				$commentsInfo['used_mb'] = round($used / (1024*1024), 3);
+			if (!empty($cfg['archived_posts']) && is_array($cfg['archived_posts'])) {
+				$blogArchived = count($cfg['archived_posts']);
 			}
 		}
 	}
@@ -277,6 +298,41 @@ function buildSummary(array $insights, string $todayKey, string $storeFile, floa
 			'cache_bytes' => assessments_store_cache_size(),
 		];
 	}
+	if (function_exists('data_store_shard_read')) {
+		$ksData = data_store_shard_read('kotak_saran.json', ['posts' => []]);
+		$ksPostsList = is_array($ksData['posts'] ?? null) ? $ksData['posts'] : [];
+		$countKsComments = static function (array $list) use (&$countKsComments): int {
+			$total = 0;
+			foreach ($list as $item) {
+				if (!is_array($item)) {
+					continue;
+				}
+				$total++;
+				if (!empty($item['replies']) && is_array($item['replies'])) {
+					$total += $countKsComments($item['replies']);
+				}
+			}
+			return $total;
+		};
+		$ksComments = 0;
+		foreach ($ksPostsList as $ksPost) {
+			if (is_array($ksPost) && !empty($ksPost['comments']) && is_array($ksPost['comments'])) {
+				$ksComments += $countKsComments($ksPost['comments']);
+			}
+		}
+		$technical['kotak_saran_storage'] = [
+			'storage' => 's3',
+			'posts' => count($ksPostsList),
+			'comments' => $ksComments,
+		];
+	}
+	$mentoringMode = is_dir(__DIR__ . '/terpadu/mai/mentoring')
+		? 'prod'
+		: (is_dir(__DIR__ . '/terpadu/mentoring-agama-islam/kelola-kelompok-mentoring') ? 'local' : 'missing');
+	$technical['mentoring_module'] = [
+		'available' => $mentoringMode !== 'missing',
+		'mode' => $mentoringMode,
+	];
 	$technical['storage_model'] = [
 		'data_json_role' => 'pointer',
 		'data_json_location' => 's3',
@@ -287,9 +343,7 @@ function buildSummary(array $insights, string $todayKey, string $storeFile, floa
 		'local_cache_max_files' => function_exists('seo_cache_config') ? (int) (seo_cache_config()['max_files'] ?? 0) : null,
 		'media_source' => 's3',
 		'media_limit_source' => 's3_remaining',
-		'code_layout' => is_dir(__DIR__ . '/components') ? 'components' : 'flat',
 	];
-	$technical['storage_pool'] = $storagePool;
 	$technical['s3_storage'] = $storagePool ? [
 		'bytes_used' => $storagePool['used_bytes'],
 		'objects' => $storagePool['objects'],
@@ -306,6 +360,8 @@ function buildSummary(array $insights, string $todayKey, string $storeFile, floa
 
 	$orgSpecific = [
 		'agenda_updates' => ($insights['events']['agenda_admin_update'] ?? 0) + ($insights['events']['blog_admin_update'] ?? 0),
+		'blog_posts_published' => $blogPublished,
+		'blog_posts_archived' => $blogArchived,
 		'blog_views_total' => array_sum($blogViewsBySlug),
 		'blog_views_by_slug' => $blogViewsBySlug,
 		'home_views' => sumPrefixes($insights['events'], ['home_view']),

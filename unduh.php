@@ -14,18 +14,15 @@ if (
     || strpos($key, $allowedPrefix) !== 0
     || !in_array($ext, ['xlsx', 'xls'], true)
 ) {
-    http_response_code(404);
-    exit;
+    ukmi_respond_error(404);
 }
 if (ukmi_rate_limit('unduh', 30, 60)) {
-    http_response_code(429);
     header('Retry-After: 60');
-    exit;
+    ukmi_respond_error(429);
 }
 $res = s3_get_object($key);
 if (($res['code'] ?? 0) !== 200 || ($res['body'] ?? null) === null) {
-    http_response_code(404);
-    exit;
+    ukmi_respond_error(404);
 }
 $name = preg_replace('/[^A-Za-z0-9._-]/', '_', basename($key));
 if ($name === '' || $name === '.' || $name === '..') {

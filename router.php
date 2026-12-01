@@ -82,6 +82,35 @@ if (preg_match('#^/([A-Za-z0-9_-]+)/?$#', $uri, $m) && is_file(__DIR__ . '/' . $
     return true;
 }
 
+$renderError = static function (int $status, string $message = ''): bool {
+    http_response_code($status);
+    if ($message !== '') {
+        $_GET['code'] = $message;
+    } else {
+        unset($_GET['code']);
+    }
+    require __DIR__ . '/error.php';
+    return true;
+};
+
+// Blokir path internal & sensitif agar meniru .htaccess di server lokal.
+if (
+    preg_match('#^/(?:\.backups|\.store|seo-cache)(?:/|$)#', $uri)
+    || preg_match('#^/components/.*\.php$#i', $uri)
+    || preg_match('#^/(store|data_store|assessments_store|kotak_saran_store|s3_helper|s3_gc_helper|hosting_storage_helper|seo_cache|seo_corrector_helper|maintenance_guard|security_helper|authors_helper|assessments_helper|shortcut_migration)(?:\.php)?/?$#', $uri)
+) {
+    return $renderError(404, 'Apekah tak de siape siape (404)');
+}
+
+if (
+    preg_match('#^/(?!\.well-known(?:/|$))\.#', $uri)
+    || preg_match('#^/(?:data|insights|kotak_saran|default|authors|assessments)\.json$#i', $uri)
+    || preg_match('#^/(?:s3_config\.php|AGENTS\.md|TEMUAN\.txt|readme\.md|router\.php)$#i', $uri)
+    || preg_match('#\.sh$#i', $uri)
+) {
+    return $renderError(403, 'Waduh ga boleh masuk (403)');
+}
+
 $path = __DIR__ . $uri;
 if (is_file($path)) {
     return false;
@@ -98,6 +127,7 @@ if (is_dir($path)) {
         require $index;
         return true;
     }
+    return $renderError(403, 'Waduh ga boleh masuk (403)');
 }
 
 // URL bersih di subdirektori (mis. /terpadu/.../master/tambah-mentor).
@@ -106,7 +136,4 @@ if (is_file($path . '.php')) {
     return true;
 }
 
-http_response_code(404);
-$_GET['code'] = 'Apekah tak de siape siape (404)';
-require __DIR__ . '/error.php';
-return true;
+return $renderError(404, 'Apekah tak de siape siape (404)');

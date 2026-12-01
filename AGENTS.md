@@ -56,6 +56,14 @@ Prinsip ini bersifat **PERMANEN** dan tidak boleh dihapus/direset.
 - **Dilarang** meng-hardcode path lokal di kode proyek utama (HTML, PHP, JS, CSS); selalu gunakan deteksi dinamis (`is_dir(__DIR__ . '/terpadu/mai/mentoring')` dengan fallback ke `/terpadu/mentoring-agama-islam/kelola-kelompok-mentoring`).
 - Operasi deploy/FTP modul mentoring tetap mengarah ke `/ukmipolmed.xo.je/htdocs/terpadu/mai/mentoring`.
 
+## PRINSIP PERMANEN — SEMUA ERROR HTTP DIARAHKAN KE `error.php` (DAPAT DIKUSTOM)
+
+- Setiap respons error HTTP (`http_response_code(>= 400)`) maupun penghentian error (`die(...)` / `exit(...)` dengan pesan error) di seluruh file PHP **WAJIB** diarahkan ke `error.php` melalui satu helper terpusat `ukmi_respond_error()` (dari `security_helper.php`), bukan `http_response_code(...); exit;` polos, `die(...)`, atau halaman HTML error terpisah.
+- Halaman atau fitur yang memiliki tampilan/halaman error HTML sendiri — meskipun tidak memanggil `http_response_code()` — **WAJIB** dimigrasikan ke `error.php` melalui `ukmi_respond_error()` dengan kustomisasi `$GLOBALS['UKMI_ERROR_OPTIONS']`.
+- Pemanggil diberi keleluasaan mengkustom tampilan `error.php` melalui `$GLOBALS['UKMI_ERROR_OPTIONS']` (`status`, `headline`, `message`, `subdesc`, `brand`, `badge`, `actions`, `extra_html`).
+- Setiap file PHP yang memanggil `ukmi_respond_error()` atau `ukmi_is_browser_document_request()` **WAJIB** memastikan `security_helper.php` sudah di-`require_once` (baik langsung di file tersebut maupun lewat bootstrap/guard-nya).
+- Untuk endpoint media/file/API JSON/maintenance: tetap kirim respons biner/kosong/JSON saat dipanggil oleh `<img>`, `fetch()`, AJAX, atau skrip/CLI, dan tampilkan `error.php` berkustom saat dibuka langsung sebagai dokumen browser (`ukmi_is_browser_document_request()`).
+
 ## Rujukan
 - Detail audit & temuan lengkap: `TEMUAN.TXT`
 - Panduan konsep SEO (AEO, GEO, longtail, schema, E-E-A-T, content silo,

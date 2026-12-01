@@ -3,7 +3,7 @@
  * Mendukung Offline-First App Shell, Caching API Read, Background Sync, Periodic Sync, dan Push.
  */
 
-const CACHE_VERSION = 'mai-pwa-v20261128-1';
+const CACHE_VERSION = 'mai-pwa-v20261201-2';
 const APP_SHELL_CACHE = `app-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `runtime-${CACHE_VERSION}`;
 const API_CACHE = `api-${CACHE_VERSION}`;
@@ -26,7 +26,7 @@ const APP_SHELL_URLS = [
     './public/assets/js/image-compressor.js?v=4',
     './public/assets/js/profile-photo.js',
     './public/assets/js/modal.js',
-    './public/assets/js/modal.js?v=2',
+    './public/assets/js/modal.js?v=4',
     './public/assets/js/biometric.js',
     './public/assets/js/biometric.js?v=20261122-1',
     './public/assets/js/pwa-offline.js',

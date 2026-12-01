@@ -34,14 +34,12 @@ if (
     || str_contains($key, "\0")
     || str_starts_with($key, '/')
 ) {
-    http_response_code(404);
-    exit;
+    ukmi_respond_error(404, true, ['headline' => 'Media Tidak Ditemukan', 'message' => 'Berkas media yang diminta tidak ditemukan (404)']);
 }
 
 // Foto profil hanya untuk admin yang login; jangan pernah publik.
 if (str_starts_with($key, 'profil/') && !AdminAuth::isAdmin()) {
-    http_response_code(403);
-    exit;
+    ukmi_respond_error(403, true, ['headline' => 'Akses Foto Profil Ditolak', 'message' => 'Foto profil hanya dapat diakses oleh admin yang sudah login (403)']);
 }
 
 $ext = strtolower(pathinfo($key, PATHINFO_EXTENSION));
@@ -53,8 +51,7 @@ $contentTypes = [
     'json' => 'application/json',
 ];
 if (!isset($contentTypes[$ext])) {
-    http_response_code(404);
-    exit;
+    ukmi_respond_error(404, true, ['headline' => 'Media Tidak Ditemukan', 'message' => 'Format media tidak didukung (404)']);
 }
 
 $s3 = new S3Client();
@@ -74,11 +71,10 @@ if ($body === null && in_array($ext, ['webp', 'jpg', 'jpeg'], true)) {
 }
 
 if ($body === null) {
-    http_response_code(404);
     if (!str_starts_with($key, 'profil/')) {
         header('Cache-Control: public, max-age=120');
     }
-    exit;
+    ukmi_respond_error(404, true, ['headline' => 'Media Tidak Ditemukan', 'message' => 'Berkas media tidak ditemukan di penyimpanan (404)']);
 }
 
 $isJson = ($servedExt === 'json');

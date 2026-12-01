@@ -149,8 +149,12 @@ $detailUrl = static function (string $msg = '', string $error = '') use ($basePa
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!AdminAuth::verifyCsrfToken()) {
-        http_response_code(403);
-        die('Token CSRF tidak valid atau sesi kedaluwarsa. Muat ulang halaman lalu coba lagi.');
+        ukmi_respond_error(403, false, [
+            'headline' => 'Token CSRF Tidak Valid',
+            'message' => 'Token CSRF tidak valid atau sesi kedaluwarsa (403)',
+            'subdesc' => 'Muat ulang halaman Data Master lalu coba kirim ulang formulir.',
+            'actions' => [['label' => '← Kembali ke Data Master', 'href' => mentoring_base_path(__DIR__), 'style' => 'primary']],
+        ]);
     }
     $action = (string)($_POST['action'] ?? '');
 
@@ -642,7 +646,7 @@ $attendanceRate = ReportRepository::attendanceRate(
 
 <script src="<?= $h($appBase) ?>public/assets/js/searchable-select.js"></script>
 <script src="<?= $h($appBase) ?>public/assets/js/image-compressor.js?v=4"></script>
-<script src="<?= $h($appBase) ?>public/assets/js/modal.js?v=2"></script>
+<script src="<?= $h($appBase) ?>public/assets/js/modal.js?v=4"></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('select[data-searchable]').forEach(select => {
@@ -656,16 +660,9 @@ document.addEventListener('DOMContentLoaded', () => {
         new ClientImageCompressor(fileInput, previewBox, compressionInfo);
     }
 });
-
-function copyReport() {
-    const text = document.getElementById('reportText').innerText;
-    navigator.clipboard.writeText(text).then(() => {
-        const toast = document.getElementById('toast');
-        toast.style.display = 'block';
-        setTimeout(() => { toast.style.display = 'none'; }, 2500);
-    }).catch(() => Modal.error('Gagal menyalin teks secara otomatis. Silakan salin manual.'));
-}
-
+</script>
+<script src="../public/assets/js/copy-report.js"></script>
+<script>
 async function confirmSubmit(form, message) {
     if (await Modal.confirm(message)) {
         if (typeof window.ukmiShowLoadingOverlay === 'function') {

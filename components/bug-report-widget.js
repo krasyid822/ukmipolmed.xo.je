@@ -49,12 +49,45 @@
     }
 
     function init() {
-        if (!document.body) return;
+        var mountRoot = document.documentElement || document.body;
+        if (!mountRoot) return;
 
         var host = document.createElement('div');
         host.id = 'ukmi-bug-report-host';
-        host.style.cssText = 'all:initial;position:fixed;z-index:2147483000;';
-        document.body.appendChild(host);
+        host.style.cssText = 'all:initial;position:fixed;inset:auto;width:0;height:0;overflow:visible;border:0;padding:0;margin:0;background:transparent;z-index:2147483647;pointer-events:none;';
+        mountRoot.appendChild(host);
+
+        function promoteToTopLayer() {
+            if (typeof host.showPopover !== 'function') return;
+            if (host.getAttribute('popover') !== 'manual') {
+                host.setAttribute('popover', 'manual');
+            }
+            try {
+                if (host.matches(':popover-open')) {
+                    host.hidePopover();
+                }
+                host.showPopover();
+            } catch (e) {}
+        }
+
+        promoteToTopLayer();
+
+        if (typeof MutationObserver === 'function' && document.documentElement) {
+            var dialogObserver = new MutationObserver(function (mutations) {
+                for (var i = 0; i < mutations.length; i++) {
+                    var target = mutations[i].target;
+                    if (target && target.tagName === 'DIALOG' && target.hasAttribute('open')) {
+                        promoteToTopLayer();
+                        break;
+                    }
+                }
+            });
+            dialogObserver.observe(document.documentElement, {
+                subtree: true,
+                attributes: true,
+                attributeFilter: ['open']
+            });
+        }
 
         var shadow = host.attachShadow({ mode: 'open' });
 
@@ -63,7 +96,7 @@
             ':host{all:initial;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;}',
             '*{box-sizing:border-box;}',
             '.trigger{',
-            '  position:fixed;right:10px;bottom:10px;z-index:2147483000;',
+            '  position:fixed;right:10px;bottom:10px;z-index:2147483646;pointer-events:auto;',
             '  width:26px;height:26px;border-radius:999px;',
             '  border:1px solid rgba(148,163,184,0.35);',
             '  background:rgba(15,23,42,0.78);color:#e2e8f0;',
@@ -79,12 +112,12 @@
             '}',
             '.trigger svg{width:13px;height:13px;display:block;}',
             '.overlay{',
-            '  position:fixed;inset:0;z-index:2147483001;',
+            '  position:fixed;inset:0;z-index:2147483647;',
             '  background:rgba(2,6,23,0.68);',
             '  backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);',
             '  display:none;align-items:center;justify-content:center;padding:16px;',
             '}',
-            '.overlay.open{display:flex;}',
+            '.overlay.open{display:flex;pointer-events:auto;}',
             '.modal{',
             '  width:100%;max-width:440px;max-height:92vh;overflow-y:auto;',
             '  background:#0f172a;color:#f1f5f9;',
@@ -220,7 +253,13 @@
             );
         }
 
+        var lastFocusedEl = null;
+
         function openModal() {
+            lastFocusedEl = document.activeElement && typeof document.activeElement.focus === 'function'
+                ? document.activeElement
+                : trigger;
+            promoteToTopLayer();
             refreshTechInfo();
             statusBox.className = 'status';
             statusBox.textContent = '';
@@ -230,6 +269,13 @@
 
         function closeModal() {
             overlay.classList.remove('open');
+            var returnTarget = (lastFocusedEl && lastFocusedEl.isConnected && typeof lastFocusedEl.focus === 'function')
+                ? lastFocusedEl
+                : trigger;
+            lastFocusedEl = null;
+            if (returnTarget && typeof returnTarget.focus === 'function') {
+                returnTarget.focus();
+            }
         }
 
         trigger.addEventListener('click', openModal);

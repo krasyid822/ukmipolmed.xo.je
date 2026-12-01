@@ -328,10 +328,7 @@ $heroCards = $normalizedHeroCards;
 
 $firstAgenda = $agendas[0];
 
-function e($value)
-{
-    return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
-}
+require_once __DIR__ . '/html_helper.php';
 
 $canonicalHost = preg_replace('/:\\d+$/', '', (string) ($_SERVER['HTTP_HOST'] ?? 'ukmipolmed.my.id'));
 $canonicalBase = 'https://' . $canonicalHost;

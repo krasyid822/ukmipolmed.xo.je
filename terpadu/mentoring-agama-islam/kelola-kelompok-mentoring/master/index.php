@@ -20,13 +20,19 @@ use Mentoring\Watobot;
 use Mentoring\BotQueue;
 
 AdminAuth::guard();
+header('Cache-Control: no-store, no-cache, must-revalidate');
+header('Pragma: no-cache');
 
 $basePath = mentoring_base_path(__DIR__);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') === 'rollback_archive') {
     if (!AdminAuth::verifyCsrfToken()) {
-        http_response_code(403);
-        die('Token CSRF tidak valid atau sesi kedaluwarsa. Muat ulang halaman lalu coba lagi.');
+        ukmi_respond_error(403, false, [
+            'headline' => 'Token CSRF Tidak Valid',
+            'message' => 'Token CSRF tidak valid atau sesi kedaluwarsa (403)',
+            'subdesc' => 'Muat ulang halaman Data Master lalu coba kirim ulang formulir.',
+            'actions' => [['label' => '← Kembali ke Data Master', 'href' => $basePath, 'style' => 'primary']],
+        ]);
     }
 
     $jenis = strtolower(trim((string)($_POST['jenis'] ?? '')));
@@ -479,6 +485,7 @@ $renderActions = function (string $entity, string $editSlug, string $id) use ($b
         .bot-switch-track::after { content: ''; position: absolute; top: 2px; left: 2px; width: 11px; height: 11px; border-radius: 50%; background: #f8fafc; transition: transform 0.18s ease; }
         .bot-switch input:checked + .bot-switch-track { background: #10b981; }
         .bot-switch input:checked + .bot-switch-track::after { transform: translateX(13px); }
+        .bot-switch input:focus-visible + .bot-switch-track { outline: 3px solid #38bdf8; outline-offset: 2px; }
         .bot-switch input:disabled + .bot-switch-track { opacity: 0.6; }
         .bot-gear-btn { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; background: rgba(15, 23, 42, 0.65); border: 1px solid var(--card-border); color: #cbd5e1; font-size: 0.85rem; cursor: pointer; transition: border-color 0.15s, color 0.15s; flex-shrink: 0; }
         .bot-gear-btn:hover { border-color: #38bdf8; color: #38bdf8; }
@@ -1184,7 +1191,9 @@ $renderActions = function (string $entity, string $editSlug, string $id) use ($b
                             ?>
                             <label class="bot-switch" title="<?= $isBotOn ? 'Matikan' : 'Aktifkan' ?> Bot <?= htmlspecialchars($chInfo['label']) ?>">
                                 <span><?= htmlspecialchars($shortLabel) ?></span>
-                                <input type="checkbox" <?= $isBotOn ? 'checked' : '' ?>
+                                <input type="checkbox" switch role="switch" autocomplete="off"
+                                       data-server-enabled="<?= $isBotOn ? '1' : '0' ?>"
+                                       <?= $isBotOn ? 'checked' : '' ?>
                                        onchange="toggleBotFeature(<?= htmlspecialchars(json_encode($ch), ENT_QUOTES) ?>, this.checked, this)">
                                 <span class="bot-switch-track" aria-hidden="true"></span>
                             </label>
@@ -1519,7 +1528,7 @@ $renderActions = function (string $entity, string $editSlug, string $id) use ($b
 </div>
 
 <script src="<?= htmlspecialchars($appBase) ?>public/assets/js/searchable-select.js"></script>
-<script src="<?= htmlspecialchars($appBase) ?>public/assets/js/modal.js"></script>
+<script src="<?= htmlspecialchars($appBase) ?>public/assets/js/modal.js?v=4"></script>
 <script>
 const BOT_API_SAVE_URL = <?= json_encode($appBase . 'api?action=bot_save_api') ?>;
 const BOT_API_TOGGLE_URL = <?= json_encode($appBase . 'api?action=bot_toggle') ?>;
@@ -1680,6 +1689,7 @@ async function toggleBotFeature(channel, enabled, btn) {
             }
             return;
         }
+        if (btn) btn.dataset.serverEnabled = enabled ? '1' : '0';
         if (typeof window.Modal !== 'undefined') {
             await window.Modal.success(data.message || 'Status bot diperbarui.', 'Berhasil');
         }
@@ -1696,6 +1706,21 @@ async function toggleBotFeature(channel, enabled, btn) {
         if (btn) btn.disabled = false;
     }
 }
+
+function syncBotSwitchStates() {
+    document.querySelectorAll('.bot-switch input[data-server-enabled]').forEach(function (input) {
+        input.checked = input.dataset.serverEnabled === '1';
+    });
+}
+
+window.addEventListener('DOMContentLoaded', syncBotSwitchStates);
+window.addEventListener('pageshow', function (event) {
+    if (event.persisted) {
+        window.location.reload();
+        return;
+    }
+    syncBotSwitchStates();
+});
 
 async function processBotQueue(btn) {
     if (btn) {

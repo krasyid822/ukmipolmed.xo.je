@@ -12,8 +12,8 @@ $loggedIn = !empty($_SESSION['admin_logged_in'])
     && (($_SESSION['role'] ?? '') === 'admin');
 if (!$loggedIn) {
     http_response_code(403);
-    header('Content-Type: text/html; charset=utf-8');
-    echo '<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="robots" content="noindex,nofollow"><title>Akses ditolak</title></head><body><h1>Akses ditolak</h1><p>Halaman ini hanya untuk admin yang sudah login.</p></body></html>';
+    $_GET['code'] = 'Halaman ini hanya untuk admin yang sudah login (403)';
+    require __DIR__ . '/error.php';
     exit;
 }
 
@@ -34,7 +34,7 @@ if (is_array($config) && !empty($config['fb_app_id'])) {
 $baseUrl = 'https://ukmipolmed.my.id';
 $redirectUri = $baseUrl . '/oauth';
 
-function h($s) { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
+require_once __DIR__ . '/html_helper.php';
 
 // If callback from Facebook
 if (isset($_GET['code']) || isset($_GET['error'])) {

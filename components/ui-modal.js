@@ -57,6 +57,7 @@
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
     });
   }
+  window.ukmiEscapeHtml = escapeHtml;
 
   function openModal(opts) {
     ensureStyle();
@@ -115,6 +116,11 @@
 
       var lastActive = null;
       var closed = false;
+      var pressedOutside = false;
+
+      function getDismissResult() {
+        return options.type === 'prompt' ? null : false;
+      }
 
       function close(result) {
         if (closed) return;
@@ -133,11 +139,12 @@
       function onKeydown(event) {
         if (event.key === 'Escape') {
           event.preventDefault();
-          close(options.type === 'alert' ? true : (options.type === 'prompt' ? null : false));
+          close(getDismissResult());
         } else if (event.key === 'Enter' && !event.shiftKey) {
           if (event.isComposing || event.keyCode === 229) return;
+          var activeTag = document.activeElement && document.activeElement.tagName;
           var isTextarea = event.target && event.target.tagName === 'TEXTAREA';
-          if (!isTextarea) {
+          if (!isTextarea && activeTag !== 'BUTTON') {
             event.preventDefault();
             okBtn.click();
           }
@@ -161,11 +168,16 @@
       });
       if (cancelBtn) {
         cancelBtn.addEventListener('click', function () {
-          close(options.type === 'prompt' ? null : false);
+          close(getDismissResult());
         });
       }
-      overlay.addEventListener('mousedown', function (event) {
-        if (event.target === overlay) close(options.type === 'alert' ? true : (options.type === 'prompt' ? null : false));
+      overlay.addEventListener('pointerdown', function (event) {
+        pressedOutside = event.target === overlay;
+      });
+      overlay.addEventListener('pointerup', function (event) {
+        var shouldClose = pressedOutside && event.target === overlay;
+        pressedOutside = false;
+        if (shouldClose) close(getDismissResult());
       });
 
       document.body.appendChild(overlay);
@@ -175,6 +187,8 @@
       if (input) {
         input.focus();
         input.select();
+      } else if (cancelBtn) {
+        cancelBtn.focus();
       } else {
         okBtn.focus();
       }

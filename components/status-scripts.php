@@ -116,37 +116,48 @@
 				['CTA non-daftar', fmt(data.engagement?.cta_clicks)],
 				['Dokumentasi dibuka', fmt(data.engagement?.doc_opens)],
 				['Agenda views', fmt(data.engagement?.agenda_views)],
+				['Bagikan artikel', fmt(data.engagement?.share_clicks)],
 			]);
 			kvFill('kv-conv', [
 				['Total CTA daftar', fmt(data.conversion?.form_clicks)],
 				['Nav daftar', fmt(data.conversion?.nav_daftar)],
-				['CTA daftar (hero)', fmt(data.conversion?.cta_daftar_hero)],
 				['CTA daftar (banner)', fmt(data.conversion?.cta_daftar_banner)],
 			]);
 			const sm = data.technical?.sitemap || {};
-			const pool = data.technical?.storage_pool || null;
 			const s3 = data.technical?.s3_storage || null;
 			const up = data.technical?.uploads || null;
+			const ks = data.technical?.kotak_saran_storage || null;
+			const mm = data.technical?.mentoring_module || null;
 			const hs = data.technical?.hosting_storage || null;
-			kvFill('kv-tech', [
+			const techRows = [
 				['insights.json (S3)', fmtSize(data.technical?.insights_file?.size_bytes)],
 				['Uploads (S3)', up?.tracked ? ((up.file_count ?? 0) + ' file · ' + fmtSize(up.size_bytes)) : 'Belum terhitung'],
 				['Assessments (S3)', data.technical?.assessments_storage ? (fmt(data.technical.assessments_storage.assessments) + ' asesmen · ' + fmt(data.technical.assessments_storage.responses) + ' respons') : '-'],
+				['Kotak Saran (S3)', ks ? (fmt(ks.posts) + ' aspirasi · ' + fmt(ks.comments) + ' tanggapan') : '-'],
 				[(data.technical?.data_json?.sharded ? 'data_json (S3)' : 'data.json (S3)'), fmtSize(data.technical?.data_json?.size_bytes) + ' · pointer ' + fmtSize(data.technical?.data_json?.pointer_bytes)],
 				['Komentar terpakai', fmtSize(data.technical?.comments_storage?.used_bytes)],
 				['S3 terpakai', s3 ? fmtSize(s3.bytes_used) + ' / ' + fmtSize(s3.limit_bytes) + ' · ' + fmt(s3.objects) + ' objek' : '-'],
-				['S3 sisa', pool ? fmtSize(pool.remaining_bytes) : 'Tidak diketahui'],
-				['Hosting terpakai', hs ? fmtSize(hs.bytes_used) + ' / ' + (hs.limit_bytes > 0 ? fmtSize(hs.limit_bytes) : 'n/a') + ' · ' + (hs.percent_used === null ? 'n/a' : fmt(hs.percent_used) + '%') : '-'],
-				['Inode hosting', hs ? fmt(hs.inodes_used) + ' / ' + (hs.inode_limit > 0 ? fmt(hs.inode_limit) : 'n/a') + ' · ' + (hs.inode_percent_used === null ? 'n/a' : fmt(hs.inode_percent_used) + '%') : '-'],
-				['Cache seo-cache', hs && hs.cache ? fmtSize(hs.cache.bytes_used) + ' / ' + fmtSize(data.technical?.storage_model?.local_cache_max_bytes) + ' · ' + fmt(hs.cache.files) + ' file' : '-'],
-				['Cakupan hosting', hs ? (hs.root_mode === 'account' ? 'Seluruh akun' : 'Docroot') : '-'],
-				['Scan hosting', hs && hs.updated_at ? hs.updated_at + ' · ' + fmt(hs.age_seconds) + ' dtk lalu' + (hs.stale ? ' (stale)' : '') : '-'],
+				['S3 sisa', s3 ? fmtSize(s3.remaining_bytes) : 'Tidak diketahui'],
+			];
+			if (hs) {
+				const scopeLabel = hs.root_mode === 'account' ? 'Seluruh akun' : 'Docroot';
+				techRows.push(
+					['Hosting terpakai (' + scopeLabel + ')', fmtSize(hs.bytes_used) + ' / ' + (hs.limit_bytes > 0 ? fmtSize(hs.limit_bytes) : 'n/a') + ' · ' + (hs.percent_used === null ? 'n/a' : fmt(hs.percent_used) + '%')],
+					['Inode hosting', fmt(hs.inodes_used) + ' / ' + (hs.inode_limit > 0 ? fmt(hs.inode_limit) : 'n/a') + ' · ' + (hs.inode_percent_used === null ? 'n/a' : fmt(hs.inode_percent_used) + '%')],
+					['Cache seo-cache', hs.cache ? fmtSize(hs.cache.bytes_used) + ' / ' + fmtSize(data.technical?.storage_model?.local_cache_max_bytes) + ' · ' + fmt(hs.cache.files) + ' file' : '-'],
+					['Scan hosting', hs.updated_at ? hs.updated_at + ' · ' + fmt(hs.age_seconds) + ' dtk lalu' + (hs.stale ? ' (stale)' : '') : '-']
+				);
+			}
+			techRows.push(
+				['Modul Mentoring', mm ? (mm.available ? 'Aktif (' + mm.mode + ')' : 'Tidak ditemukan') : '-'],
 				['Sitemap', sm.type === 'dynamic' ? 'Dinamis · ' + fmt(sm.url_count) + ' URL · ' + fmt(sm.blog_post_count) + ' artikel · lastmod ' + (sm.lastmod_newest || '-') + ' · robots ' + (sm.declared_in_robots ? '✓' : '✗') : 'Tidak diketahui'],
 				['HTTPS', data.technical?.https ? 'Aktif' : 'Belum'],
-				['Waktu respon server', (data.technical?.runtime_ms || '-') + ' ms'],
-			]);
+				['Waktu respon server', (data.technical?.runtime_ms || '-') + ' ms']
+			);
+			kvFill('kv-tech', techRows);
 			kvFill('kv-org', [
 				['Pembaruan konten (agenda + blog)', fmt(data.org_specific?.agenda_updates)],
+				['Artikel blog', fmt(data.org_specific?.blog_posts_published) + ' terbit · ' + fmt(data.org_specific?.blog_posts_archived) + ' arsip'],
 				['Blog dibuka (total)', fmt(data.org_specific?.blog_views_total)],
 				['Kunjungan halaman utama', fmt(data.org_specific?.home_views)],
 			]);

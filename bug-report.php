@@ -9,22 +9,35 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/security_helper.php';
+
+$bugReportFail = static function (int $status, string $msg): never {
+    if (ukmi_is_browser_document_request()) {
+        header('Content-Type: text/html; charset=utf-8');
+        ukmi_respond_error($status, false, [
+            'headline' => 'Endpoint API Bug Report',
+            'message' => $msg . ' (' . $status . ')',
+            'subdesc' => 'Endpoint ini hanya menerima request API (POST JSON) dari formulir laporan bug di situs UKMI POLMED.',
+        ]);
+    }
+    http_response_code($status);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['ok' => false, 'error' => $msg]);
+    exit;
+};
+
 header('Content-Type: application/json; charset=utf-8');
 header('X-Content-Type-Options: nosniff');
 header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
-    http_response_code(405);
-    echo json_encode(['ok' => false, 'error' => 'Method not allowed.']);
-    exit;
+    $bugReportFail(405, 'Method not allowed.');
 }
 
 $rawBody = file_get_contents('php://input');
 $data = json_decode(is_string($rawBody) ? $rawBody : '', true);
 if (!is_array($data)) {
-    http_response_code(400);
-    echo json_encode(['ok' => false, 'error' => 'Payload JSON tidak valid.']);
-    exit;
+    $bugReportFail(400, 'Payload JSON tidak valid.');
 }
 
 // Honeypot check: diam-diam tolak bot yang mengisi field tersembunyi
@@ -54,12 +67,7 @@ if (is_file($rateFile)) {
     }
 }
 if (count($timestamps) >= $maxReq) {
-    http_response_code(429);
-    echo json_encode([
-        'ok' => false,
-        'error' => 'Terlalu banyak laporan dalam waktu singkat. Coba lagi beberapa menit lagi.',
-    ]);
-    exit;
+    $bugReportFail(429, 'Terlalu banyak laporan dalam waktu singkat. Coba lagi beberapa menit lagi.');
 }
 $timestamps[] = $now;
 @file_put_contents($rateFile, json_encode($timestamps), LOCK_EX);
@@ -92,12 +100,7 @@ if (isset($data['js_errors']) && is_array($data['js_errors'])) {
 }
 
 if ($title === '' || $description === '') {
-    http_response_code(422);
-    echo json_encode([
-        'ok' => false,
-        'error' => 'Judul bug dan deskripsi wajib diisi.',
-    ]);
-    exit;
+    $bugReportFail(422, 'Judul bug dan deskripsi wajib diisi.');
 }
 
 // Susun body Markdown untuk GitHub Issue

@@ -1,20 +1,6 @@
 <?php
 require_once __DIR__ . '/store.php';
-function e($value)
-{
-    return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
-}
-
-function makeSlug($text)
-{
-    $text = strtolower((string) $text);
-    $text = preg_replace('/[^a-z0-9]+/', '-', $text);
-    $text = trim((string) $text, '-');
-    if ($text === '') {
-        $text = 'faq-' . substr(sha1((string) microtime(true)), 0, 8);
-    }
-    return $text;
-}
+require_once __DIR__ . '/html_helper.php';
 
 function normalizeFaqTimestamp($value)
 {

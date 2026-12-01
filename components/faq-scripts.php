@@ -1,3 +1,4 @@
+    <script src="/components/pdfjs-loader.js"></script>
     <script>
     (function () {
         const links = Array.from(document.querySelectorAll('.faq-link'));
@@ -105,39 +106,7 @@
             docsDiffEl.hidden = true;
         };
 
-        let pdfJsPromise = null;
-        const loadPdfJs = () => {
-            if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
-            if (pdfJsPromise) return pdfJsPromise;
-            pdfJsPromise = new Promise((resolve, reject) => {
-                const script = document.createElement('script');
-                script.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
-                script.onload = () => {
-                    if (window.pdfjsLib) {
-                        window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-                        resolve(window.pdfjsLib);
-                    } else {
-                        reject(new Error('pdf.js gagal dimuat'));
-                    }
-                };
-                script.onerror = () => reject(new Error('Gagal memuat pdf.js'));
-                document.head.appendChild(script);
-            });
-            return pdfJsPromise;
-        };
-
-        const extractPdfTextFromBuffer = async (buf) => {
-            const pdfjsLib = await loadPdfJs();
-            const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
-            const pages = [];
-            for (let p = 1; p <= pdf.numPages; p++) {
-                const page = await pdf.getPage(p);
-                const content = await page.getTextContent();
-                const pageText = content.items.map((item) => item.str || '').join(' ').replace(/\s+/g, ' ').trim();
-                if (pageText) pages.push(pageText);
-            }
-            return pages.join('\n');
-        };
+        const extractPdfTextFromBuffer = async (buf) => (await window.ukmiExtractPdfText(buf)).text;
 
         const normalizeCompareText = (txt) => String(txt || '').replace(/\r\n?/g, '\n').replace(/[ \t]+/g, ' ').trim();
 

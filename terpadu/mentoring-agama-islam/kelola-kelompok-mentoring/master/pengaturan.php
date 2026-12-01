@@ -132,8 +132,12 @@ $findBlocker = static function (array $master, string $tipe, string $id): ?strin
 // ---------------------------------------------------------------------------
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $isSingle) {
     if (!AdminAuth::verifyCsrfToken()) {
-        http_response_code(403);
-        die('Token CSRF tidak valid atau sesi kedaluwarsa. Muat ulang halaman lalu coba lagi.');
+        ukmi_respond_error(403, false, [
+            'headline' => 'Token CSRF Tidak Valid',
+            'message' => 'Token CSRF tidak valid atau sesi kedaluwarsa (403)',
+            'subdesc' => 'Muat ulang halaman Data Master lalu coba kirim ulang formulir.',
+            'actions' => [['label' => '← Kembali ke Data Master', 'href' => mentoring_base_path(__DIR__), 'style' => 'primary']],
+        ]);
     }
     $action = (string)($_POST['action'] ?? '');
 
@@ -954,7 +958,7 @@ if ($record !== null) {
     <?php endif; ?>
 </div>
 
-<script src="<?= $h($appBase) ?>public/assets/js/modal.js?v=3"></script>
+<script src="<?= $h($appBase) ?>public/assets/js/modal.js?v=4"></script>
 <script>
 function openDeleteModal() {
     const modal = document.getElementById('delete-modal');

@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/security_helper.php';
 require_once __DIR__ . '/authors_helper.php';
 require_once __DIR__ . '/assessments_helper.php';
 require_once __DIR__ . '/s3_helper.php';
@@ -52,10 +53,7 @@ foreach ($posts as $p) {
 }
 $posts = array_values($activePosts);
 
-function e($value)
-{
-	return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
-}
+require_once __DIR__ . '/html_helper.php';
 
 function render_local_time($raw): string
 {
@@ -161,6 +159,7 @@ $posts = array_map(function ($post) use ($baseUrl) {
 	$imageData = '';
 	$image = trim((string) ($post['image'] ?? ''));
 	if ($image !== '') {
+		$image = preg_replace('#^https?://(?:www\.)?(?:ukmipolmed\.my\.id|ukmipolmed\.xo\.je)/foto(?:\.php)?(\?.*)$#i', '/foto$1', $image) ?? $image;
 		if (stripos($image, 'data:') === 0) {
 			// Render apa adanya; migrasi media dilakukan sekali via migrate_s3.
 			$imageData = $image;
@@ -378,8 +377,16 @@ if (is_array($config) && !empty($config['fb_app_id'])) {
 
 $isNotFound = ($filterSlug !== '' && empty($posts));
 $isSearch = ($query !== '');
-if ($isNotFound && !headers_sent()) {
-	http_response_code(404);
+if ($isNotFound && !headers_sent() && function_exists('ukmi_respond_error')) {
+	ukmi_respond_error(404, false, [
+		'headline' => 'Artikel Tidak Ditemukan',
+		'message' => 'Artikel yang kamu cari tidak ditemukan atau sudah diarsipkan (404)',
+		'subdesc' => 'Periksa kembali alamat tautan atau jelajahi artikel lainnya di Blog UKMI POLMED.',
+		'actions' => [
+			['label' => '← Jelajahi Blog', 'href' => '/blog', 'style' => 'primary'],
+			['label' => 'Beranda', 'href' => '/', 'style' => 'secondary'],
+		],
+	]);
 }
 $metaRobots = ($isNotFound || $isSearch)
 	? 'noindex, follow'
@@ -438,7 +445,7 @@ if ($filterSlug !== '' && count($posts) === 1) {
 	<link rel="icon" type="image/png" sizes="16x16" href="/logo-ukmi.png">
 	<link rel="apple-touch-icon" sizes="180x180" href="/logo-ukmi.png">
 	<meta name="theme-color" content="#0f172a">
-	<script src="/components/ui-modal.js"></script>
+	<script src="/components/ui-modal.js?v=2"></script>
 	<meta name="description" content="<?php echo e($metaDesc); ?>">
 	<meta name="keywords" content="blog UKMI POLMED, kegiatan UKMI POLMED, berita dakwah kampus Medan, mentoring Islam POLMED">
 	<meta name="robots" content="<?php echo e($metaRobots); ?>">

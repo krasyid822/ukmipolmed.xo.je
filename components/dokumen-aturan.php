@@ -298,6 +298,7 @@ $regulationDocsList = is_array($config['regulation_docs'] ?? null) ? $config['re
 		<?php endif; ?>
 	</div>
 </div>
+<script src="/components/pdfjs-loader.js"></script>
 <script>
 (function () {
 	const form = document.getElementById('regulation-docs-form');
@@ -307,43 +308,7 @@ $regulationDocsList = is_array($config['regulation_docs'] ?? null) ? $config['re
 
 	const AI_OCR_PROMPT = 'Ekstrak seluruh isi teks dari dokumen PDF yang saya lampirkan secara utuh, presisi, dan apa adanya. Pertahankan urutan halaman, bab, pasal, ayat, dan paragraf. Jangan meringkas, jangan mengubah kata, dan jangan menambahkan komentar pembuka atau penutup.';
 
-	let pdfJsPromise = null;
-	const loadPdfJs = () => {
-		if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
-		if (pdfJsPromise) return pdfJsPromise;
-		pdfJsPromise = new Promise((resolve, reject) => {
-			const script = document.createElement('script');
-			script.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
-			script.onload = () => {
-				if (window.pdfjsLib) {
-					window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-					resolve(window.pdfjsLib);
-				} else {
-					reject(new Error('pdf.js gagal dimuat'));
-				}
-			};
-			script.onerror = () => reject(new Error('Gagal memuat pdf.js'));
-			document.head.appendChild(script);
-		});
-		return pdfJsPromise;
-	};
-
-	const extractPdfText = async (file) => {
-		const pdfjsLib = await loadPdfJs();
-		const buf = await file.arrayBuffer();
-		const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
-		const pages = [];
-		for (let p = 1; p <= pdf.numPages; p++) {
-			const page = await pdf.getPage(p);
-			const content = await page.getTextContent();
-			const pageText = content.items.map((item) => item.str || '').join(' ').replace(/\s+/g, ' ').trim();
-			if (pageText) pages.push(pageText);
-		}
-		return {
-			numPages: pdf.numPages,
-			text: pages.join('\n'),
-		};
-	};
+	const extractPdfText = async (file) => window.ukmiExtractPdfText(await file.arrayBuffer());
 
 	const bindCard = (card) => {
 		const fileInput = card.querySelector('input[name="regulation_pdf[]"]');

@@ -1,4 +1,5 @@
 <?php
+require_once dirname(__DIR__) . '/security_helper.php';
 require_once __DIR__ . '/../store.php';
 require_once __DIR__ . '/../s3_gc_helper.php';
 
@@ -1034,6 +1035,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'uploa
 	header('X-Content-Type-Options: nosniff');
 
 	$fail = function (string $msg, int $code = 400) {
+		if (function_exists('ukmi_is_browser_document_request') && ukmi_is_browser_document_request()) {
+			header('Content-Type: text/html; charset=utf-8');
+			ukmi_respond_error($code, false, [
+				'headline' => 'Endpoint API Komentar Blog',
+				'message' => $msg . ' (' . $code . ')',
+				'subdesc' => 'Endpoint ini hanya digunakan oleh sistem komentar artikel blog UKMI POLMED.',
+				'actions' => [
+					['label' => '← Jelajahi Blog', 'href' => '/blog', 'style' => 'primary'],
+					['label' => 'Beranda', 'href' => '/', 'style' => 'secondary'],
+				],
+			]);
+		}
 		http_response_code($code);
 		echo json_encode(['ok' => false, 'error' => $msg], JSON_UNESCAPED_UNICODE);
 		exit;

@@ -1,3 +1,4 @@
+<script src="/components/pdfjs-loader.js"></script>
 <script>
 (function () {
     const VOTER_KEY = 'ukmi_ks_voter';
@@ -33,26 +34,7 @@
         setCookie(VOTER_KEY, token);
     }
 
-    let pdfJsPromise = null;
-    function loadPdfJs() {
-        if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
-        if (pdfJsPromise) return pdfJsPromise;
-        pdfJsPromise = new Promise((resolve, reject) => {
-            const script = document.createElement('script');
-            script.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
-            script.onload = () => {
-                if (window.pdfjsLib) {
-                    window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-                    resolve(window.pdfjsLib);
-                } else {
-                    reject(new Error('pdf.js gagal dimuat'));
-                }
-            };
-            script.onerror = () => reject(new Error('Gagal memuat pdf.js'));
-            document.head.appendChild(script);
-        });
-        return pdfJsPromise;
-    }
+    const loadPdfJs = () => window.ukmiLoadPdfJs();
 
     function drawHighlight(canvas, rects, activeRect = null) {
         if (!canvas) return;
@@ -100,10 +82,22 @@
     const docFields = document.getElementById('ks-doc-fields');
     const docSelect = document.getElementById('ks-doc-select');
     const docSection = document.getElementById('ks-doc-section');
+    const docSectionField = document.getElementById('ks-doc-section-field');
+    const docQuoteField = document.getElementById('ks-doc-quote-field');
+    const docSectionChips = document.getElementById('ks-doc-section-chips');
     const pdfPicker = document.getElementById('ks-pdf-picker');
-    const modeRadios = Array.from(document.querySelectorAll('input[name="post_mode"]'));
+    const postModeInput = document.getElementById('ks-post-mode');
+    const defaultPostMode = (postModeInput && postModeInput.value === 'umum') ? 'umum' : 'aturan';
 
     if (toggleBtn && composerCard) {
+        const ksHeader = toggleBtn.closest('.ks-header');
+        const applyToggleVisual = (isOpen) => {
+            toggleBtn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+            toggleBtn.classList.toggle('is-open', isOpen);
+            toggleBtn.textContent = isOpen ? '× Tutup Form' : '+ Buat Postingan';
+            if (ksHeader) ksHeader.classList.toggle('is-composer-open', isOpen);
+        };
+
         const setComposerOpen = (open, sourceEl = null) => {
             const shouldOpen = Boolean(open);
             const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -150,6 +144,7 @@
                 }
 
                 const transition = document.startViewTransition(() => {
+                    applyToggleVisual(shouldOpen);
                     if (shouldOpen) {
                         anchorEl.style.viewTransitionName = '';
                         composerCard.hidden = false;
@@ -179,6 +174,7 @@
                 return;
             }
 
+            applyToggleVisual(shouldOpen);
             composerCard.hidden = !shouldOpen;
             runFallbackReveal();
             if (shouldOpen) {
@@ -214,6 +210,8 @@
     const composerTitleEl = document.getElementById('ks-composer-title');
     const formActionInput = document.getElementById('ks-form-action');
     const editPostIdInput = document.getElementById('ks-edit-post-id');
+    const parentPostIdInput = document.getElementById('ks-parent-post-id');
+    const parentContextEl = document.getElementById('ks-parent-context');
     const submitBtnEl = document.getElementById('ks-submit-btn');
     const authorInput = document.getElementById('ks-author');
     const titleInput = document.getElementById('ks-title');
@@ -224,15 +222,19 @@
     function resetComposerToCreateMode() {
         if (formActionInput) formActionInput.value = 'create_post';
         if (editPostIdInput) editPostIdInput.value = '';
+        if (parentPostIdInput) parentPostIdInput.value = '';
+        if (parentContextEl) {
+            parentContextEl.textContent = '';
+            parentContextEl.hidden = true;
+        }
         if (composerTitleEl) composerTitleEl.textContent = 'Buat Postingan Kotak Saran';
         if (submitBtnEl) submitBtnEl.textContent = 'Kirim Postingan';
-        modeRadios.forEach((r) => {
-            r.disabled = false;
-        });
+        if (postModeInput) postModeInput.value = defaultPostMode;
         if (authorInput) authorInput.value = '';
         if (titleInput) titleInput.value = '';
         if (bodyInput) bodyInput.value = '';
         if (docSection) docSection.value = '';
+        renderDocSectionChips();
         if (docQuote) docQuote.value = '';
         if (docSelect) docSelect.value = '';
         selectedDocs.length = 0;
@@ -243,13 +245,22 @@
     }
 
     function syncModeUI() {
-        const selected = modeRadios.find((r) => r.checked);
-        const isAturan = !selected || selected.value === 'aturan';
+        const isAturan = !postModeInput || postModeInput.value === 'aturan';
+        const isSubPost = Boolean(parentPostIdInput && parentPostIdInput.value.trim() !== '');
+        const hasSelectedDoc = selectedDocs.length > 0;
+        const showDocDetailFields = isAturan && hasSelectedDoc;
         if (docFields) docFields.hidden = !isAturan;
-        if (docSelect) docSelect.required = isAturan && selectedDocs.length === 0;
-        if (docSection) docSection.required = isAturan;
+        if (docSelect) docSelect.required = false;
+        if (docSectionField) docSectionField.hidden = !showDocDetailFields;
+        if (docQuoteField) docQuoteField.hidden = !showDocDetailFields;
+        if (docSection) {
+            docSection.disabled = !showDocDetailFields;
+            docSection.required = showDocDetailFields && !isSubPost;
+        }
+        if (docQuote) {
+            docQuote.disabled = !showDocDetailFields;
+        }
     }
-    modeRadios.forEach((r) => r.addEventListener('change', syncModeUI));
     syncModeUI();
 
     // Composer PDF + Highlighter + Search
@@ -312,7 +323,7 @@
             const curHl = getActiveHighlight();
             docQuoteLabel.textContent = curHl
                 ? ('Kutipan Teks — Sorotan #' + (activeHighlightIdx + 1) + ' (Hal. ' + curHl.page + ', opsional)')
-                : 'Kutipan Teks yang Dimaksud (opsional)';
+                : 'Kutipan Teks yang Dimaksud';
         }
 
         if (highlightsJsonInput) {
@@ -428,6 +439,57 @@
         return list;
     }
 
+    function parseDocSections(raw) {
+        return String(raw || '').split(/[,;]+/).map((s) => s.trim()).filter(Boolean);
+    }
+
+    function renderDocSectionChips() {
+        if (!docSectionChips || !docSection) return;
+        const parts = parseDocSections(docSection.value);
+        if (parts.length < 2) {
+            docSectionChips.innerHTML = '';
+            docSectionChips.hidden = true;
+            return;
+        }
+        docSectionChips.hidden = false;
+        docSectionChips.innerHTML = '';
+
+        const label = document.createElement('span');
+        label.className = 'ks-section-chips-label';
+        label.textContent = parts.length + ' bagian terdeteksi:';
+        docSectionChips.appendChild(label);
+
+        parts.forEach((part, idx) => {
+            const chip = document.createElement('span');
+            chip.className = 'ks-section-chip';
+
+            const text = document.createElement('span');
+            text.textContent = part;
+            chip.appendChild(text);
+
+            const rm = document.createElement('button');
+            rm.type = 'button';
+            rm.className = 'ks-section-chip-remove';
+            rm.setAttribute('aria-label', 'Hapus bagian ' + part);
+            rm.textContent = '×';
+            rm.addEventListener('click', () => {
+                const nextParts = parts.filter((_, i) => i !== idx);
+                docSection.value = nextParts.join(', ');
+                renderDocSectionChips();
+                saveActiveDocState();
+            });
+            chip.appendChild(rm);
+            docSectionChips.appendChild(chip);
+        });
+    }
+
+    if (docSection) {
+        docSection.addEventListener('input', () => {
+            renderDocSectionChips();
+            saveActiveDocState();
+        });
+    }
+
     function saveActiveDocState() {
         if (!activeDocId) return;
         const item = selectedDocs.find((d) => d.doc_id === activeDocId);
@@ -479,6 +541,7 @@
         activeDocId = docId;
         if (docSelect) docSelect.value = docId;
         if (docSection) docSection.value = item.section || '';
+        renderDocSectionChips();
         if (docQuote) docQuote.value = item.quote || '';
         await loadComposerDoc(docId);
         composerHighlights = [];
@@ -539,6 +602,7 @@
             }
             if (docSelect) docSelect.value = '';
             if (docSection) docSection.value = '';
+            renderDocSectionChips();
             if (docQuote) docQuote.value = '';
             loadComposerDoc('');
         }
@@ -770,25 +834,38 @@
         const createForm = createVoterInput.closest('form');
         createForm?.addEventListener('submit', (ev) => {
             createVoterInput.value = ensureVoterToken();
-            const selected = modeRadios.find((r) => r.checked);
-            const isAturan = !selected || selected.value === 'aturan';
+            const isAturan = !postModeInput || postModeInput.value === 'aturan';
+            const isSubPost = Boolean(parentPostIdInput && parentPostIdInput.value.trim() !== '');
             if (isAturan) {
                 saveActiveDocState();
                 if (selectedDocs.length === 0 && docSelect && docSelect.value) {
                     addDocSelection(docSelect.value);
                     saveActiveDocState();
                 }
-                const missingSection = selectedDocs.find((d) => !d.section || d.section.trim() === '');
-                if (missingSection) {
+                if (!isSubPost && selectedDocs.length === 0) {
                     ev.preventDefault();
-                    activateDoc(missingSection.doc_id);
                     if (typeof window.uiAlert === 'function') {
-                        window.uiAlert('Bagian / Pasal / Ayat pada "' + missingSection.doc_title + '" wajib diisi.');
+                        window.uiAlert('Dokumen Aturan wajib dipilih terlebih dahulu.');
+                    }
+                    const focusTarget = docSelect?.parentElement?.querySelector('input, button, [tabindex]') || docSelect;
+                    if (focusTarget && typeof focusTarget.focus === 'function') {
+                        focusTarget.focus();
                     }
                     return;
                 }
+                if (!isSubPost || selectedDocs.length > 0) {
+                    const missingSection = selectedDocs.find((d) => !d.section || d.section.trim() === '');
+                    if (missingSection) {
+                        ev.preventDefault();
+                        activateDoc(missingSection.doc_id);
+                        if (typeof window.uiAlert === 'function') {
+                            window.uiAlert('Bagian / Pasal / Ayat pada "' + missingSection.doc_title + '" wajib diisi.');
+                        }
+                        return;
+                    }
+                }
                 if (docRefsJsonInput) {
-                    docRefsJsonInput.value = JSON.stringify(selectedDocs);
+                    docRefsJsonInput.value = selectedDocs.length > 0 ? JSON.stringify(selectedDocs) : '';
                 }
             } else if (docRefsJsonInput) {
                 docRefsJsonInput.value = '';
@@ -816,6 +893,91 @@
         });
     }
 
+    const ksComputeLcsOps = (a, b) => {
+        const m = a.length;
+        const n = b.length;
+        const dp = Array.from({ length: m + 1 }, () => new Int32Array(n + 1));
+        for (let i = 1; i <= m; i++) {
+            for (let j = 1; j <= n; j++) {
+                if (a[i - 1] === b[j - 1]) {
+                    dp[i][j] = dp[i - 1][j - 1] + 1;
+                } else {
+                    dp[i][j] = dp[i - 1][j] >= dp[i][j - 1] ? dp[i - 1][j] : dp[i][j - 1];
+                }
+            }
+        }
+        const ops = [];
+        let i = m;
+        let j = n;
+        while (i > 0 || j > 0) {
+            if (i > 0 && j > 0 && a[i - 1] === b[j - 1]) {
+                ops.push({ type: 'equal', text: a[i - 1] });
+                i--;
+                j--;
+            } else if (j > 0 && (i === 0 || dp[i][j - 1] >= dp[i - 1][j])) {
+                ops.push({ type: 'ins', text: b[j - 1] });
+                j--;
+            } else {
+                ops.push({ type: 'del', text: a[i - 1] });
+                i--;
+            }
+        }
+        ops.reverse();
+        return ops;
+    };
+
+    const ksRenderTextDiff = (container, oldStr, newStr) => {
+        const oldText = String(oldStr || '');
+        const newText = String(newStr || '');
+        if (oldText === newText) {
+            container.textContent = newText;
+            return;
+        }
+        let a = oldText.match(/\S+|\s+/g) || [];
+        let b = newText.match(/\S+|\s+/g) || [];
+        if (a.length + b.length > 1200) {
+            a = oldText.split(/(\n)/);
+            b = newText.split(/(\n)/);
+        }
+        const ops = ksComputeLcsOps(a, b);
+        for (let k = 0; k < ops.length; k++) {
+            const op = ops[k];
+            if (op.type === 'equal') {
+                container.appendChild(document.createTextNode(op.text));
+            } else if (op.type === 'del') {
+                const del = document.createElement('del');
+                del.className = 'ks-diff-del';
+                del.textContent = op.text;
+                container.appendChild(del);
+            } else {
+                const ins = document.createElement('ins');
+                ins.className = 'ks-diff-ins';
+                ins.textContent = op.text;
+                container.appendChild(ins);
+            }
+        }
+    };
+
+    const ksDocRefKey = (ref) => {
+        if (!ref) return '';
+        return (ref.doc_title || '') + '|' + (ref.page || 1) + '|' + (ref.section || '') + '|' + (ref.quote || '');
+    };
+
+    const ksAppendDocRef = (container, ref, diffType) => {
+        if (!ref) return;
+        const docBadge = document.createElement('div');
+        docBadge.className = 'ks-doc-badge' + (diffType ? ' ks-diff-' + diffType : '');
+        const prefix = diffType === 'del' ? '− ' : (diffType === 'ins' ? '+ ' : '');
+        docBadge.textContent = prefix + (ref.doc_title || '') + ' · Hal. ' + (ref.page || 1) + (ref.section ? ' · ' + ref.section : '');
+        container.appendChild(docBadge);
+        if (ref.quote) {
+            const quoteEl = document.createElement('blockquote');
+            quoteEl.className = 'ks-quote' + (diffType ? ' ks-diff-' + diffType : '');
+            quoteEl.textContent = ref.quote;
+            container.appendChild(quoteEl);
+        }
+    };
+
     document.addEventListener('click', async (ev) => {
         const historyBtn = ev.target.closest('.ks-history-btn');
         if (historyBtn) {
@@ -838,7 +1000,23 @@
                     versions.push({ ...rev, isCurrent: false });
                 });
             }
+            if (versions.length > 1) {
+                const legend = document.createElement('div');
+                legend.className = 'ks-diff-legend';
+                const delTag = document.createElement('del');
+                delTag.className = 'ks-diff-del';
+                delTag.textContent = 'Dihapus';
+                const insTag = document.createElement('ins');
+                insTag.className = 'ks-diff-ins';
+                insTag.textContent = 'Ditambahkan';
+                legend.appendChild(delTag);
+                legend.appendChild(insTag);
+                historyList.appendChild(legend);
+            }
             versions.forEach((ver, idx) => {
+                const isInitial = idx === versions.length - 1;
+                const prev = isInitial ? null : versions[idx + 1];
+
                 const item = document.createElement('article');
                 item.className = 'ks-history-item' + (ver.isCurrent ? ' is-current' : '');
 
@@ -847,39 +1025,65 @@
 
                 const badge = document.createElement('span');
                 badge.className = 'ks-history-ver';
-                const labelSuffix = ver.isCurrent ? ' (Terbaru)' : (idx === versions.length - 1 ? ' (Awal)' : '');
+                const labelSuffix = ver.isCurrent ? ' (Terbaru)' : (isInitial ? ' (Awal)' : '');
                 badge.textContent = 'v' + (ver.version || 1) + labelSuffix;
                 head.appendChild(badge);
 
                 const meta = document.createElement('span');
-                meta.textContent = (ver.author || 'Anonim') + ' · ' + (ver.edited_at || '-');
+                const verAuthor = ver.author || 'Anonim';
+                const prevAuthor = prev ? (prev.author || 'Anonim') : verAuthor;
+                if (prev && prevAuthor !== verAuthor) {
+                    const delA = document.createElement('del');
+                    delA.className = 'ks-diff-del';
+                    delA.textContent = prevAuthor;
+                    const insA = document.createElement('ins');
+                    insA.className = 'ks-diff-ins';
+                    insA.textContent = verAuthor;
+                    meta.appendChild(delA);
+                    meta.appendChild(document.createTextNode(' → '));
+                    meta.appendChild(insA);
+                    meta.appendChild(document.createTextNode(' · ' + (ver.edited_at || '-')));
+                } else {
+                    meta.textContent = verAuthor + ' · ' + (ver.edited_at || '-');
+                }
                 head.appendChild(meta);
                 item.appendChild(head);
 
                 const titleEl = document.createElement('h3');
                 titleEl.className = 'ks-history-item-title';
-                titleEl.textContent = ver.title || '';
+                if (prev) {
+                    ksRenderTextDiff(titleEl, prev.title || '', ver.title || '');
+                } else {
+                    titleEl.textContent = ver.title || '';
+                }
                 item.appendChild(titleEl);
 
-                if (Array.isArray(ver.doc_refs) && ver.doc_refs.length > 0) {
-                    ver.doc_refs.forEach((ref) => {
-                        if (!ref) return;
-                        const docBadge = document.createElement('div');
-                        docBadge.className = 'ks-doc-badge';
-                        docBadge.textContent = (ref.doc_title || '') + ' · Hal. ' + (ref.page || 1) + (ref.section ? ' · ' + ref.section : '');
-                        item.appendChild(docBadge);
-                        if (ref.quote) {
-                            const quoteEl = document.createElement('blockquote');
-                            quoteEl.className = 'ks-quote';
-                            quoteEl.textContent = ref.quote;
-                            item.appendChild(quoteEl);
+                const verRefs = Array.isArray(ver.doc_refs) ? ver.doc_refs : [];
+                if (prev) {
+                    const prevRefs = Array.isArray(prev.doc_refs) ? prev.doc_refs : [];
+                    const prevKeys = new Set(prevRefs.map(ksDocRefKey));
+                    const verKeys = new Set(verRefs.map(ksDocRefKey));
+                    prevRefs.forEach((ref) => {
+                        if (ref && !verKeys.has(ksDocRefKey(ref))) {
+                            ksAppendDocRef(item, ref, 'del');
                         }
                     });
+                    verRefs.forEach((ref) => {
+                        if (ref) {
+                            ksAppendDocRef(item, ref, prevKeys.has(ksDocRefKey(ref)) ? '' : 'ins');
+                        }
+                    });
+                } else {
+                    verRefs.forEach((ref) => ksAppendDocRef(item, ref, ''));
                 }
 
                 const bodyEl = document.createElement('div');
                 bodyEl.className = 'ks-history-body';
-                bodyEl.textContent = ver.body || '';
+                if (prev) {
+                    ksRenderTextDiff(bodyEl, prev.body || '', ver.body || '');
+                } else {
+                    bodyEl.textContent = ver.body || '';
+                }
                 item.appendChild(bodyEl);
 
                 historyList.appendChild(item);
@@ -888,6 +1092,35 @@
                 historyModal.showModal();
             } else {
                 historyModal.setAttribute('open', '');
+            }
+            return;
+        }
+
+        const addSubBtn = ev.target.closest('.ks-add-subpost-btn');
+        if (addSubBtn) {
+            const parentId = addSubBtn.getAttribute('data-parent-id') || '';
+            const parentTitle = addSubBtn.getAttribute('data-parent-title') || '';
+            const parentAuthor = addSubBtn.getAttribute('data-parent-author') || '';
+            if (!parentId) return;
+
+            resetComposerToCreateMode();
+            if (parentPostIdInput) parentPostIdInput.value = parentId;
+            if (parentContextEl) {
+                parentContextEl.textContent = 'Menambahkan poin (sub-postingan) di dalam: "' + parentTitle + '" (Dokumen aturan bersifat opsional untuk poin)';
+                parentContextEl.hidden = false;
+            }
+            if (composerTitleEl) composerTitleEl.textContent = 'Tambah Poin di Dalam Postingan';
+            if (submitBtnEl) submitBtnEl.textContent = 'Kirim Poin';
+            if (postModeInput) postModeInput.value = 'aturan';
+            if (authorInput && parentAuthor && parentAuthor !== 'Anonim') {
+                authorInput.value = parentAuthor;
+            }
+            syncModeUI();
+            if (typeof window.__ksSetComposerOpen === 'function') {
+                window.__ksSetComposerOpen(true, addSubBtn);
+            } else if (composerCard) {
+                composerCard.hidden = false;
+                composerCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
             }
             return;
         }
@@ -905,14 +1138,21 @@
 
             if (formActionInput) formActionInput.value = 'update_post';
             if (editPostIdInput) editPostIdInput.value = postData.id;
-            if (composerTitleEl) composerTitleEl.textContent = 'Edit Postingan Kotak Saran';
+            if (parentPostIdInput) parentPostIdInput.value = postData.parent_id || '';
+            if (parentContextEl) {
+                if (postData.parent_id) {
+                    parentContextEl.textContent = 'Mengedit poin (sub-postingan)';
+                    parentContextEl.hidden = false;
+                } else {
+                    parentContextEl.textContent = '';
+                    parentContextEl.hidden = true;
+                }
+            }
+            if (composerTitleEl) composerTitleEl.textContent = postData.parent_id ? 'Edit Poin Postingan' : 'Edit Postingan Kotak Saran';
             if (submitBtnEl) submitBtnEl.textContent = 'Simpan Perubahan';
 
             const cat = postData.category === 'umum' ? 'umum' : 'aturan';
-            modeRadios.forEach((r) => {
-                r.checked = (r.value === cat);
-                r.disabled = true;
-            });
+            if (postModeInput) postModeInput.value = cat;
 
             if (authorInput) authorInput.value = (postData.author && postData.author !== 'Anonim') ? postData.author : '';
             if (titleInput) titleInput.value = postData.title || '';
@@ -956,6 +1196,7 @@
             } else {
                 if (docSelect) docSelect.value = '';
                 if (docSection) docSection.value = '';
+                renderDocSectionChips();
                 if (docQuote) docQuote.value = '';
                 loadComposerDoc('');
             }
@@ -991,7 +1232,7 @@
                 cancelBtn.disabled = false;
                 return;
             }
-            const card = cancelBtn.closest('.ks-card');
+            const card = cancelBtn.closest('.ks-subpost-card, .ks-card');
             if (card) {
                 card.classList.add('is-removing');
                 setTimeout(() => card.remove(), 220);
@@ -1063,7 +1304,8 @@
             triggerPop(btn, 'is-voted-pop');
             triggerPop(scoreEl, 'is-score-pop');
 
-            const card = col.closest('.ks-card-aturan');
+            const isSubVote = Boolean(col.closest('.ks-subpost-card'));
+            const card = isSubVote ? null : col.closest('.ks-card-aturan');
             const feed = card ? card.closest('.ks-feed') : null;
             if (card) {
                 card.setAttribute('data-score', String(data.score));

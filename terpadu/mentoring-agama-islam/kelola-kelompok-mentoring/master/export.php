@@ -28,8 +28,14 @@ try {
 } catch (\Throwable $e) {
     error_log('Ekspor Excel gagal: ' . $e->getMessage());
     http_response_code(500);
-    header('Content-Type: text/plain; charset=utf-8');
-    echo 'Ekspor Excel gagal diproses. Silakan coba lagi.';
+    $errorPage = dirname(__DIR__, 4) . '/error.php';
+    if (is_file($errorPage)) {
+        $_GET['code'] = '500';
+        require $errorPage;
+    } else {
+        header('Content-Type: text/plain; charset=utf-8');
+        echo 'Ekspor Excel gagal diproses. Silakan coba lagi.';
+    }
     exit;
 }
 

@@ -15,21 +15,18 @@ $map = [
     'gif' => 'image/gif', 'webp' => 'image/webp', 'svg' => 'image/svg+xml',
 ];
 if ($key === '' || strpos($key, '..') !== false || !$allowed || !isset($map[$ext])) {
-    http_response_code(404);
-    exit;
+    ukmi_respond_error(404);
 }
 
 if (ukmi_rate_limit('foto', 120, 60)) {
-    http_response_code(429);
     header('Retry-After: 60');
-    exit;
+    ukmi_respond_error(429);
 }
 
 $res = s3_get_object($key);
 if (($res['code'] ?? 0) !== 200 || ($res['body'] ?? null) === null) {
-    http_response_code(404);
     header('Cache-Control: public, max-age=120');
-    exit;
+    ukmi_respond_error(404);
 }
 $body = $res['body'];
 

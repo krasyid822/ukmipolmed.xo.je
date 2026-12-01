@@ -91,22 +91,52 @@ class Config {
      * Ubah satu nilai konfigurasi dengan notasi titik (mis. "watobot.api_key").
      */
     public static function set(string $key, $value): bool {
-        $config = self::load();
-        $parts = explode('.', $key);
-        $cursor = &$config;
+        $configFile = self::getSecureDir() . '/default.json';
+        $updatedConfig = null;
 
-        foreach ($parts as $index => $part) {
-            if ($index === count($parts) - 1) {
-                $cursor[$part] = $value;
-                break;
+        $ok = JsonFile::withLock($configFile . '.lock', static function () use ($configFile, $key, $value, &$updatedConfig): bool {
+            $config = null;
+            if (is_file($configFile)) {
+                $raw = file_get_contents($configFile);
+                if (is_string($raw) && $raw !== '') {
+                    $decoded = json_decode($raw, true);
+                    if (is_array($decoded)) {
+                        $config = $decoded;
+                    }
+                }
             }
-            if (!isset($cursor[$part]) || !is_array($cursor[$part])) {
-                $cursor[$part] = [];
+            if ($config === null) {
+                $config = self::load();
             }
-            $cursor = &$cursor[$part];
+
+            $parts = explode('.', $key);
+            $cursor = &$config;
+
+            foreach ($parts as $index => $part) {
+                if ($index === count($parts) - 1) {
+                    $cursor[$part] = $value;
+                    break;
+                }
+                if (!isset($cursor[$part]) || !is_array($cursor[$part])) {
+                    $cursor[$part] = [];
+                }
+                $cursor = &$cursor[$part];
+            }
+            unset($cursor);
+
+            if (!JsonFile::writeAtomic($configFile, $config)) {
+                return false;
+            }
+
+            $updatedConfig = $config;
+            return true;
+        });
+
+        if ($ok && is_array($updatedConfig)) {
+            self::$config = $updatedConfig;
         }
 
-        return self::save($config);
+        return $ok;
     }
 
     public static function isProduction(): bool {

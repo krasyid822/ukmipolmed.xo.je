@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/security_helper.php';
 require_once __DIR__ . '/kotak_saran_store.php';
 
 function ks_e($value): string
@@ -24,6 +25,18 @@ function ks_wants_json(): bool
 
 function ks_json_response(array $payload, int $status = 200): void
 {
+    if ($status >= 400 && function_exists('ukmi_is_browser_document_request') && ukmi_is_browser_document_request()) {
+        $msg = (string) ($payload['error'] ?? $payload['message'] ?? 'Permintaan tidak dapat diproses.');
+        ukmi_respond_error($status, false, [
+            'headline' => 'Endpoint API Kotak Saran',
+            'message' => $msg . ' (' . $status . ')',
+            'subdesc' => 'Endpoint ini hanya menerima request dari halaman Kotak Saran UKMI POLMED.',
+            'actions' => [
+                ['label' => '← Buka Kotak Saran', 'href' => '/faq/kotak-saran', 'style' => 'primary'],
+                ['label' => 'Beranda', 'href' => '/', 'style' => 'secondary'],
+            ],
+        ]);
+    }
     http_response_code($status);
     header('Content-Type: application/json; charset=utf-8');
     header('X-Content-Type-Options: nosniff');
@@ -52,8 +65,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             $flashError = $msg;
         } else {
-            $mode = trim((string) ($_POST['post_mode'] ?? 'aturan'));
+            $parentId = trim((string) ($_POST['parent_id'] ?? ''));
+            $mode = $parentId !== '' ? 'aturan' : trim((string) ($_POST['post_mode'] ?? 'aturan'));
             $input = [
+                'parent_id' => $parentId,
                 'author' => $_POST['author'] ?? '',
                 'title' => $_POST['title'] ?? '',
                 'body' => $_POST['body'] ?? '',
@@ -95,8 +110,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $flashError = $msg;
         } else {
             $postId = trim((string) ($_POST['post_id'] ?? ''));
-            $mode = trim((string) ($_POST['post_mode'] ?? 'aturan'));
+            $parentId = trim((string) ($_POST['parent_id'] ?? ''));
+            $mode = $parentId !== '' ? 'aturan' : trim((string) ($_POST['post_mode'] ?? 'aturan'));
             $input = [
+                'parent_id' => $parentId,
                 'author' => $_POST['author'] ?? '',
                 'title' => $_POST['title'] ?? '',
                 'body' => $_POST['body'] ?? '',
@@ -267,6 +284,7 @@ $voterHash = ks_valid_voter_token($cookieVoter) ? ks_voter_hash($cookieVoter) : 
 $storeData = ks_read_store();
 $allPosts = $storeData['posts'] ?? [];
 $aturanPosts = [];
+$subPostsByParent = [];
 $umumPosts = [];
 
 foreach ($allPosts as $p) {
@@ -276,17 +294,41 @@ foreach ($allPosts as $p) {
     if (($p['category'] ?? '') === 'umum') {
         $umumPosts[] = $p;
     } else {
-        $aturanPosts[] = $p;
+        $parentId = trim((string) ($p['parent_id'] ?? ''));
+        if ($parentId !== '') {
+            if (!isset($subPostsByParent[$parentId])) {
+                $subPostsByParent[$parentId] = [];
+            }
+            $subPostsByParent[$parentId][] = $p;
+        } else {
+            $aturanPosts[] = $p;
+        }
     }
 }
+
+foreach ($subPostsByParent as $parentId => &$subList) {
+    usort($subList, static function (array $a, array $b): int {
+        return strcmp((string) ($a['created_at'] ?? ''), (string) ($b['created_at'] ?? ''));
+    });
+}
+unset($subList);
 
 $aturanTotalCount = count($aturanPosts);
 $umumTotalCount = count($umumPosts);
 
 if ($activeTab === 'aturan') {
     if ($searchQuery !== '') {
-        $aturanPosts = array_values(array_filter($aturanPosts, static function (array $p) use ($searchQuery): bool {
-            return ks_post_matches_query($p, $searchQuery);
+        $aturanPosts = array_values(array_filter($aturanPosts, static function (array $p) use ($searchQuery, $subPostsByParent): bool {
+            if (ks_post_matches_query($p, $searchQuery)) {
+                return true;
+            }
+            $pid = (string) ($p['id'] ?? '');
+            foreach ($subPostsByParent[$pid] ?? [] as $sub) {
+                if (ks_post_matches_query($sub, $searchQuery)) {
+                    return true;
+                }
+            }
+            return false;
         }));
     }
     usort($aturanPosts, static function (array $a, array $b) use ($voterHash, $sortMode): int {
@@ -336,35 +378,51 @@ function ks_render_comments(array $comments, string $postId, string $csrfToken, 
         $createdAt = ks_format_time($comment['created_at'] ?? '');
         $replies = (!empty($comment['replies']) && is_array($comment['replies'])) ? $comment['replies'] : [];
         ?>
-        <div class="ks-comment<?php echo $depth > 0 ? ' ks-comment-reply' : ''; ?>" id="comment-<?php echo ks_e($cid); ?>">
+        <div class="ks-comment<?php
+require_once __DIR__ . '/security_helper.php'; echo $depth > 0 ? ' ks-comment-reply' : ''; ?>" id="comment-<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($cid); ?>">
             <div class="ks-comment-head">
-                <strong class="ks-comment-author"><?php echo ks_e($author); ?></strong>
-                <span class="ks-comment-time"><?php echo ks_e($createdAt); ?></span>
+                <strong class="ks-comment-author"><?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($author); ?></strong>
+                <span class="ks-comment-time"><?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($createdAt); ?></span>
             </div>
-            <div class="ks-comment-body"><?php echo nl2br(ks_e($body)); ?></div>
-            <?php if ($depth < 3): ?>
+            <div class="ks-comment-body"><?php
+require_once __DIR__ . '/security_helper.php'; echo nl2br(ks_e($body)); ?></div>
+            <?php
+require_once __DIR__ . '/security_helper.php'; if ($depth < 3): ?>
                 <div class="ks-comment-actions">
-                    <button type="button" class="ks-reply-toggle" data-reply-target="<?php echo ks_e($cid); ?>">Balas</button>
+                    <button type="button" class="ks-reply-toggle" data-reply-target="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($cid); ?>">Balas</button>
                 </div>
-                <form class="ks-reply-form" data-ks-comment-form data-parent-id="<?php echo ks_e($cid); ?>" action="/faq/kotak-saran/umum" method="post" hidden>
-                    <input type="hidden" name="ks_csrf" value="<?php echo ks_e($csrfToken); ?>">
+                <form class="ks-reply-form" data-ks-comment-form data-parent-id="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($cid); ?>" action="/faq/kotak-saran/umum" method="post" hidden>
+                    <input type="hidden" name="ks_csrf" value="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($csrfToken); ?>">
                     <input type="hidden" name="action" value="add_comment">
-                    <input type="hidden" name="post_id" value="<?php echo ks_e($postId); ?>">
-                    <input type="hidden" name="parent_id" value="<?php echo ks_e($cid); ?>">
+                    <input type="hidden" name="post_id" value="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($postId); ?>">
+                    <input type="hidden" name="parent_id" value="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($cid); ?>">
                     <div class="ks-reply-row">
                         <input type="text" name="author" maxlength="60" placeholder="Nama (opsional)">
                         <input type="text" name="body" required minlength="2" maxlength="1500" placeholder="Tulis balasan...">
                         <button type="submit" class="ks-btn ks-btn-primary">Kirim</button>
                     </div>
                 </form>
-            <?php endif; ?>
-            <?php if (!empty($replies)): ?>
+            <?php
+require_once __DIR__ . '/security_helper.php'; endif; ?>
+            <?php
+require_once __DIR__ . '/security_helper.php'; if (!empty($replies)): ?>
                 <div class="ks-replies">
-                    <?php ks_render_comments($replies, $postId, $csrfToken, $depth + 1); ?>
+                    <?php
+require_once __DIR__ . '/security_helper.php'; ks_render_comments($replies, $postId, $csrfToken, $depth + 1); ?>
                 </div>
-            <?php endif; ?>
+            <?php
+require_once __DIR__ . '/security_helper.php'; endif; ?>
         </div>
         <?php
+require_once __DIR__ . '/security_helper.php';
     }
 }
 
@@ -417,23 +475,33 @@ $breadcrumbSchema = [
         });
     })();
     </script>
-    <title><?php echo ks_e($pageTitle); ?></title>
+    <title><?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($pageTitle); ?></title>
     <link rel="icon" type="image/png" href="/logo-ukmi.png">
-    <meta name="description" content="<?php echo ks_e($pageDescription); ?>">
+    <meta name="description" content="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($pageDescription); ?>">
     <meta name="robots" content="index, follow">
-    <link rel="canonical" href="<?php echo ks_e($ksUrl); ?>">
+    <link rel="canonical" href="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($ksUrl); ?>">
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="UKMI POLMED">
-    <meta property="og:title" content="<?php echo ks_e($pageTitle); ?>">
-    <meta property="og:description" content="<?php echo ks_e($pageDescription); ?>">
-    <meta property="og:url" content="<?php echo ks_e($ksUrl); ?>">
-    <meta property="og:image" content="<?php echo ks_e($logoUrl); ?>">
-    <script src="/components/ui-modal.js"></script>
-    <script type="application/ld+json"><?php echo json_encode($breadcrumbSchema, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_QUOT); ?></script>
-    <link rel="stylesheet" href="/style.css?v=<?php echo (int) @filemtime(__DIR__ . '/style.css'); ?>">
+    <meta property="og:title" content="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($pageTitle); ?>">
+    <meta property="og:description" content="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($pageDescription); ?>">
+    <meta property="og:url" content="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($ksUrl); ?>">
+    <meta property="og:image" content="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($logoUrl); ?>">
+    <script src="/components/ui-modal.js?v=2"></script>
+    <script type="application/ld+json"><?php
+require_once __DIR__ . '/security_helper.php'; echo json_encode($breadcrumbSchema, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_QUOT); ?></script>
+    <link rel="stylesheet" href="/style.css?v=<?php
+require_once __DIR__ . '/security_helper.php'; echo (int) @filemtime(__DIR__ . '/style.css'); ?>">
 </head>
 <body class="page-faq page-kotak-saran">
-    <?php require __DIR__ . '/components/loading-overlay.php'; ?>
+    <?php
+require_once __DIR__ . '/security_helper.php'; require __DIR__ . '/components/loading-overlay.php'; ?>
     <div class="wrap">
         <div class="topbar">
             <a href="/">Beranda</a>
@@ -441,56 +509,60 @@ $breadcrumbSchema = [
             <a href="/blog">Blog</a>
         </div>
 
+        <nav class="ks-tabs" aria-label="Kategori Kotak Saran">
+            <a href="/faq/kotak-saran" class="ks-tab<?php
+require_once __DIR__ . '/security_helper.php'; echo $activeTab === 'aturan' ? ' active' : ''; ?>">
+                Usulan Aturan
+                <span class="ks-tab-count"><?php
+require_once __DIR__ . '/security_helper.php'; echo $aturanTotalCount; ?></span>
+            </a>
+            <a href="/faq/kotak-saran/umum" class="ks-tab<?php
+require_once __DIR__ . '/security_helper.php'; echo $activeTab === 'umum' ? ' active' : ''; ?>">
+                Saran Umum
+                <span class="ks-tab-count"><?php
+require_once __DIR__ . '/security_helper.php'; echo $umumTotalCount; ?></span>
+            </a>
+        </nav>
+
         <div class="panel ks-shell">
             <header class="ks-header">
                 <div>
                     <h1>Kotak Saran UKMI POLMED</h1>
                     <p class="ks-subtitle">Saluran aspirasi terbuka untuk meninjau dokumen aturan UKMI yang sedang berlaku maupun menyampaikan saran umum.</p>
                 </div>
-                <button type="button" id="ks-toggle-composer" class="ks-btn ks-btn-primary">+ Buat Postingan</button>
+                <button type="button" id="ks-toggle-composer" class="ks-btn ks-btn-primary" aria-expanded="false" aria-controls="ks-composer-card">+ Buat Postingan</button>
             </header>
 
-            <nav class="ks-tabs" aria-label="Kategori Kotak Saran">
-                <a href="/faq/kotak-saran" class="ks-tab<?php echo $activeTab === 'aturan' ? ' active' : ''; ?>">
-                    Usulan Aturan (Dukung Naik / Turun)
-                    <span class="ks-tab-count"><?php echo $aturanTotalCount; ?></span>
-                </a>
-                <a href="/faq/kotak-saran/umum" class="ks-tab<?php echo $activeTab === 'umum' ? ' active' : ''; ?>">
-                    Saran Umum (Diskusi &amp; Komentar)
-                    <span class="ks-tab-count"><?php echo $umumTotalCount; ?></span>
-                </a>
-            </nav>
-
-            <?php if ($flashError !== ''): ?>
-                <div class="ks-alert ks-alert-error" role="alert"><?php echo ks_e($flashError); ?></div>
-            <?php endif; ?>
-            <?php if ($flashSuccess !== ''): ?>
-                <div class="ks-alert ks-alert-success" role="status"><?php echo ks_e($flashSuccess); ?></div>
-            <?php endif; ?>
+            <?php
+require_once __DIR__ . '/security_helper.php'; if ($flashError !== ''): ?>
+                <div class="ks-alert ks-alert-error" role="alert"><?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($flashError); ?></div>
+            <?php
+require_once __DIR__ . '/security_helper.php'; endif; ?>
+            <?php
+require_once __DIR__ . '/security_helper.php'; if ($flashSuccess !== ''): ?>
+                <div class="ks-alert ks-alert-success" role="status"><?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($flashSuccess); ?></div>
+            <?php
+require_once __DIR__ . '/security_helper.php'; endif; ?>
 
             <section id="ks-composer-card" class="ks-composer" hidden>
                 <h2 id="ks-composer-title">Buat Postingan Kotak Saran</h2>
+                <div id="ks-parent-context" class="ks-parent-context" hidden></div>
                 <form id="ks-post-form" action="/faq/kotak-saran" method="post">
-                    <input type="hidden" name="ks_csrf" value="<?php echo ks_e($csrfToken); ?>">
+                    <input type="hidden" name="ks_csrf" value="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($csrfToken); ?>">
                     <input type="hidden" name="action" id="ks-form-action" value="create_post">
                     <input type="hidden" name="post_id" id="ks-edit-post-id" value="">
+                    <input type="hidden" name="parent_id" id="ks-parent-post-id" value="">
                     <input type="hidden" name="voter_token" id="ks-create-voter-token" value="">
                     <input type="hidden" name="highlight_x" id="ks-hl-x" value="">
                     <input type="hidden" name="highlight_y" id="ks-hl-y" value="">
                     <input type="hidden" name="highlight_w" id="ks-hl-w" value="">
                     <input type="hidden" name="highlight_h" id="ks-hl-h" value="">
                     <input type="hidden" name="highlights_json" id="ks-highlights-json" value="">
-
-                    <div class="ks-mode-switch" role="radiogroup" aria-label="Jenis Postingan">
-                        <label class="ks-mode-option">
-                            <input type="radio" name="post_mode" value="aturan" <?php echo $activeTab === 'aturan' ? 'checked' : ''; ?>>
-                            <span><strong>Terkait Dokumen Aturan</strong> (Dukung Naik / Turun + Sorotan PDF)</span>
-                        </label>
-                        <label class="ks-mode-option">
-                            <input type="radio" name="post_mode" value="umum" <?php echo $activeTab === 'umum' ? 'checked' : ''; ?>>
-                            <span><strong>Saran Umum</strong> (Tanpa Dokumen — Diskusi &amp; Komentar)</span>
-                        </label>
-                    </div>
+                    <input type="hidden" name="post_mode" id="ks-post-mode" value="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($activeTab); ?>">
 
                     <div class="ks-form-grid">
                         <div class="ks-field">
@@ -503,27 +575,35 @@ $breadcrumbSchema = [
                         </div>
                     </div>
 
-                    <div id="ks-doc-fields" class="ks-doc-fields" <?php echo $activeTab === 'umum' ? 'hidden' : ''; ?>>
-                        <?php if (empty($regulationDocs)): ?>
+                    <div id="ks-doc-fields" class="ks-doc-fields" <?php
+require_once __DIR__ . '/security_helper.php'; echo $activeTab === 'umum' ? 'hidden' : ''; ?>>
+                        <?php
+require_once __DIR__ . '/security_helper.php'; if (empty($regulationDocs)): ?>
                             <div class="ks-alert ks-alert-error">Belum ada dokumen aturan UKMI yang diunggah oleh admin. Kamu tetap bisa mengirim Saran Umum.</div>
-                        <?php else: ?>
+                        <?php
+require_once __DIR__ . '/security_helper.php'; else: ?>
                             <div class="ks-form-grid">
                                 <div class="ks-field">
                                     <label for="ks-doc-select">Dokumen Aturan * (bisa pilih lebih dari satu)</label>
                                     <select id="ks-doc-select" name="doc_id">
                                         <option value="">-- Pilih Dokumen Aturan --</option>
-                                        <?php foreach ($regulationDocs as $doc): ?>
-                                            <option value="<?php echo ks_e($doc['id']); ?>">
-                                                <?php echo ks_e($doc['title'] . ($doc['period'] !== '' ? ' (' . $doc['period'] . ')' : '')); ?>
+                                        <?php
+require_once __DIR__ . '/security_helper.php'; foreach ($regulationDocs as $doc): ?>
+                                            <option value="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($doc['id']); ?>">
+                                                <?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($doc['title'] . ($doc['period'] !== '' ? ' (' . $doc['period'] . ')' : '')); ?>
                                             </option>
-                                        <?php endforeach; ?>
+                                        <?php
+require_once __DIR__ . '/security_helper.php'; endforeach; ?>
                                     </select>
                                     <div id="ks-selected-docs-list" class="ks-selected-docs-list" hidden></div>
                                     <input type="hidden" id="ks-doc-refs-json" name="doc_refs_json" value="">
                                 </div>
-                                <div class="ks-field">
+                                <div class="ks-field" id="ks-doc-section-field" hidden>
                                     <label for="ks-doc-section">Bagian / Pasal / Ayat *</label>
-                                    <input type="text" id="ks-doc-section" name="doc_section" maxlength="160" placeholder="Contoh: Bab III Pasal 7 Ayat 2">
+                                    <input type="text" id="ks-doc-section" name="doc_section" maxlength="160" placeholder="Contoh: Bab III Pasal 7 Ayat 2, Pasal 8 Ayat 1 (pisahkan dengan koma atau titik koma)">
+                                    <div id="ks-doc-section-chips" class="ks-section-chips" hidden aria-live="polite"></div>
                                 </div>
                             </div>
 
@@ -559,16 +639,17 @@ $breadcrumbSchema = [
                                 </div>
                             </div>
 
-                            <div class="ks-field">
-                                <label for="ks-doc-quote" id="ks-doc-quote-label">Kutipan Teks yang Dimaksud (opsional)</label>
-                                <textarea id="ks-doc-quote" name="doc_quote" rows="2" maxlength="3000" placeholder="Salin kalimat dari pasal/bagian tersebut jika perlu"></textarea>
+                            <div class="ks-field" id="ks-doc-quote-field" hidden>
+                                <label for="ks-doc-quote" id="ks-doc-quote-label">Kutipan Teks yang Dimaksud</label>
+                                <textarea id="ks-doc-quote" name="doc_quote" rows="4" maxlength="3000" placeholder="Jelaskan usulan perubahan teksnya: kalimat saat ini ingin diubah, ditambah, atau dihapus menjadi seperti apa (opsional)"></textarea>
                             </div>
-                        <?php endif; ?>
+                        <?php
+require_once __DIR__ . '/security_helper.php'; endif; ?>
                     </div>
 
                     <div class="ks-field">
-                        <label for="ks-body">Isi Usulan / Alasan Perubahan *</label>
-                        <textarea id="ks-body" name="body" rows="4" required minlength="5" maxlength="3000" placeholder="Jelaskan saran, alasan, atau usulan perbaikan secara jelas"></textarea>
+                        <label for="ks-body">Isi Usulan *</label>
+                        <textarea id="ks-body" name="body" rows="7" required minlength="5" maxlength="3000" placeholder="Paragraf 1 (Pertanyaan): Apa persoalan atau hal yang ingin dipertanyakan/dibahas?&#10;&#10;Paragraf 2 (Maksud): Apa maksud dan usulan konkret yang ingin disampaikan?&#10;&#10;Paragraf 3 (Kenapa): Mengapa usulan atau perubahan ini penting untuk dilakukan?"></textarea>
                     </div>
 
                     <div class="ks-form-actions">
@@ -578,66 +659,105 @@ $breadcrumbSchema = [
                 </form>
             </section>
 
-            <form class="ks-search-bar" action="<?php echo $activeTab === 'umum' ? '/faq/kotak-saran/umum' : '/faq/kotak-saran'; ?>" method="get" role="search" aria-label="Cari di Kotak Saran">
-                <input type="hidden" name="sort" value="<?php echo ks_e($sortMode); ?>">
-                <input type="search" id="ks-feed-search-input" name="q" aria-label="Cari postingan Kotak Saran" value="<?php echo ks_e($searchQuery); ?>" placeholder="Cari judul, isi, penulis<?php echo $activeTab === 'aturan' ? ', atau dokumen aturan' : ''; ?>..." autocomplete="off">
-                <?php if ($searchQuery !== ''): ?>
-                    <a href="<?php echo ks_e(ks_build_feed_url($activeTab, $sortMode)); ?>" class="ks-btn">Reset</a>
-                <?php endif; ?>
+            <form class="ks-search-bar" action="<?php
+require_once __DIR__ . '/security_helper.php'; echo $activeTab === 'umum' ? '/faq/kotak-saran/umum' : '/faq/kotak-saran'; ?>" method="get" role="search" aria-label="Cari di Kotak Saran">
+                <input type="hidden" name="sort" value="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($sortMode); ?>">
+                <input type="search" id="ks-feed-search-input" name="q" aria-label="Cari postingan Kotak Saran" value="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($searchQuery); ?>" placeholder="Cari judul, isi, penulis<?php
+require_once __DIR__ . '/security_helper.php'; echo $activeTab === 'aturan' ? ', atau dokumen aturan' : ''; ?>..." autocomplete="off">
+                <?php
+require_once __DIR__ . '/security_helper.php'; if ($searchQuery !== ''): ?>
+                    <a href="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e(ks_build_feed_url($activeTab, $sortMode)); ?>" class="ks-btn">Reset</a>
+                <?php
+require_once __DIR__ . '/security_helper.php'; endif; ?>
             </form>
 
-            <?php if ($activeTab === 'aturan'): ?>
+            <?php
+require_once __DIR__ . '/security_helper.php'; if ($activeTab === 'aturan'): ?>
                 <div class="ks-feed-controls">
                     <span class="ks-feed-info">Menampilkan usulan terkait dokumen aturan. Gunakan Dukung Naik / Turun untuk menyuarakan dukunganmu.</span>
                     <div class="ks-sort-links">
-                        <a href="<?php echo ks_e(ks_build_feed_url('aturan', 'latest', $searchQuery)); ?>" class="<?php echo $sortMode === 'latest' ? 'active' : ''; ?>">Terbaru</a>
-                        <a href="<?php echo ks_e(ks_build_feed_url('aturan', 'oldest', $searchQuery)); ?>" class="<?php echo $sortMode === 'oldest' ? 'active' : ''; ?>">Terlama</a>
-                        <a href="<?php echo ks_e(ks_build_feed_url('aturan', 'top', $searchQuery)); ?>" class="<?php echo $sortMode === 'top' ? 'active' : ''; ?>">Dukungan Tertinggi</a>
-                        <a href="<?php echo ks_e(ks_build_feed_url('aturan', 'lowest', $searchQuery)); ?>" class="<?php echo $sortMode === 'lowest' ? 'active' : ''; ?>">Dukungan Terendah</a>
+                        <a href="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e(ks_build_feed_url('aturan', 'latest', $searchQuery)); ?>" class="<?php
+require_once __DIR__ . '/security_helper.php'; echo $sortMode === 'latest' ? 'active' : ''; ?>">Terbaru</a>
+                        <a href="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e(ks_build_feed_url('aturan', 'oldest', $searchQuery)); ?>" class="<?php
+require_once __DIR__ . '/security_helper.php'; echo $sortMode === 'oldest' ? 'active' : ''; ?>">Terlama</a>
+                        <a href="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e(ks_build_feed_url('aturan', 'top', $searchQuery)); ?>" class="<?php
+require_once __DIR__ . '/security_helper.php'; echo $sortMode === 'top' ? 'active' : ''; ?>">Dukungan Tertinggi</a>
+                        <a href="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e(ks_build_feed_url('aturan', 'lowest', $searchQuery)); ?>" class="<?php
+require_once __DIR__ . '/security_helper.php'; echo $sortMode === 'lowest' ? 'active' : ''; ?>">Dukungan Terendah</a>
                     </div>
                 </div>
 
-                <div class="ks-feed" data-sort-mode="<?php echo ks_e($sortMode); ?>">
-                    <?php if (empty($aturanPosts)): ?>
+                <div class="ks-feed" data-sort-mode="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($sortMode); ?>">
+                    <?php
+require_once __DIR__ . '/security_helper.php'; if (empty($aturanPosts)): ?>
                         <div class="ks-empty">
-                            <?php if ($searchQuery !== ''): ?>
-                                Tidak ada usulan aturan yang cocok dengan pencarian "<?php echo ks_e($searchQuery); ?>".
-                            <?php else: ?>
-                                Belum ada usulan terkait dokumen aturan. Jadilah yang pertama mengusulkan!
-                            <?php endif; ?>
-                        </div>
-                    <?php else: ?>
-                        <div class="ks-empty" id="ks-search-empty" hidden>Tidak ada postingan yang cocok dengan pencarianmu.</div>
-                        <?php foreach ($aturanPosts as $post): ?>
                             <?php
+require_once __DIR__ . '/security_helper.php'; if ($searchQuery !== ''): ?>
+                                Tidak ada usulan aturan yang cocok dengan pencarian "<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($searchQuery); ?>".
+                            <?php
+require_once __DIR__ . '/security_helper.php'; else: ?>
+                                Belum ada usulan terkait dokumen aturan. Jadilah yang pertama mengusulkan!
+                            <?php
+require_once __DIR__ . '/security_helper.php'; endif; ?>
+                        </div>
+                    <?php
+require_once __DIR__ . '/security_helper.php'; else: ?>
+                        <div class="ks-empty" id="ks-search-empty" hidden>Tidak ada postingan yang cocok dengan pencarianmu.</div>
+                        <?php
+require_once __DIR__ . '/security_helper.php'; foreach ($aturanPosts as $post): ?>
+                            <?php
+require_once __DIR__ . '/security_helper.php';
                             $pid = (string) ($post['id'] ?? '');
                             $docRefs = ks_get_post_doc_refs($post);
                             $summary = ks_summarize_votes($post, $voterHash);
                             $isOwner = ks_is_post_owner($post, $voterHash);
                             $multiDoc = count($docRefs) > 1;
                             ?>
-                            <article class="ks-card ks-card-aturan" id="post-<?php echo ks_e($pid); ?>" data-score="<?php echo (int) $summary['score']; ?>" data-created="<?php echo ks_e($post['created_at'] ?? ''); ?>">
-                                <div class="ks-vote-col" data-post-id="<?php echo ks_e($pid); ?>">
-                                    <button type="button" class="ks-vote-btn ks-vote-up<?php echo $summary['my_vote'] === 'up' ? ' active' : ''; ?>" data-dir="up" aria-label="Dukung Naik" title="Dukung Naik">
+                            <article class="ks-card ks-card-aturan" id="post-<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($pid); ?>" data-score="<?php
+require_once __DIR__ . '/security_helper.php'; echo (int) $summary['score']; ?>" data-created="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($post['created_at'] ?? ''); ?>">
+                                <div class="ks-vote-col" data-post-id="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($pid); ?>">
+                                    <button type="button" class="ks-vote-btn ks-vote-up<?php
+require_once __DIR__ . '/security_helper.php'; echo $summary['my_vote'] === 'up' ? ' active' : ''; ?>" data-dir="up" aria-label="Dukung Naik" title="Dukung Naik">
                                         <span aria-hidden="true">&#9650;</span>
-                                        <span class="ks-vote-count" data-role="up"><?php echo (int) $summary['upvotes']; ?></span>
+                                        <span class="ks-vote-count" data-role="up"><?php
+require_once __DIR__ . '/security_helper.php'; echo (int) $summary['upvotes']; ?></span>
                                     </button>
-                                    <div class="ks-vote-score" data-role="score" title="Skor bersih"><?php echo (int) $summary['score']; ?></div>
-                                    <button type="button" class="ks-vote-btn ks-vote-down<?php echo $summary['my_vote'] === 'down' ? ' active' : ''; ?>" data-dir="down" aria-label="Dukung Turun" title="Dukung Turun">
+                                    <div class="ks-vote-score" data-role="score" title="Skor bersih"><?php
+require_once __DIR__ . '/security_helper.php'; echo (int) $summary['score']; ?></div>
+                                    <button type="button" class="ks-vote-btn ks-vote-down<?php
+require_once __DIR__ . '/security_helper.php'; echo $summary['my_vote'] === 'down' ? ' active' : ''; ?>" data-dir="down" aria-label="Dukung Turun" title="Dukung Turun">
                                         <span aria-hidden="true">&#9660;</span>
-                                        <span class="ks-vote-count" data-role="down"><?php echo (int) $summary['downvotes']; ?></span>
+                                        <span class="ks-vote-count" data-role="down"><?php
+require_once __DIR__ . '/security_helper.php'; echo (int) $summary['downvotes']; ?></span>
                                     </button>
                                 </div>
                                 <div class="ks-card-main">
                                     <div class="ks-card-meta">
-                                        <span class="ks-author"><?php echo ks_e($post['author'] ?? 'Anonim'); ?></span>
+                                        <span class="ks-author"><?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($post['author'] ?? 'Anonim'); ?></span>
                                         <span>&middot;</span>
-                                        <time><?php echo ks_e(ks_format_time($post['created_at'] ?? '')); ?></time>
+                                        <time><?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e(ks_format_time($post['created_at'] ?? '')); ?></time>
                                         <?php
+require_once __DIR__ . '/security_helper.php';
                                         $editHistory = (!empty($post['edit_history']) && is_array($post['edit_history'])) ? $post['edit_history'] : [];
                                         ?>
-                                        <?php if (!empty($editHistory)): ?>
+                                        <?php
+require_once __DIR__ . '/security_helper.php'; if (!empty($editHistory)): ?>
                                             <?php
+require_once __DIR__ . '/security_helper.php';
                                             $historyPayload = [
                                                 'current' => [
                                                     'version' => count($editHistory) + 1,
@@ -659,15 +779,23 @@ $breadcrumbSchema = [
                                                 }, ks_reconstruct_edit_history($post)),
                                             ];
                                             ?>
-                                            <button type="button" class="ks-edited-badge ks-history-btn" data-history-json="<?php echo ks_e(json_encode($historyPayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}'); ?>">(diedit &middot; <?php echo count($editHistory); ?> riwayat)</button>
-                                        <?php elseif (!empty($post['updated_at'])): ?>
+                                            <button type="button" class="ks-edited-badge ks-history-btn" data-history-json="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e(json_encode($historyPayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}'); ?>">(diedit &middot; <?php
+require_once __DIR__ . '/security_helper.php'; echo count($editHistory); ?> riwayat)</button>
+                                        <?php
+require_once __DIR__ . '/security_helper.php'; elseif (!empty($post['updated_at'])): ?>
                                             <span class="ks-edited-badge">(diedit)</span>
-                                        <?php endif; ?>
-                                        <?php if (!empty($post['approved'])): ?>
+                                        <?php
+require_once __DIR__ . '/security_helper.php'; endif; ?>
+                                        <?php
+require_once __DIR__ . '/security_helper.php'; if (!empty($post['approved'])): ?>
                                             <span class="ks-approved-badge">&#10003; Disetujui &amp; Diterapkan</span>
-                                        <?php endif; ?>
-                                        <?php if ($isOwner): ?>
+                                        <?php
+require_once __DIR__ . '/security_helper.php'; endif; ?>
+                                        <?php
+require_once __DIR__ . '/security_helper.php'; if ($isOwner): ?>
                                             <?php
+require_once __DIR__ . '/security_helper.php';
                                             $editPayload = [
                                                 'id' => $pid,
                                                 'category' => 'aturan',
@@ -677,16 +805,32 @@ $breadcrumbSchema = [
                                                 'doc_refs' => $docRefs,
                                             ];
                                             ?>
-                                            <button type="button" class="ks-btn ks-edit-post-btn" data-post-id="<?php echo ks_e($pid); ?>" data-post-json="<?php echo ks_e(json_encode($editPayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}'); ?>">Edit</button>
-                                            <button type="button" class="ks-btn ks-cancel-post-btn" data-post-id="<?php echo ks_e($pid); ?>">Batalkan</button>
-                                        <?php endif; ?>
-                                    </div>
-                                    <?php if (!empty($post['approved']) && !empty($post['approved_note'])): ?>
-                                        <div class="ks-approved-note">Catatan admin: <?php echo ks_e($post['approved_note']); ?></div>
-                                    <?php endif; ?>
-                                    <h2 class="ks-card-title"><?php echo ks_e($post['title'] ?? ''); ?></h2>
-                                    <?php foreach ($docRefs as $docRef): ?>
+                                            <button type="button" class="ks-btn ks-add-subpost-btn" data-parent-id="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($pid); ?>" data-parent-title="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($post['title'] ?? ''); ?>" data-parent-author="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($post['author'] ?? ''); ?>">+ Tambah Poin</button>
+                                            <span class="ks-owner-actions">
+                                                <button type="button" class="ks-btn ks-edit-post-btn" data-post-id="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($pid); ?>" data-post-json="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e(json_encode($editPayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}'); ?>">Edit</button>
+                                                <button type="button" class="ks-btn ks-cancel-post-btn" data-post-id="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($pid); ?>">Batalkan</button>
+                                            </span>
                                         <?php
+require_once __DIR__ . '/security_helper.php'; endif; ?>
+                                    </div>
+                                    <?php
+require_once __DIR__ . '/security_helper.php'; if (!empty($post['approved']) && !empty($post['approved_note'])): ?>
+                                        <div class="ks-approved-note">Catatan admin: <?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($post['approved_note']); ?></div>
+                                    <?php
+require_once __DIR__ . '/security_helper.php'; endif; ?>
+                                    <h2 class="ks-card-title"><?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($post['title'] ?? ''); ?></h2>
+                                    <?php
+require_once __DIR__ . '/security_helper.php'; foreach ($docRefs as $docRef): ?>
+                                        <?php
+require_once __DIR__ . '/security_helper.php';
                                         $highlightsList = [];
                                         if (!empty($docRef['highlights']) && is_array($docRef['highlights'])) {
                                             $highlightsList = $docRef['highlights'];
@@ -700,33 +844,51 @@ $breadcrumbSchema = [
                                         $pageLabel = !empty($hlPages) ? implode(', ', $hlPages) : (string) ((int) ($docRef['page'] ?? 1));
                                         ?>
                                         <div class="ks-doc-badge">
-                                            <span><strong><?php echo ks_e($docRef['doc_title'] ?? ''); ?></strong></span>
-                                            <span>&middot; Hal. <?php echo ks_e($pageLabel); ?></span>
-                                            <span>&middot; <?php echo ks_e($docRef['section'] ?? ''); ?></span>
+                                            <span><strong><?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($docRef['doc_title'] ?? ''); ?></strong></span>
+                                            <span>&middot; Hal. <?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($pageLabel); ?></span>
+                                            <span>&middot; <?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($docRef['section'] ?? ''); ?></span>
                                         </div>
                                         <?php
+require_once __DIR__ . '/security_helper.php';
                                         $hlQuotes = array_values(array_filter($highlightsList, static function (array $h): bool {
                                             return trim((string) ($h['quote'] ?? '')) !== '';
                                         }));
                                         ?>
-                                        <?php if (!empty($hlQuotes)): ?>
-                                            <?php foreach ($hlQuotes as $hq): ?>
-                                                <blockquote class="ks-quote"><strong>Hal. <?php echo (int) ($hq['page'] ?? 1); ?>:</strong> <?php echo ks_e($hq['quote']); ?></blockquote>
-                                            <?php endforeach; ?>
-                                        <?php elseif (!empty($docRef['quote'])): ?>
-                                            <blockquote class="ks-quote"><?php echo ks_e($docRef['quote']); ?></blockquote>
-                                        <?php endif; ?>
-                                    <?php endforeach; ?>
-                                    <div class="ks-card-body"><?php echo nl2br(ks_e($post['body'] ?? '')); ?></div>
+                                        <?php
+require_once __DIR__ . '/security_helper.php'; if (!empty($hlQuotes)): ?>
+                                            <?php
+require_once __DIR__ . '/security_helper.php'; foreach ($hlQuotes as $hq): ?>
+                                                <blockquote class="ks-quote"><strong>Hal. <?php
+require_once __DIR__ . '/security_helper.php'; echo (int) ($hq['page'] ?? 1); ?>:</strong> <?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($hq['quote']); ?></blockquote>
+                                            <?php
+require_once __DIR__ . '/security_helper.php'; endforeach; ?>
+                                        <?php
+require_once __DIR__ . '/security_helper.php'; elseif (!empty($docRef['quote'])): ?>
+                                            <blockquote class="ks-quote"><?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($docRef['quote']); ?></blockquote>
+                                        <?php
+require_once __DIR__ . '/security_helper.php'; endif; ?>
                                     <?php
+require_once __DIR__ . '/security_helper.php'; endforeach; ?>
+                                    <div class="ks-card-body"><?php
+require_once __DIR__ . '/security_helper.php'; echo nl2br(ks_e($post['body'] ?? '')); ?></div>
+                                    <?php
+require_once __DIR__ . '/security_helper.php';
                                     $previewRefs = array_values(array_filter($docRefs, static function (array $r): bool {
                                         return !empty($r['doc_id']);
                                     }));
                                     ?>
-                                    <?php if (!empty($previewRefs)): ?>
+                                    <?php
+require_once __DIR__ . '/security_helper.php'; if (!empty($previewRefs)): ?>
                                         <div class="ks-card-footer">
-                                            <?php foreach ($previewRefs as $docRef): ?>
+                                            <?php
+require_once __DIR__ . '/security_helper.php'; foreach ($previewRefs as $docRef): ?>
                                                 <?php
+require_once __DIR__ . '/security_helper.php';
                                                 $hlJson = json_encode($docRef['highlight'] ?? null, JSON_UNESCAPED_SLASHES);
                                                 $highlightsList = [];
                                                 if (!empty($docRef['highlights']) && is_array($docRef['highlights'])) {
@@ -739,66 +901,324 @@ $breadcrumbSchema = [
                                                 <button
                                                     type="button"
                                                     class="ks-btn ks-preview-btn"
-                                                    data-doc-id="<?php echo ks_e($docRef['doc_id']); ?>"
-                                                    data-doc-title="<?php echo ks_e($docRef['doc_title'] ?? ''); ?>"
-                                                    data-doc-page="<?php echo (int) ($docRef['page'] ?? 1); ?>"
-                                                    data-doc-section="<?php echo ks_e($docRef['section'] ?? ''); ?>"
-                                                    data-doc-quote="<?php echo ks_e($docRef['quote'] ?? ''); ?>"
-                                                    data-doc-highlight="<?php echo ks_e($hlJson ?: 'null'); ?>"
-                                                    data-doc-highlights="<?php echo ks_e($hlsJson ?: '[]'); ?>"
+                                                    data-doc-id="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($docRef['doc_id']); ?>"
+                                                    data-doc-title="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($docRef['doc_title'] ?? ''); ?>"
+                                                    data-doc-page="<?php
+require_once __DIR__ . '/security_helper.php'; echo (int) ($docRef['page'] ?? 1); ?>"
+                                                    data-doc-section="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($docRef['section'] ?? ''); ?>"
+                                                    data-doc-quote="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($docRef['quote'] ?? ''); ?>"
+                                                    data-doc-highlight="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($hlJson ?: 'null'); ?>"
+                                                    data-doc-highlights="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($hlsJson ?: '[]'); ?>"
                                                 >
-                                                    Preview <?php echo $multiDoc ? ks_e($docRef['doc_title'] ?? 'Dokumen') : 'Dokumen &amp; Sorotan'; ?>
+                                                    Preview <?php
+require_once __DIR__ . '/security_helper.php'; echo $multiDoc ? ks_e($docRef['doc_title'] ?? 'Dokumen') : 'Dokumen &amp; Sorotan'; ?>
                                                 </button>
-                                            <?php endforeach; ?>
+                                            <?php
+require_once __DIR__ . '/security_helper.php'; endforeach; ?>
                                         </div>
-                                    <?php endif; ?>
+                                    <?php
+require_once __DIR__ . '/security_helper.php'; endif; ?>
+                                    <?php
+require_once __DIR__ . '/security_helper.php'; $subPosts = $subPostsByParent[$pid] ?? []; ?>
+                                    <?php
+require_once __DIR__ . '/security_helper.php'; if (!empty($subPosts)): ?>
+                                        <section class="ks-subposts" aria-label="Poin usulan">
+                                            <div class="ks-subposts-header">Poin Usulan (<?php
+require_once __DIR__ . '/security_helper.php'; echo count($subPosts); ?>)</div>
+                                            <?php
+require_once __DIR__ . '/security_helper.php'; foreach ($subPosts as $subIdx => $subPost): ?>
+                                                <?php
+require_once __DIR__ . '/security_helper.php';
+                                                $spid = (string) ($subPost['id'] ?? '');
+                                                $poinNum = $subIdx + 1;
+                                                $subDocRefs = ks_get_post_doc_refs($subPost);
+                                                $subSummary = ks_summarize_votes($subPost, $voterHash);
+                                                $isSubOwner = ks_is_post_owner($subPost, $voterHash);
+                                                $subMultiDoc = count($subDocRefs) > 1;
+                                                $subEditHistory = (!empty($subPost['edit_history']) && is_array($subPost['edit_history'])) ? $subPost['edit_history'] : [];
+                                                ?>
+                                                <article class="ks-subpost-card" id="post-<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($spid); ?>">
+                                                    <div class="ks-vote-col" data-post-id="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($spid); ?>">
+                                                        <button type="button" class="ks-vote-btn ks-vote-up<?php
+require_once __DIR__ . '/security_helper.php'; echo $subSummary['my_vote'] === 'up' ? ' active' : ''; ?>" data-dir="up" aria-label="Dukung Naik" title="Dukung Naik">
+                                                            <span aria-hidden="true">&#9650;</span>
+                                                            <span class="ks-vote-count" data-role="up"><?php
+require_once __DIR__ . '/security_helper.php'; echo (int) $subSummary['upvotes']; ?></span>
+                                                        </button>
+                                                        <div class="ks-vote-score" data-role="score" title="Skor bersih"><?php
+require_once __DIR__ . '/security_helper.php'; echo (int) $subSummary['score']; ?></div>
+                                                        <button type="button" class="ks-vote-btn ks-vote-down<?php
+require_once __DIR__ . '/security_helper.php'; echo $subSummary['my_vote'] === 'down' ? ' active' : ''; ?>" data-dir="down" aria-label="Dukung Turun" title="Dukung Turun">
+                                                            <span aria-hidden="true">&#9660;</span>
+                                                            <span class="ks-vote-count" data-role="down"><?php
+require_once __DIR__ . '/security_helper.php'; echo (int) $subSummary['downvotes']; ?></span>
+                                                        </button>
+                                                    </div>
+                                                    <div class="ks-subpost-main">
+                                                        <div class="ks-card-meta">
+                                                            <span class="ks-poin-badge">Poin <?php
+require_once __DIR__ . '/security_helper.php'; echo $poinNum; ?></span>
+                                                            <span class="ks-author"><?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($subPost['author'] ?? 'Anonim'); ?></span>
+                                                            <span>&middot;</span>
+                                                            <time><?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e(ks_format_time($subPost['created_at'] ?? '')); ?></time>
+                                                            <?php
+require_once __DIR__ . '/security_helper.php'; if (!empty($subEditHistory)): ?>
+                                                                <?php
+require_once __DIR__ . '/security_helper.php';
+                                                                $subHistoryPayload = [
+                                                                    'current' => [
+                                                                        'version' => count($subEditHistory) + 1,
+                                                                        'edited_at' => ks_format_time($subPost['updated_at'] ?? ($subPost['created_at'] ?? '')),
+                                                                        'author' => (string) ($subPost['author'] ?? 'Anonim'),
+                                                                        'title' => (string) ($subPost['title'] ?? ''),
+                                                                        'body' => (string) ($subPost['body'] ?? ''),
+                                                                        'doc_refs' => $subDocRefs,
+                                                                    ],
+                                                                    'revisions' => array_map(static function (array $rev): array {
+                                                                        return [
+                                                                            'version' => (int) ($rev['version'] ?? 1),
+                                                                            'edited_at' => ks_format_time($rev['edited_at'] ?? ''),
+                                                                            'author' => (string) ($rev['author'] ?? 'Anonim'),
+                                                                            'title' => (string) ($rev['title'] ?? ''),
+                                                                            'body' => (string) ($rev['body'] ?? ''),
+                                                                            'doc_refs' => (!empty($rev['doc_refs']) && is_array($rev['doc_refs'])) ? $rev['doc_refs'] : [],
+                                                                        ];
+                                                                    }, ks_reconstruct_edit_history($subPost)),
+                                                                ];
+                                                                ?>
+                                                                <button type="button" class="ks-edited-badge ks-history-btn" data-history-json="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e(json_encode($subHistoryPayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}'); ?>">(diedit &middot; <?php
+require_once __DIR__ . '/security_helper.php'; echo count($subEditHistory); ?> riwayat)</button>
+                                                            <?php
+require_once __DIR__ . '/security_helper.php'; elseif (!empty($subPost['updated_at'])): ?>
+                                                                <span class="ks-edited-badge">(diedit)</span>
+                                                            <?php
+require_once __DIR__ . '/security_helper.php'; endif; ?>
+                                                            <?php
+require_once __DIR__ . '/security_helper.php'; if (!empty($subPost['approved'])): ?>
+                                                                <span class="ks-approved-badge">&#10003; Disetujui &amp; Diterapkan</span>
+                                                            <?php
+require_once __DIR__ . '/security_helper.php'; endif; ?>
+                                                            <?php
+require_once __DIR__ . '/security_helper.php'; if ($isSubOwner): ?>
+                                                                <?php
+require_once __DIR__ . '/security_helper.php';
+                                                                $subEditPayload = [
+                                                                    'id' => $spid,
+                                                                    'parent_id' => $pid,
+                                                                    'category' => 'aturan',
+                                                                    'author' => (string) ($subPost['author'] ?? ''),
+                                                                    'title' => (string) ($subPost['title'] ?? ''),
+                                                                    'body' => (string) ($subPost['body'] ?? ''),
+                                                                    'doc_refs' => $subDocRefs,
+                                                                ];
+                                                                ?>
+                                                                <span class="ks-owner-actions">
+                                                                    <button type="button" class="ks-btn ks-edit-post-btn" data-post-id="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($spid); ?>" data-post-json="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e(json_encode($subEditPayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}'); ?>">Edit</button>
+                                                                    <button type="button" class="ks-btn ks-cancel-post-btn" data-post-id="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($spid); ?>">Batalkan</button>
+                                                                </span>
+                                                            <?php
+require_once __DIR__ . '/security_helper.php'; endif; ?>
+                                                        </div>
+                                                        <?php
+require_once __DIR__ . '/security_helper.php'; if (!empty($subPost['approved']) && !empty($subPost['approved_note'])): ?>
+                                                            <div class="ks-approved-note">Catatan admin: <?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($subPost['approved_note']); ?></div>
+                                                        <?php
+require_once __DIR__ . '/security_helper.php'; endif; ?>
+                                                        <h3 class="ks-subpost-title"><?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($subPost['title'] ?? ''); ?></h3>
+                                                        <?php
+require_once __DIR__ . '/security_helper.php'; foreach ($subDocRefs as $subDocRef): ?>
+                                                            <?php
+require_once __DIR__ . '/security_helper.php';
+                                                            $subHls = [];
+                                                            if (!empty($subDocRef['highlights']) && is_array($subDocRef['highlights'])) {
+                                                                $subHls = $subDocRef['highlights'];
+                                                            } elseif (!empty($subDocRef['highlight']) && is_array($subDocRef['highlight'])) {
+                                                                $subHls = [array_merge(['page' => (int) ($subDocRef['page'] ?? 1)], $subDocRef['highlight'])];
+                                                            }
+                                                            $subHlPages = array_values(array_unique(array_map(static function (array $h): int {
+                                                                return (int) ($h['page'] ?? 1);
+                                                            }, $subHls)));
+                                                            sort($subHlPages);
+                                                            $subPageLabel = !empty($subHlPages) ? implode(', ', $subHlPages) : (string) ((int) ($subDocRef['page'] ?? 1));
+                                                            ?>
+                                                            <div class="ks-doc-badge">
+                                                                <span><strong><?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($subDocRef['doc_title'] ?? ''); ?></strong></span>
+                                                                <span>&middot; Hal. <?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($subPageLabel); ?></span>
+                                                                <span>&middot; <?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($subDocRef['section'] ?? ''); ?></span>
+                                                            </div>
+                                                            <?php
+require_once __DIR__ . '/security_helper.php';
+                                                            $subHlQuotes = array_values(array_filter($subHls, static function (array $h): bool {
+                                                                return trim((string) ($h['quote'] ?? '')) !== '';
+                                                            }));
+                                                            ?>
+                                                            <?php
+require_once __DIR__ . '/security_helper.php'; if (!empty($subHlQuotes)): ?>
+                                                                <?php
+require_once __DIR__ . '/security_helper.php'; foreach ($subHlQuotes as $hq): ?>
+                                                                    <blockquote class="ks-quote"><strong>Hal. <?php
+require_once __DIR__ . '/security_helper.php'; echo (int) ($hq['page'] ?? 1); ?>:</strong> <?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($hq['quote']); ?></blockquote>
+                                                                <?php
+require_once __DIR__ . '/security_helper.php'; endforeach; ?>
+                                                            <?php
+require_once __DIR__ . '/security_helper.php'; elseif (!empty($subDocRef['quote'])): ?>
+                                                                <blockquote class="ks-quote"><?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($subDocRef['quote']); ?></blockquote>
+                                                            <?php
+require_once __DIR__ . '/security_helper.php'; endif; ?>
+                                                        <?php
+require_once __DIR__ . '/security_helper.php'; endforeach; ?>
+                                                        <div class="ks-card-body"><?php
+require_once __DIR__ . '/security_helper.php'; echo nl2br(ks_e($subPost['body'] ?? '')); ?></div>
+                                                        <?php
+require_once __DIR__ . '/security_helper.php';
+                                                        $subPreviewRefs = array_values(array_filter($subDocRefs, static function (array $r): bool {
+                                                            return !empty($r['doc_id']);
+                                                        }));
+                                                        ?>
+                                                        <?php
+require_once __DIR__ . '/security_helper.php'; if (!empty($subPreviewRefs)): ?>
+                                                            <div class="ks-card-footer">
+                                                                <?php
+require_once __DIR__ . '/security_helper.php'; foreach ($subPreviewRefs as $subDocRef): ?>
+                                                                    <?php
+require_once __DIR__ . '/security_helper.php';
+                                                                    $subHlJson = json_encode($subDocRef['highlight'] ?? null, JSON_UNESCAPED_SLASHES);
+                                                                    $subHls = [];
+                                                                    if (!empty($subDocRef['highlights']) && is_array($subDocRef['highlights'])) {
+                                                                        $subHls = $subDocRef['highlights'];
+                                                                    } elseif (!empty($subDocRef['highlight']) && is_array($subDocRef['highlight'])) {
+                                                                        $subHls = [array_merge(['page' => (int) ($subDocRef['page'] ?? 1)], $subDocRef['highlight'])];
+                                                                    }
+                                                                    $subHlsJson = json_encode($subHls, JSON_UNESCAPED_SLASHES);
+                                                                    ?>
+                                                                    <button
+                                                                        type="button"
+                                                                        class="ks-btn ks-preview-btn"
+                                                                        data-doc-id="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($subDocRef['doc_id']); ?>"
+                                                                        data-doc-title="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($subDocRef['doc_title'] ?? ''); ?>"
+                                                                        data-doc-page="<?php
+require_once __DIR__ . '/security_helper.php'; echo (int) ($subDocRef['page'] ?? 1); ?>"
+                                                                        data-doc-section="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($subDocRef['section'] ?? ''); ?>"
+                                                                        data-doc-quote="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($subDocRef['quote'] ?? ''); ?>"
+                                                                        data-doc-highlight="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($subHlJson ?: 'null'); ?>"
+                                                                        data-doc-highlights="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($subHlsJson ?: '[]'); ?>"
+                                                                    >
+                                                                        Preview <?php
+require_once __DIR__ . '/security_helper.php'; echo $subMultiDoc ? ks_e($subDocRef['doc_title'] ?? 'Dokumen') : 'Dokumen &amp; Sorotan'; ?>
+                                                                    </button>
+                                                                <?php
+require_once __DIR__ . '/security_helper.php'; endforeach; ?>
+                                                            </div>
+                                                        <?php
+require_once __DIR__ . '/security_helper.php'; endif; ?>
+                                                    </div>
+                                                </article>
+                                            <?php
+require_once __DIR__ . '/security_helper.php'; endforeach; ?>
+                                        </section>
+                                    <?php
+require_once __DIR__ . '/security_helper.php'; endif; ?>
                                 </div>
                             </article>
-                        <?php endforeach; ?>
-                    <?php endif; ?>
+                        <?php
+require_once __DIR__ . '/security_helper.php'; endforeach; ?>
+                    <?php
+require_once __DIR__ . '/security_helper.php'; endif; ?>
                 </div>
-            <?php else: ?>
+            <?php
+require_once __DIR__ . '/security_helper.php'; else: ?>
                 <div class="ks-feed-controls">
                     <span class="ks-feed-info">Saran umum yang tidak terkait dokumen aturan. Kamu dapat berdiskusi melalui komentar dan balasan.</span>
                     <div class="ks-sort-links">
-                        <a href="<?php echo ks_e(ks_build_feed_url('umum', 'latest', $searchQuery)); ?>" class="<?php echo $sortMode === 'latest' ? 'active' : ''; ?>">Terbaru</a>
-                        <a href="<?php echo ks_e(ks_build_feed_url('umum', 'oldest', $searchQuery)); ?>" class="<?php echo $sortMode === 'oldest' ? 'active' : ''; ?>">Terlama</a>
-                        <a href="<?php echo ks_e(ks_build_feed_url('umum', 'most_comments', $searchQuery)); ?>" class="<?php echo $sortMode === 'most_comments' ? 'active' : ''; ?>">Komentar Terbanyak</a>
-                        <a href="<?php echo ks_e(ks_build_feed_url('umum', 'least_comments', $searchQuery)); ?>" class="<?php echo $sortMode === 'least_comments' ? 'active' : ''; ?>">Komentar Tersedikit</a>
+                        <a href="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e(ks_build_feed_url('umum', 'latest', $searchQuery)); ?>" class="<?php
+require_once __DIR__ . '/security_helper.php'; echo $sortMode === 'latest' ? 'active' : ''; ?>">Terbaru</a>
+                        <a href="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e(ks_build_feed_url('umum', 'oldest', $searchQuery)); ?>" class="<?php
+require_once __DIR__ . '/security_helper.php'; echo $sortMode === 'oldest' ? 'active' : ''; ?>">Terlama</a>
+                        <a href="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e(ks_build_feed_url('umum', 'most_comments', $searchQuery)); ?>" class="<?php
+require_once __DIR__ . '/security_helper.php'; echo $sortMode === 'most_comments' ? 'active' : ''; ?>">Komentar Terbanyak</a>
+                        <a href="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e(ks_build_feed_url('umum', 'least_comments', $searchQuery)); ?>" class="<?php
+require_once __DIR__ . '/security_helper.php'; echo $sortMode === 'least_comments' ? 'active' : ''; ?>">Komentar Tersedikit</a>
                     </div>
                 </div>
 
-                <div class="ks-feed" data-sort-mode="<?php echo ks_e($sortMode); ?>">
-                    <?php if (empty($umumPosts)): ?>
+                <div class="ks-feed" data-sort-mode="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($sortMode); ?>">
+                    <?php
+require_once __DIR__ . '/security_helper.php'; if (empty($umumPosts)): ?>
                         <div class="ks-empty">
-                            <?php if ($searchQuery !== ''): ?>
-                                Tidak ada saran umum yang cocok dengan pencarian "<?php echo ks_e($searchQuery); ?>".
-                            <?php else: ?>
-                                Belum ada saran umum. Buat postingan baru untuk memulai diskusi!
-                            <?php endif; ?>
-                        </div>
-                    <?php else: ?>
-                        <div class="ks-empty" id="ks-search-empty" hidden>Tidak ada postingan yang cocok dengan pencarianmu.</div>
-                        <?php foreach ($umumPosts as $post): ?>
                             <?php
+require_once __DIR__ . '/security_helper.php'; if ($searchQuery !== ''): ?>
+                                Tidak ada saran umum yang cocok dengan pencarian "<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($searchQuery); ?>".
+                            <?php
+require_once __DIR__ . '/security_helper.php'; else: ?>
+                                Belum ada saran umum. Buat postingan baru untuk memulai diskusi!
+                            <?php
+require_once __DIR__ . '/security_helper.php'; endif; ?>
+                        </div>
+                    <?php
+require_once __DIR__ . '/security_helper.php'; else: ?>
+                        <div class="ks-empty" id="ks-search-empty" hidden>Tidak ada postingan yang cocok dengan pencarianmu.</div>
+                        <?php
+require_once __DIR__ . '/security_helper.php'; foreach ($umumPosts as $post): ?>
+                            <?php
+require_once __DIR__ . '/security_helper.php';
                             $pid = (string) ($post['id'] ?? '');
                             $comments = (!empty($post['comments']) && is_array($post['comments'])) ? $post['comments'] : [];
                             $commentCount = ks_count_comments($comments);
                             $isOwner = ks_is_post_owner($post, $voterHash);
                             ?>
-                            <article class="ks-card ks-card-umum" id="post-<?php echo ks_e($pid); ?>">
+                            <article class="ks-card ks-card-umum" id="post-<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($pid); ?>">
                                 <div class="ks-card-main">
                                     <div class="ks-card-meta">
-                                        <span class="ks-author"><?php echo ks_e($post['author'] ?? 'Anonim'); ?></span>
+                                        <span class="ks-author"><?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($post['author'] ?? 'Anonim'); ?></span>
                                         <span>&middot;</span>
-                                        <time><?php echo ks_e(ks_format_time($post['created_at'] ?? '')); ?></time>
+                                        <time><?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e(ks_format_time($post['created_at'] ?? '')); ?></time>
                                         <span>&middot;</span>
-                                        <span><?php echo $commentCount; ?> komentar</span>
+                                        <span><?php
+require_once __DIR__ . '/security_helper.php'; echo $commentCount; ?> komentar</span>
                                         <?php
+require_once __DIR__ . '/security_helper.php';
                                         $editHistory = (!empty($post['edit_history']) && is_array($post['edit_history'])) ? $post['edit_history'] : [];
                                         ?>
-                                        <?php if (!empty($editHistory)): ?>
+                                        <?php
+require_once __DIR__ . '/security_helper.php'; if (!empty($editHistory)): ?>
                                             <?php
+require_once __DIR__ . '/security_helper.php';
                                             $historyPayload = [
                                                 'current' => [
                                                     'version' => count($editHistory) + 1,
@@ -820,15 +1240,23 @@ $breadcrumbSchema = [
                                                 }, ks_reconstruct_edit_history($post)),
                                             ];
                                             ?>
-                                            <button type="button" class="ks-edited-badge ks-history-btn" data-history-json="<?php echo ks_e(json_encode($historyPayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}'); ?>">(diedit &middot; <?php echo count($editHistory); ?> riwayat)</button>
-                                        <?php elseif (!empty($post['updated_at'])): ?>
+                                            <button type="button" class="ks-edited-badge ks-history-btn" data-history-json="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e(json_encode($historyPayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}'); ?>">(diedit &middot; <?php
+require_once __DIR__ . '/security_helper.php'; echo count($editHistory); ?> riwayat)</button>
+                                        <?php
+require_once __DIR__ . '/security_helper.php'; elseif (!empty($post['updated_at'])): ?>
                                             <span class="ks-edited-badge">(diedit)</span>
-                                        <?php endif; ?>
-                                        <?php if (!empty($post['approved'])): ?>
+                                        <?php
+require_once __DIR__ . '/security_helper.php'; endif; ?>
+                                        <?php
+require_once __DIR__ . '/security_helper.php'; if (!empty($post['approved'])): ?>
                                             <span class="ks-approved-badge">&#10003; Disetujui &amp; Diterapkan</span>
-                                        <?php endif; ?>
-                                        <?php if ($isOwner): ?>
+                                        <?php
+require_once __DIR__ . '/security_helper.php'; endif; ?>
+                                        <?php
+require_once __DIR__ . '/security_helper.php'; if ($isOwner): ?>
                                             <?php
+require_once __DIR__ . '/security_helper.php';
                                             $editPayload = [
                                                 'id' => $pid,
                                                 'category' => 'umum',
@@ -838,22 +1266,36 @@ $breadcrumbSchema = [
                                                 'doc_refs' => [],
                                             ];
                                             ?>
-                                            <button type="button" class="ks-btn ks-edit-post-btn" data-post-id="<?php echo ks_e($pid); ?>" data-post-json="<?php echo ks_e(json_encode($editPayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}'); ?>">Edit</button>
-                                            <button type="button" class="ks-btn ks-cancel-post-btn" data-post-id="<?php echo ks_e($pid); ?>">Batalkan</button>
-                                        <?php endif; ?>
+                                            <span class="ks-owner-actions">
+                                                <button type="button" class="ks-btn ks-edit-post-btn" data-post-id="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($pid); ?>" data-post-json="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e(json_encode($editPayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}'); ?>">Edit</button>
+                                                <button type="button" class="ks-btn ks-cancel-post-btn" data-post-id="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($pid); ?>">Batalkan</button>
+                                            </span>
+                                        <?php
+require_once __DIR__ . '/security_helper.php'; endif; ?>
                                     </div>
-                                    <?php if (!empty($post['approved']) && !empty($post['approved_note'])): ?>
-                                        <div class="ks-approved-note">Catatan admin: <?php echo ks_e($post['approved_note']); ?></div>
-                                    <?php endif; ?>
-                                    <h2 class="ks-card-title"><?php echo ks_e($post['title'] ?? ''); ?></h2>
-                                    <div class="ks-card-body"><?php echo nl2br(ks_e($post['body'] ?? '')); ?></div>
+                                    <?php
+require_once __DIR__ . '/security_helper.php'; if (!empty($post['approved']) && !empty($post['approved_note'])): ?>
+                                        <div class="ks-approved-note">Catatan admin: <?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($post['approved_note']); ?></div>
+                                    <?php
+require_once __DIR__ . '/security_helper.php'; endif; ?>
+                                    <h2 class="ks-card-title"><?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($post['title'] ?? ''); ?></h2>
+                                    <div class="ks-card-body"><?php
+require_once __DIR__ . '/security_helper.php'; echo nl2br(ks_e($post['body'] ?? '')); ?></div>
 
                                     <section class="ks-comments-section" aria-label="Komentar">
-                                        <h3>Komentar (<?php echo $commentCount; ?>)</h3>
+                                        <h3>Komentar (<?php
+require_once __DIR__ . '/security_helper.php'; echo $commentCount; ?>)</h3>
                                         <form class="ks-comment-form" data-ks-comment-form action="/faq/kotak-saran/umum" method="post">
-                                            <input type="hidden" name="ks_csrf" value="<?php echo ks_e($csrfToken); ?>">
+                                            <input type="hidden" name="ks_csrf" value="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($csrfToken); ?>">
                                             <input type="hidden" name="action" value="add_comment">
-                                            <input type="hidden" name="post_id" value="<?php echo ks_e($pid); ?>">
+                                            <input type="hidden" name="post_id" value="<?php
+require_once __DIR__ . '/security_helper.php'; echo ks_e($pid); ?>">
                                             <div class="ks-comment-inputs">
                                                 <input type="text" name="author" maxlength="60" placeholder="Nama (opsional)">
                                                 <input type="text" name="body" required minlength="2" maxlength="1500" placeholder="Tulis komentar untuk saran ini...">
@@ -862,19 +1304,26 @@ $breadcrumbSchema = [
                                         </form>
 
                                         <div class="ks-comments-list">
-                                            <?php if (empty($comments)): ?>
+                                            <?php
+require_once __DIR__ . '/security_helper.php'; if (empty($comments)): ?>
                                                 <p class="ks-no-comments">Belum ada komentar. Jadilah yang pertama berkomentar.</p>
-                                            <?php else: ?>
-                                                <?php ks_render_comments($comments, $pid, $csrfToken); ?>
-                                            <?php endif; ?>
+                                            <?php
+require_once __DIR__ . '/security_helper.php'; else: ?>
+                                                <?php
+require_once __DIR__ . '/security_helper.php'; ks_render_comments($comments, $pid, $csrfToken); ?>
+                                            <?php
+require_once __DIR__ . '/security_helper.php'; endif; ?>
                                         </div>
                                     </section>
                                 </div>
                             </article>
-                        <?php endforeach; ?>
-                    <?php endif; ?>
+                        <?php
+require_once __DIR__ . '/security_helper.php'; endforeach; ?>
+                    <?php
+require_once __DIR__ . '/security_helper.php'; endif; ?>
                 </div>
-            <?php endif; ?>
+            <?php
+require_once __DIR__ . '/security_helper.php'; endif; ?>
         </div>
     </div>
 
@@ -926,15 +1375,20 @@ $breadcrumbSchema = [
     </dialog>
 
     <script>
-        window.__KS_CSRF__ = <?php echo json_encode($csrfToken); ?>;
+        window.__KS_CSRF__ = <?php
+require_once __DIR__ . '/security_helper.php'; echo json_encode($csrfToken); ?>;
     </script>
     <?php
+require_once __DIR__ . '/security_helper.php';
     $mentoringBaseUrl = is_dir(__DIR__ . '/terpadu/mai/mentoring')
         ? '/terpadu/mai/mentoring'
         : '/terpadu/mentoring-agama-islam/kelola-kelompok-mentoring';
     ?>
-    <script src="<?php echo htmlspecialchars($mentoringBaseUrl, ENT_QUOTES, 'UTF-8'); ?>/public/assets/js/searchable-select.js"></script>
-    <?php require __DIR__ . '/components/kotak-saran-scripts.php'; ?>
-    <?php require __DIR__ . '/components/bug-report-inject.php'; ?>
+    <script src="<?php
+require_once __DIR__ . '/security_helper.php'; echo htmlspecialchars($mentoringBaseUrl, ENT_QUOTES, 'UTF-8'); ?>/public/assets/js/searchable-select.js"></script>
+    <?php
+require_once __DIR__ . '/security_helper.php'; require __DIR__ . '/components/kotak-saran-scripts.php'; ?>
+    <?php
+require_once __DIR__ . '/security_helper.php'; require __DIR__ . '/components/bug-report-inject.php'; ?>
 </body>
 </html>

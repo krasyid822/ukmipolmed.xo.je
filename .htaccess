@@ -111,7 +111,23 @@ RewriteRule ^(.+?)/?$ $1.php [L,QSA]
     AddOutputFilterByType DEFLATE text/html text/css application/javascript application/json text/xml application/xml image/svg+xml
 </IfModule>
 
-# ── Custom 404 ──
+# ── Custom Error Pages ──
+ErrorDocument 400 /error?code=Salah%20minta%20nih%20(400)
+ErrorDocument 401 /error?code=Kita%20ga%20punya%20izin%20bre%20(401)
+ErrorDocument 403 /error?code=Waduh%20ga%20boleh%20masuk%20(403)
+ErrorDocument 404 /error?code=Apekah%20tak%20de%20siape%20siape%20(404)
+ErrorDocument 405 /error?code=Caranya%20kurang%20tepat%20nih%20(405)
+ErrorDocument 408 /error?code=Kelamaan%20nungguin%20kamu%20nih%20(408)
+ErrorDocument 410 /error?code=Sudah%20pindah%20permanen%20nih%20(410)
+ErrorDocument 413 /error?code=Kegedean%20muatannya%20bre%20(413)
+ErrorDocument 414 /error?code=Alamatnya%20kepanjangan%20nih%20(414)
+ErrorDocument 422 /error?code=Datanya%20belum%20valid%20nih%20(422)
+ErrorDocument 429 /error?code=Pelan-pelan%20bang%2C%20kebanyakan%20request%20(429)
+ErrorDocument 500 /error?code=Tidak.%20Rumah%20gweh%20(500)
+ErrorDocument 501 /error?code=Fiturnya%20belum%20tersedia%20nih%20(501)
+ErrorDocument 502 /error?code=Jalur%20ke%20server%20lagi%20nyangkut%20(502)
+ErrorDocument 503 /error?code=Loh%2C%20tadi%20rumah%20saya%20disini%20(503)
+ErrorDocument 504 /error?code=Server%20hulu%20kelamaan%20bales%20(504)
 
 # Block write/modify verbs to any JSON (hardens against PUT/POST/etc.)
 <FilesMatch "\.json$">

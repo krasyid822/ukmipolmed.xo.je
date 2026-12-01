@@ -1,3 +1,4 @@
+    <script src="/components/insight-helper.js"></script>
     <script>
         // Scroll-to-CTA helper, also reused by header.php.
         window.ukmiScrollToCta = function (targetId, sectionId) {
@@ -347,25 +348,7 @@
             }
         }
 
-        // Insight tracking for key interactions (deferred to avoid blocking main thread).
-        function sendInsight(name) {
-            if (!name) return;
-            if ('requestIdleCallback' in window) {
-                requestIdleCallback(() => {
-                    fetch('/status?event=' + encodeURIComponent(name), {
-                        method: 'POST',
-                        keepalive: true,
-                    }).catch(() => {});
-                });
-            } else {
-                setTimeout(() => {
-                    fetch('/status?event=' + encodeURIComponent(name), {
-                        method: 'POST',
-                        keepalive: true,
-                    }).catch(() => {});
-                }, 100);
-            }
-        }
+        const sendInsight = (name) => window.ukmiSendInsight && window.ukmiSendInsight(name);
 
         window.addEventListener('load', () => {
             sendInsight('home_view');

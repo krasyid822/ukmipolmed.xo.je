@@ -43,7 +43,7 @@ $__adminBodyClass = $__adminEarlyLoad
 	<link rel="shortcut icon" href="/logo-ukmi.png">
 	<meta name="theme-color" content="#0f172a">
 	<meta name="csrf-token" content="<?php echo htmlspecialchars(ukmi_csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
-	<script src="/components/ui-modal.js"></script>
+	<script src="/components/ui-modal.js?v=2"></script>
 	<script>
 		(function() {
 			const SCROLL_KEY = 'admin_scroll_y';

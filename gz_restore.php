@@ -7,6 +7,14 @@ header('Content-Type: text/plain; charset=utf-8');
 require_once __DIR__ . '/maintenance_guard.php';
 
 if (!maintenance_authorized()) {
+    if (function_exists('ukmi_is_browser_document_request') && ukmi_is_browser_document_request()) {
+        header('Content-Type: text/html; charset=utf-8');
+        ukmi_respond_error(403, false, [
+            'headline' => 'Akses Maintenance Ditolak',
+            'message' => 'Endpoint pemulihan deploy hanya untuk admin/maintenance terotorisasi (403)',
+            'subdesc' => 'Endpoint ini digunakan untuk fallback deploy otomatis dan tidak dapat diakses publik.',
+        ]);
+    }
     http_response_code(403);
     echo 'forbidden';
     exit;

@@ -167,7 +167,7 @@ $h = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
     </div>
 </div>
 
-<script src="../public/assets/js/modal.js?v=2"></script>
+<script src="../public/assets/js/modal.js?v=4"></script>
 <script>
 function buildCommands(apiKey) {
     const key = (apiKey || '').trim() || 'ISI_API_KEY_ANDA';

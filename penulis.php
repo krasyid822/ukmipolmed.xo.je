@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/security_helper.php';
 require_once __DIR__ . '/authors_helper.php';
 
 $u = isset($_GET['u']) ? trim((string) $_GET['u']) : '';
@@ -16,6 +17,17 @@ if ($isAdmin) {
 } else {
     $a = authors_find_by_username($u);
     if (!$a) {
+        if (function_exists('ukmi_respond_error')) {
+            ukmi_respond_error(404, false, [
+                'headline' => 'Profil Penulis Tidak Ditemukan',
+                'message' => 'Penulis yang kamu cari tidak terdaftar (404)',
+                'subdesc' => 'Kembali ke daftar artikel Blog UKMI POLMED untuk menemukan tulisan lainnya.',
+                'actions' => [
+                    ['label' => '← Jelajahi Blog', 'href' => '/blog', 'style' => 'primary'],
+                    ['label' => 'Beranda', 'href' => '/', 'style' => 'secondary'],
+                ],
+            ]);
+        }
         http_response_code(404);
         $author = null;
         $uid = '';

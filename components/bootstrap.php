@@ -1,7 +1,12 @@
 <?php
 if (!defined('UKMI_ADMIN_BOOTSTRAP')) {
 	http_response_code(404);
-	exit('Not found.');
+	$errorPage = dirname(__DIR__) . '/error.php';
+	if (is_file($errorPage)) {
+		$_GET['code'] = '404';
+		require $errorPage;
+	}
+	exit;
 }
 
 // Kegagalan bootstrap harus tetap menghasilkan halaman yang terbaca, termasuk
@@ -11,6 +16,17 @@ function admin_bootstrap_fail(string $message, int $status = 500): void
 	$safe = htmlspecialchars($message, ENT_QUOTES, 'UTF-8');
 	if (!headers_sent()) {
 		http_response_code($status);
+		$errorPage = dirname(__DIR__) . '/error.php';
+		if (is_file($errorPage)) {
+			$GLOBALS['UKMI_ERROR_OPTIONS'] = [
+				'status' => $status,
+				'headline' => 'Gagal Memuat Panel Admin',
+				'message' => $message . ' (' . $status . ')',
+				'subdesc' => 'Terjadi kendala saat inisialisasi panel admin UKMI POLMED.',
+			];
+			require $errorPage;
+			exit;
+		}
 		header('Content-Type: text/html; charset=utf-8');
 		echo '<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><title>Admin error</title></head><body style="margin:0;padding:24px;background:#0f172a;color:#e2e8f0;font-family:Segoe UI,Tahoma,sans-serif;"><p style="max-width:640px;padding:16px 18px;border:1px solid #f87171;border-radius:12px;background:rgba(248,113,113,0.12);color:#fecaca;">' . $safe . '</p></body></html>';
 	} else {
@@ -456,16 +472,7 @@ function bumpInsightEvent(string $event, string $insightPath): void
 	store_save_json($insightPath, $payload);
 }
 
-function makeSlug($text)
-{
-	$text = strtolower((string) $text);
-	$text = preg_replace('/[^a-z0-9]+/', '-', $text);
-	$text = trim((string) $text, '-');
-	if ($text === '') {
-		$text = 'post-' . substr(md5((string) microtime(true)), 0, 8);
-	}
-	return $text;
-}
+require_once dirname(__DIR__) . '/html_helper.php';
 
 function admin_recovery_key(array $defaultData): string
 {

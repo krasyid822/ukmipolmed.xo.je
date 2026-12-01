@@ -4,15 +4,13 @@ require_once __DIR__ . '/s3_helper.php';
 require_once __DIR__ . '/security_helper.php';
 
 if (ukmi_rate_limit('dokumen', 60, 60)) {
-    http_response_code(429);
     header('Retry-After: 60');
-    exit;
+    ukmi_respond_error(429);
 }
 
 $docId = trim((string) ($_GET['id'] ?? ''));
 if ($docId === '' || strpos($docId, "\0") !== false || !preg_match('/^[a-z0-9-]+$/', $docId)) {
-    http_response_code(404);
-    exit;
+    ukmi_respond_error(404);
 }
 
 $docs = [];
@@ -40,8 +38,7 @@ foreach ($docs as $item) {
 }
 
 if ($target === null) {
-    http_response_code(404);
-    exit;
+    ukmi_respond_error(404);
 }
 
 if ((string) ($_GET['text'] ?? '') === '1') {
@@ -53,8 +50,7 @@ if ((string) ($_GET['text'] ?? '') === '1') {
         || strpos($textKey, '..') !== false
         || $textExt !== 'txt'
     ) {
-        http_response_code(404);
-        exit;
+        ukmi_respond_error(404);
     }
 
     $textBody = null;
@@ -75,8 +71,7 @@ if ((string) ($_GET['text'] ?? '') === '1') {
     }
 
     if ($textBody === null) {
-        http_response_code(404);
-        exit;
+        ukmi_respond_error(404);
     }
 
     header('Content-Type: text/plain; charset=UTF-8');
@@ -94,8 +89,7 @@ if (
     || strpos($fileKey, '..') !== false
     || $ext !== 'pdf'
 ) {
-    http_response_code(404);
-    exit;
+    ukmi_respond_error(404);
 }
 
 $body = null;
@@ -116,8 +110,7 @@ if ($s3Prefix !== 'regulations/' && strpos($fileKey, $s3Prefix) === 0) {
 }
 
 if ($body === null || $body === '') {
-    http_response_code(404);
-    exit;
+    ukmi_respond_error(404);
 }
 
 $rawName = (string) ($target['file_name'] ?? ($docId . '.pdf'));

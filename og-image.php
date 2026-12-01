@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/store.php';
+require_once __DIR__ . '/security_helper.php';
 // og-image.php — Menyajikan gambar preview social media langsung dari data.json.
 // Mendukung gambar base64 (data URI) dan URL S3/foto tanpa file lokal.
 $slug = isset($_GET['slug']) ? trim((string) $_GET['slug']) : '';
@@ -12,7 +13,7 @@ function fallback_logo()
         header('Cache-Control: public, max-age=86400');
         readfile($logo);
     } else {
-        http_response_code(404);
+        ukmi_respond_error(404);
     }
     exit;
 }

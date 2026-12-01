@@ -276,85 +276,16 @@ class AdminAuth {
             return;
         }
 
-        if (!headers_sent()) {
-            http_response_code(403);
-            header('Content-Type: text/html; charset=utf-8');
-        }
-
         $appBase = \mentoring_base_path(Config::getAppDir());
         $masterUrl = rtrim($appBase, '/') . '/master/';
-        ?>
-<!DOCTYPE html>
-<html lang="id">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Akses Ditolak — Khusus Admin Penuh</title>
-    <link rel="icon" type="image/jpeg" href="../public/assets/img/favicon.jpeg">
-    <style>
-        * { box-sizing: border-box; }
-        body {
-            margin: 0;
-            min-height: 100vh;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            padding: 24px;
-            background: #0b1120;
-            color: #e2e8f0;
-            font-family: "Segoe UI", Tahoma, sans-serif;
-        }
-        .deny-card {
-            width: 100%;
-            max-width: 520px;
-            padding: 28px;
-            border: 1px solid #ef4444;
-            border-radius: 16px;
-            background: rgba(239, 68, 68, 0.08);
-        }
-        .deny-code {
-            display: inline-block;
-            margin-bottom: 12px;
-            padding: 4px 10px;
-            border-radius: 999px;
-            background: rgba(239, 68, 68, 0.18);
-            color: #fca5a5;
-            font-size: 0.75rem;
-            font-weight: 700;
-            letter-spacing: 0.06em;
-        }
-        h1 { margin: 0 0 10px; font-size: 1.4rem; color: #fecaca; }
-        p { margin: 0 0 12px; line-height: 1.6; font-size: 0.92rem; color: #cbd5e1; }
-        .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
-        a.btn {
-            display: inline-block;
-            padding: 10px 16px;
-            border-radius: 9px;
-            text-decoration: none;
-            font-size: 0.88rem;
-            font-weight: 600;
-            background: #ef4444;
-            color: #fff;
-        }
-    </style>
-</head>
-<body>
-<?php \mentoring_loading_overlay(); ?>
-    <div class="deny-card">
-        <span class="deny-code">403 · AKSES TERBATAS</span>
-        <h1>Fitur ini khusus Admin penuh</h1>
-        <p>
-            Fitur Backup Sistem dan Pemulihan / Rollback mempengaruhi seluruh data Ikhwan dan Akhwat,
-            sehingga hanya dapat diakses oleh akun Admin penuh.
-        </p>
-        <div class="actions">
-            <a class="btn" href="<?= htmlspecialchars($masterUrl, ENT_QUOTES) ?>">Kembali ke Data Master</a>
-        </div>
-    </div>
-</body>
-</html>
-        <?php
-        exit;
+        \ukmi_respond_error(403, false, [
+            'headline' => 'Fitur ini khusus Admin penuh',
+            'message' => 'Akses Ditolak — Khusus Admin Penuh (403)',
+            'subdesc' => 'Fitur Backup Sistem dan Pemulihan / Rollback mempengaruhi seluruh data Ikhwan dan Akhwat, sehingga hanya dapat diakses oleh akun Admin penuh.',
+            'actions' => [
+                ['label' => '← Kembali ke Data Master', 'href' => $masterUrl, 'style' => 'primary'],
+            ],
+        ]);
     }
 
     /**
@@ -365,93 +296,17 @@ class AdminAuth {
             return;
         }
 
-        if (!headers_sent()) {
-            http_response_code(403);
-            header('Content-Type: text/html; charset=utf-8');
-        }
-
         $loginUrl = '/login';
         $appRoot = \mentoring_base_path(Config::getAppDir());
-        ?>
-<!DOCTYPE html>
-<html lang="id">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Akses Ditolak — Data Master Mentoring</title>
-    <link rel="icon" type="image/jpeg" href="../public/assets/img/favicon.jpeg">
-    <style>
-        * { box-sizing: border-box; }
-        body {
-            margin: 0;
-            min-height: 100vh;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            padding: 24px;
-            background: #0b1120;
-            color: #e2e8f0;
-            font-family: "Segoe UI", Tahoma, sans-serif;
-        }
-        .deny-card {
-            width: 100%;
-            max-width: 520px;
-            padding: 28px;
-            border: 1px solid #ef4444;
-            border-radius: 16px;
-            background: rgba(239, 68, 68, 0.08);
-        }
-        .deny-code {
-            display: inline-block;
-            margin-bottom: 12px;
-            padding: 4px 10px;
-            border-radius: 999px;
-            background: rgba(239, 68, 68, 0.18);
-            color: #fca5a5;
-            font-size: 0.75rem;
-            font-weight: 700;
-            letter-spacing: 0.06em;
-        }
-        h1 { margin: 0 0 10px; font-size: 1.4rem; color: #fecaca; }
-        p { margin: 0 0 12px; line-height: 1.6; font-size: 0.92rem; color: #cbd5e1; }
-        .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
-        a.btn {
-            display: inline-block;
-            padding: 10px 16px;
-            border-radius: 9px;
-            text-decoration: none;
-            font-size: 0.88rem;
-            font-weight: 600;
-            background: #ef4444;
-            color: #fff;
-        }
-        a.btn.secondary { background: #1e293b; color: #cbd5e1; border: 1px solid #334155; }
-        small { color: #94a3b8; font-size: 0.78rem; }
-    </style>
-</head>
-<body>
-<?php \mentoring_loading_overlay(); ?>
-    <div class="deny-card">
-        <span class="deny-code">403 · AKSES DITOLAK</span>
-        <h1>Halaman ini khusus admin</h1>
-        <p>
-            Anda belum login sebagai admin proyek utama, atau sesi Anda sudah berakhir.
-            Data master mentoring tidak dapat diakses tanpa sesi admin yang sah.
-        </p>
-        <p>
-            Silakan login terlebih dahulu di halaman admin proyek utama, lalu buka kembali
-            halaman ini.
-        </p>
-        <small>Jika Anda login sebagai penulis, gunakan panel penulis — bukan modul mentoring.</small>
-        <div class="actions">
-            <a class="btn" href="<?= htmlspecialchars($loginUrl, ENT_QUOTES) ?>">Login Admin</a>
-            <a class="btn secondary" href="<?= htmlspecialchars($appRoot, ENT_QUOTES) ?>">Kembali ke Form Pelaporan</a>
-        </div>
-    </div>
-</body>
-</html>
-        <?php
-        exit;
+        \ukmi_respond_error(403, false, [
+            'headline' => 'Halaman ini khusus admin',
+            'message' => 'Akses Ditolak — Data Master Mentoring (403)',
+            'subdesc' => 'Anda belum login sebagai admin proyek utama, atau sesi Anda sudah berakhir. Silakan login terlebih dahulu di halaman admin proyek utama, lalu buka kembali halaman ini.',
+            'actions' => [
+                ['label' => 'Login Admin', 'href' => $loginUrl, 'style' => 'primary'],
+                ['label' => '← Kembali ke Form Pelaporan', 'href' => $appRoot, 'style' => 'secondary'],
+            ],
+        ]);
     }
 
     private static function startSession(): void {

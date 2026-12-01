@@ -126,9 +126,7 @@ if (($adminComponentMode ?? '') === 'handle') {
 		const base64 = dataUrl.slice(comma + 1);
 		return Math.ceil((base64.length * 3) / 4);
 	}
-	function escapeHtml(value) {
-		return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
-	}
+	const escapeHtml = (value) => (window.ukmiEscapeHtml ? window.ukmiEscapeHtml(value) : String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[c])));
 	function loadImageFromFile(file) {
 		return new Promise((resolve, reject) => {
 			const reader = new FileReader();

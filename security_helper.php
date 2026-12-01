@@ -167,3 +167,27 @@ if (!function_exists('ukmi_verify_admin_key')) {
 		return hash_equals($stored, $provided);
 	}
 }
+
+if (!function_exists('ukmi_is_browser_document_request')) {
+	function ukmi_is_browser_document_request(): bool
+	{
+		$secFetchDest = strtolower((string) ($_SERVER['HTTP_SEC_FETCH_DEST'] ?? ''));
+		$accept = strtolower((string) ($_SERVER['HTTP_ACCEPT'] ?? ''));
+		return $secFetchDest === 'document'
+			|| ($secFetchDest === '' && str_contains($accept, 'text/html'));
+	}
+}
+
+if (!function_exists('ukmi_respond_error')) {
+	function ukmi_respond_error(int $status, bool $documentOnly = true, string|array $options = ''): never
+	{
+		http_response_code($status);
+		if ((!$documentOnly || ukmi_is_browser_document_request()) && is_file(__DIR__ . '/error.php')) {
+			$opts = is_array($options) ? $options : ($options !== '' ? ['message' => $options] : []);
+			$opts['status'] = $status;
+			$GLOBALS['UKMI_ERROR_OPTIONS'] = $opts;
+			require __DIR__ . '/error.php';
+		}
+		exit;
+	}
+}

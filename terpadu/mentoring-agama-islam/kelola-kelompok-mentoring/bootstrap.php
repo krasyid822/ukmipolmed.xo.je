@@ -171,6 +171,11 @@ function mentoring_loading_overlay(): void
     require __DIR__ . '/src/loading_overlay.php';
 }
 
+$ukmiSecurityHelper = dirname(__DIR__, 3) . '/security_helper.php';
+if (is_file($ukmiSecurityHelper)) {
+    require_once $ukmiSecurityHelper;
+}
+
 // Injeksi pintasan bug report lintas halaman dari proyek utama (hanya untuk output HTML web)
 if (PHP_SAPI !== 'cli' && !defined('UKMI_TERPADU_BUG_REPORT_OB')) {
     define('UKMI_TERPADU_BUG_REPORT_OB', true);
@@ -182,7 +187,7 @@ if (PHP_SAPI !== 'cli' && !defined('UKMI_TERPADU_BUG_REPORT_OB')) {
         if ($pos === false) {
             return $buffer;
         }
-        $tag = '<script defer src="/components/bug-report-widget.js?v=1"></script>' . "\n";
+        $tag = '<script defer src="/components/bug-report-widget.js?v=2"></script>' . "\n";
         return substr($buffer, 0, $pos) . $tag . substr($buffer, $pos);
     });
 }

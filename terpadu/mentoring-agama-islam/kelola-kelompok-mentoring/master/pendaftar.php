@@ -54,8 +54,12 @@ $detailUrl = static function (string $msg = '', string $error = '') use ($basePa
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!AdminAuth::verifyCsrfToken()) {
-        http_response_code(403);
-        die('Token CSRF tidak valid atau sesi kedaluwarsa. Muat ulang halaman lalu coba lagi.');
+        ukmi_respond_error(403, false, [
+            'headline' => 'Token CSRF Tidak Valid',
+            'message' => 'Token CSRF tidak valid atau sesi kedaluwarsa (403)',
+            'subdesc' => 'Muat ulang halaman Data Master lalu coba kirim ulang formulir.',
+            'actions' => [['label' => '← Kembali ke Data Master', 'href' => mentoring_base_path(__DIR__), 'style' => 'primary']],
+        ]);
     }
     $action = (string)($_POST['action'] ?? '');
 
@@ -726,7 +730,8 @@ $err = match ((string)($_GET['error'] ?? '')) {
 </div>
 
 <script src="<?= $h($appBase) ?>public/assets/js/searchable-select.js"></script>
-<script src="<?= $h($appBase) ?>public/assets/js/modal.js?v=3"></script>
+<script src="<?= $h($appBase) ?>public/assets/js/modal.js?v=4"></script>
+<script src="<?= htmlspecialchars($appBase) ?>public/assets/js/master-form-utils.js"></script>
 <script>
 function openRejectModal() {
     const modal = document.getElementById('reject-modal');
@@ -754,32 +759,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (event.key === 'Escape' && rejectModal.classList.contains('active')) closeRejectModal();
         });
     }
-    document.querySelectorAll('form[data-confirm]').forEach((form) => {
-        form.addEventListener('submit', (event) => {
-            if (form.dataset.confirmed === '1') {
-                return;
-            }
-            event.preventDefault();
-            const message = form.getAttribute('data-confirm') || 'Lanjutkan tindakan ini?';
-            const title = form.getAttribute('data-confirm-title') || 'Konfirmasi';
-            const proceed = () => {
-                form.dataset.confirmed = '1';
-                if (typeof window.ukmiShowLoadingOverlay === 'function') {
-                    window.ukmiShowLoadingOverlay('Memproses data, mohon tunggu...');
-                }
-                if (typeof form.requestSubmit === 'function') {
-                    form.requestSubmit();
-                } else {
-                    form.submit();
-                }
-            };
-            if (window.Modal && typeof window.Modal.confirm === 'function') {
-                window.Modal.confirm(message, title).then((ok) => {
-                    if (ok) proceed();
-                });
-            }
-        });
-    });
+    if (typeof initConfirmForms === 'function') initConfirmForms();
 
     document.querySelectorAll('a[data-wa-business]').forEach((link) => {
         link.addEventListener('click', (event) => {
