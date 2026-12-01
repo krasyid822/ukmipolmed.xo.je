@@ -390,7 +390,6 @@ require_once __DIR__ . '/html_helper.php';
 					<a class="error-btn error-btn-primary" href="/">← Kembali ke Beranda</a>
 					<a class="error-btn error-btn-secondary" href="/blog">Baca Blog</a>
 				<?php endif; ?>
-				<button type="button" class="error-btn error-btn-ghost" id="toggle-error-motion">Jeda Animasi</button>
 			</div>
 
 			<div class="social-row">
@@ -403,30 +402,6 @@ require_once __DIR__ . '/html_helper.php';
 		</main>
 	</div>
 
-	<script>
-	(function () {
-		var stage = document.getElementById('error-stage');
-		var btn = document.getElementById('toggle-error-motion');
-		if (!stage || !btn) return;
-
-		var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-		if (reduceMotion) {
-			stage.setAttribute('data-motion', 'paused');
-			btn.textContent = 'Putar Animasi';
-		}
-
-		btn.addEventListener('click', function () {
-			var isPaused = stage.getAttribute('data-motion') === 'paused';
-			if (isPaused) {
-				stage.removeAttribute('data-motion');
-				btn.textContent = 'Jeda Animasi';
-			} else {
-				stage.setAttribute('data-motion', 'paused');
-				btn.textContent = 'Putar Animasi';
-			}
-		});
-	})();
-	</script>
 <?php require __DIR__ . '/components/bug-report-inject.php'; ?>
 </body>
 </html>
