@@ -615,9 +615,9 @@ switch ($action) {
         }
 
         $enabled = !empty($input['enabled']);
-        if (Config::set('watobot.channels.' . $channel . '.enabled', $enabled) === false) {
+        if (!Watobot::setEnabled($channel, $enabled)) {
             http_response_code(500);
-            echo json_encode(['success' => false, 'message' => 'Gagal menyimpan status bot ke default.json']);
+            echo json_encode(['success' => false, 'message' => 'Gagal menyimpan status bot ke storage_secure/bot_feature_status.json']);
             break;
         }
 
@@ -899,7 +899,7 @@ switch ($action) {
             }
             if (!empty($job['tim_id']) && is_array($job['attendance'] ?? null)) {
                 try {
-                    MasterData::updateMenteeAttendance((string)$job['tim_id'], $job['attendance']);
+                    MasterData::updateMenteeAttendance((string)$job['tim_id'], $job['attendance'], (string)($job['report_id'] ?? ''));
                     $hasMasterUpdate = true;
                 } catch (\Throwable $e) {
                     $jobOk = false;

@@ -27,10 +27,14 @@ class ReportRepository {
                 'id' => (string)$p['id'],
                 'tim_id' => (string)($p['tim_id'] ?? ''),
                 'nama_tim' => (string)($p['nama_tim'] ?? 'Tanpa Tim'),
+                'mentor' => (string)($p['mentor'] ?? ''),
                 'tanggal' => (string)($p['tanggal'] ?? ''),
                 'tema' => (string)($p['tema'] ?? ''),
                 'dokumentasi_path' => (string)($p['dokumentasi_path'] ?? ''),
                 'created_at' => (string)($p['created_at'] ?? ''),
+                'hadir_count' => array_key_exists('hadir_count', $p) ? (int)$p['hadir_count'] : null,
+                'izin_count' => array_key_exists('izin_count', $p) ? (int)$p['izin_count'] : null,
+                'absen_count' => array_key_exists('absen_count', $p) ? (int)$p['absen_count'] : null,
             ];
         }
 
@@ -222,9 +226,13 @@ class ReportRepository {
             'id' => $id,
             'tim_id' => (string)($report['tim_id'] ?? ($pointer['tim_id'] ?? '')),
             'nama_tim' => (string)($report['nama_tim'] ?? ''),
+            'mentor' => (string)($report['mentor'] ?? ''),
             'tanggal' => (string)($report['tanggal'] ?? ''),
             'tempat' => (string)($report['tempat'] ?? ''),
             'tema' => (string)($report['tema'] ?? ''),
+            'hadir_count' => count($report['hadir'] ?? []),
+            'izin_count' => count($report['izin'] ?? []),
+            'absen_count' => count($report['absen'] ?? []),
             's3_path' => $laporanPath,
             'dokumentasi_path' => $dokPath,
             'created_at' => (string)($pointer['created_at'] ?? date('c')),
@@ -280,15 +288,49 @@ class ReportRepository {
             'rows' => [],
         ];
 
-        foreach ($summaries as $summary) {
-            $report = self::load((string)$summary['id']);
-            if ($report === null) {
-                continue;
-            }
+        $backfillCount = 0;
+        $maxBackfillPerRequest = 5;
+        $backfillStart = microtime(true);
+        $maxBackfillSeconds = 4.0;
 
-            $hadir = count($report['hadir'] ?? []);
-            $izin = count($report['izin'] ?? []);
-            $absen = count($report['absen'] ?? []);
+        foreach ($summaries as $summary) {
+            $id = (string)($summary['id'] ?? '');
+            $hasCounts = isset($summary['hadir_count'], $summary['izin_count'], $summary['absen_count'])
+                && $summary['hadir_count'] !== null
+                && $summary['izin_count'] !== null
+                && $summary['absen_count'] !== null;
+
+            $hadir = 0;
+            $izin = 0;
+            $absen = 0;
+            $mentor = (string)($summary['mentor'] ?? '');
+            $teamKey = (string)($summary['nama_tim'] ?? 'Tanpa Tim');
+
+            if ($hasCounts) {
+                $hadir = (int)$summary['hadir_count'];
+                $izin = (int)$summary['izin_count'];
+                $absen = (int)$summary['absen_count'];
+            } elseif ($id !== '' && $backfillCount < $maxBackfillPerRequest && (microtime(true) - $backfillStart) < $maxBackfillSeconds) {
+                $backfillCount++;
+                $report = self::load($id);
+                if ($report !== null) {
+                    $hadir = count($report['hadir'] ?? []);
+                    $izin = count($report['izin'] ?? []);
+                    $absen = count($report['absen'] ?? []);
+                    $mentor = (string)($report['mentor'] ?? $mentor);
+                    $teamKey = (string)($report['nama_tim'] ?? $teamKey);
+
+                    $pointer = Storage::findPointer('laporan', $id);
+                    if (is_array($pointer)) {
+                        Storage::savePointer('laporan', array_merge($pointer, [
+                            'mentor' => $mentor,
+                            'hadir_count' => $hadir,
+                            'izin_count' => $izin,
+                            'absen_count' => $absen,
+                        ]));
+                    }
+                }
+            }
 
             $recap['total_laporan']++;
             $recap['total_hadir'] += $hadir;
@@ -299,10 +341,9 @@ class ReportRepository {
                 'hadir' => $hadir,
                 'izin' => $izin,
                 'absen' => $absen,
-                'mentor' => (string)($report['mentor'] ?? ''),
+                'mentor' => $mentor,
             ]);
 
-            $teamKey = (string)($report['nama_tim'] ?? 'Tanpa Tim');
             if (!isset($recap['teams'][$teamKey])) {
                 $recap['teams'][$teamKey] = [
                     'nama_tim' => $teamKey,

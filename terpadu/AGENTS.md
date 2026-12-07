@@ -44,6 +44,7 @@ Sebagai pengecualian eksplisit terhadap isolasi satu arah, seluruh subproyek di 
 
 ## PRINSIP PERMANEN — CACHE BUSTING & PEMERIKSAAN FILE SERVER UNTUK SETIAP UPDATE BREAKING CHANGES
 
+- **Setiap perubahan yang menciptakan file baru termasuk dalam kategori *breaking changes***, sehingga wajib memenuhi seluruh ketentuan di bawah ini (cache-busting jika memengaruhi aset statis/Service Worker, pemeriksaan kelengkapan file di server FTP, serta pendaftaran file baru di skrip sinkronisasi).
 - Setiap perubahan yang bersifat *breaking changes* atau mengubah perilaku pada aset statis (JS, CSS, Service Worker, dll.) **WAJIB** disertai cache-busting:
   - Naikkan/perbarui query string versi (`?v=...`) pada seluruh referensi `<script>` / `<link>` terkait.
   - Perbarui `CACHE_VERSION` dan daftar aset di `sw.js` apabila aset tersebut di-cache oleh Service Worker.

@@ -19,6 +19,30 @@ use Mentoring\ProfilePhoto;
 AdminAuth::guard();
 $lockedGender = AdminAuth::allowedGender();
 
+$masterAll = AdminAuth::filterMasterData(MasterData::loadAll());
+$linkedMenteeIds = [];
+foreach ($masterAll['mentors'] ?? [] as $mRow) {
+    $smid = trim((string)($mRow['source_mentee_id'] ?? ''));
+    if ($smid !== '') {
+        $linkedMenteeIds[$smid] = true;
+    }
+}
+$teamNameMap = [];
+foreach ($masterAll['teams'] ?? [] as $tRow) {
+    $teamNameMap[(string)($tRow['id'] ?? '')] = (string)($tRow['nama_tim'] ?? '');
+}
+$availableMentees = [];
+foreach ($masterAll['mentees'] ?? [] as $meRow) {
+    $meid = (string)($meRow['id'] ?? '');
+    if ($meid === '' || isset($linkedMenteeIds[$meid])) {
+        continue;
+    }
+    $meCopy = $meRow;
+    $meCopy['team_name'] = $teamNameMap[(string)($meRow['tim_id'] ?? '')] ?? '';
+    $meCopy['foto_profil_url'] = ProfilePhoto::urlFor($meRow['foto_profil'] ?? null);
+    $availableMentees[] = $meCopy;
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!AdminAuth::verifyCsrfToken()) {
         ukmi_respond_error(403, false, [
@@ -63,10 +87,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    $result = MasterData::transaction(static function (array $master) use ($newId, $fotoPath, $namaLengkap, $nomorWa, $genderInput): array {
-        $master['mentors'][] = [
+    $sourceMenteeId = trim((string)($_POST['source_mentee_id'] ?? ''));
+
+    $result = MasterData::transaction(static function (array $master) use ($newId, $fotoPath, $namaLengkap, $nomorWa, $genderInput, $sourceMenteeId): array {
+        $resolvedFotoPath = $fotoPath;
+        if ($sourceMenteeId !== '') {
+            $srcMentee = null;
+            foreach ($master['mentees'] ?? [] as $meRow) {
+                if ((string)($meRow['id'] ?? '') === $sourceMenteeId) {
+                    $srcMentee = $meRow;
+                    break;
+                }
+            }
+            if ($srcMentee === null || !AdminAuth::canAccessRecord($master, 'mentee', $srcMentee)) {
+                throw new MasterDataException('Mentee sumber tidak ditemukan atau tidak dapat diakses.', 'notfound');
+            }
+            foreach ($master['mentors'] ?? [] as $mRow) {
+                if (trim((string)($mRow['source_mentee_id'] ?? '')) === $sourceMenteeId) {
+                    throw new MasterDataException('Mentee ini sudah terdaftar sebagai mentor.', 'duplikat');
+                }
+            }
+            if ($resolvedFotoPath === null && !empty($srcMentee['foto_profil'])) {
+                $resolvedFotoPath = (string)$srcMentee['foto_profil'];
+            }
+        }
+
+        $newMentorRecord = [
             'id' => $newId,
-            'foto_profil' => $fotoPath,
+            'foto_profil' => $resolvedFotoPath,
             'nama_lengkap' => $namaLengkap,
             'gender' => $genderInput,
             'tempat_lahir' => MasterSchema::normalizeName((string)($_POST['tempat_lahir'] ?? '')),
@@ -86,6 +134,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'amanah_organisasi' => trim($_POST['amanah_organisasi'] ?? 'Tidak Ada'),
             'status' => 'Tidak Membina',
         ];
+        if ($sourceMenteeId !== '') {
+            $newMentorRecord['source_mentee_id'] = $sourceMenteeId;
+        }
+        $master['mentors'][] = $newMentorRecord;
         $newMentor = $master['mentors'][array_key_last($master['mentors'])];
         $conflict = MasterSchema::checkConflict($master, 'mentor', $newMentor, $newId);
         if ($conflict !== null) {
@@ -157,6 +209,29 @@ $formError = mentoring_form_error();
     <div class="card">
         <form method="POST" enctype="multipart/form-data">
             <?= AdminAuth::csrfField() ?>
+            <input type="hidden" name="source_mentee_id" id="source_mentee_id" value="">
+
+            <div style="background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.3); border-radius: 10px; padding: 12px 14px; margin-bottom: 18px;">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+                    <label for="mentee-source-select" style="font-weight:700; color:#7dd3fc; font-size:0.9rem; margin:0;">Ambil Data dari Mentee (Opsional)</label>
+                    <button type="button" id="btn-clear-mentee-source" style="display:none; background:rgba(239,68,68,0.14); border:1px solid rgba(239,68,68,0.35); color:#fca5a5; padding:4px 10px; border-radius:6px; font-size:0.78rem; cursor:pointer;">Batal / Input Manual</button>
+                </div>
+                <select id="mentee-source-select" class="form-control">
+                    <option value="">-- Pilih Mentee untuk Dijadikan Mentor --</option>
+                    <?php foreach ($availableMentees as $meItem): ?>
+                        <?php
+                        $meLabel = (string)($meItem['nama_lengkap'] ?? '');
+                        if (!empty($meItem['nim'])) $meLabel .= ' — ' . $meItem['nim'];
+                        if (!empty($meItem['team_name'])) $meLabel .= ' — ' . $meItem['team_name'];
+                        ?>
+                        <option value="<?= htmlspecialchars((string)$meItem['id']) ?>"><?= htmlspecialchars($meLabel) ?></option>
+                    <?php endforeach; ?>
+                </select>
+                <div style="font-size:0.78rem; color:var(--text-muted); margin-top:6px;">
+                    Data biodata &amp; foto profil mentee akan terisi otomatis dan ditautkan agar tidak memicu peringatan duplikasi.
+                </div>
+            </div>
+
             <div class="master-form-split">
             <div class="master-form-col">
             <div class="form-section-label">Foto Profil</div>
@@ -308,6 +383,73 @@ document.addEventListener('DOMContentLoaded', () => {
             photoPreviewId: 'mentor-photo-preview',
             photoInfoId: 'mentor-photo-info'
         });
+    }
+
+    const availableMentees = <?= json_encode($availableMentees, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
+    const menteeMap = {};
+    availableMentees.forEach(m => { menteeMap[m.id] = m; });
+
+    const sourceSelect = document.getElementById('mentee-source-select');
+    const sourceIdInput = document.getElementById('source_mentee_id');
+    const clearBtn = document.getElementById('btn-clear-mentee-source');
+
+    function setField(name, val) {
+        const el = document.querySelector('[name="' + name + '"]');
+        if (!el) return;
+        el.value = val || '';
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    if (sourceSelect) {
+        sourceSelect.addEventListener('change', () => {
+            const id = sourceSelect.value;
+            if (!id || !menteeMap[id]) {
+                sourceIdInput.value = '';
+                if (clearBtn) clearBtn.style.display = 'none';
+                return;
+            }
+            const m = menteeMap[id];
+            sourceIdInput.value = id;
+            if (clearBtn) clearBtn.style.display = 'inline-block';
+
+            setField('nama_lengkap', m.nama_lengkap || '');
+            setField('gender', m.gender || 'Laki-laki');
+            setField('tempat_lahir', m.tempat_lahir || '');
+            setField('tanggal_lahir', m.tanggal_lahir || '');
+            setField('nomor_whatsapp', m.nomor_whatsapp || '');
+            setField('status_kesibukan', 'Kuliah');
+            if (typeof toggleDetailKesibukan === 'function') toggleDetailKesibukan();
+            setField('nim', m.nim || '');
+            setField('kelas', m.kelas || '');
+            setField('jadwal_kuliah_mentor', m.jadwal_kuliah || 'Tidak Menentu');
+            setField('alamat_sekarang', m.alamat_sekarang || '');
+            setField('alamat_orang_tua', m.alamat_orang_tua || '');
+            setField('amanah_organisasi', m.amanah_organisasi || 'Tidak Ada');
+
+            const preview = document.getElementById('mentor-photo-preview');
+            const info = document.getElementById('mentor-photo-info');
+            if (preview && m.foto_profil_url) {
+                preview.innerHTML = '<img src="' + m.foto_profil_url + '" alt="Foto Mentee" style="width:100%;height:100%;object-fit:cover;">';
+                if (info) {
+                    info.innerHTML = 'Foto profil mentee akan digunakan ulang secara otomatis (unggah foto baru di atas jika ingin mengganti).';
+                }
+            }
+        });
+    }
+
+    if (clearBtn) {
+        clearBtn.addEventListener('click', () => {
+            sourceIdInput.value = '';
+            if (sourceSelect) {
+                sourceSelect.value = '';
+                sourceSelect.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+            clearBtn.style.display = 'none';
+        });
+    }
+
+    if (new URLSearchParams(window.location.search).get('from') === 'mentee' && sourceSelect) {
+        sourceSelect.focus();
     }
 });
 </script>

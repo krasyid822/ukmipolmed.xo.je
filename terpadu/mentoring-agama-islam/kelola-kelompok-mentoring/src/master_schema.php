@@ -276,10 +276,15 @@ final class MasterSchema {
         $waGroups = [];
         $nimGroups = [];
         $teamGroups = [];
+        $linkedMenteeByMentor = [];
 
         foreach ($master['mentors'] ?? [] as $m) {
             if (!is_array($m)) continue;
             $id = (string)($m['id'] ?? '');
+            $sourceMenteeId = trim((string)($m['source_mentee_id'] ?? ''));
+            if ($id !== '' && $sourceMenteeId !== '') {
+                $linkedMenteeByMentor[$id] = $sourceMenteeId;
+            }
             $name = (string)($m['nama_lengkap'] ?? '');
             $wa = self::normalizeWaKey((string)($m['nomor_whatsapp'] ?? ''));
             if ($wa !== '') {
@@ -315,20 +320,35 @@ final class MasterSchema {
             }
         }
 
+        $isLinkedPairOnly = static function (array $items) use ($linkedMenteeByMentor): bool {
+            if (count($items) !== 2) {
+                return false;
+            }
+            $a = $items[0];
+            $b = $items[1];
+            if (($a['type'] ?? '') === 'Mentor' && ($b['type'] ?? '') === 'Mentee') {
+                return ($linkedMenteeByMentor[(string)($a['id'] ?? '')] ?? '') === (string)($b['id'] ?? '');
+            }
+            if (($b['type'] ?? '') === 'Mentor' && ($a['type'] ?? '') === 'Mentee') {
+                return ($linkedMenteeByMentor[(string)($b['id'] ?? '')] ?? '') === (string)($a['id'] ?? '');
+            }
+            return false;
+        };
+
         $duplicates = [];
         foreach ($waGroups as $val => $items) {
-            if (count($items) > 1) {
-                $duplicates[] = ['field' => 'Nomor WhatsApp', 'value' => $val, 'items' => $items];
+            if (count($items) > 1 && !$isLinkedPairOnly($items)) {
+                $duplicates[] = ['field' => 'Nomor WhatsApp', 'value' => (string)$val, 'items' => $items];
             }
         }
         foreach ($nimGroups as $val => $items) {
-            if (count($items) > 1) {
-                $duplicates[] = ['field' => 'NIM', 'value' => $val, 'items' => $items];
+            if (count($items) > 1 && !$isLinkedPairOnly($items)) {
+                $duplicates[] = ['field' => 'NIM', 'value' => (string)$val, 'items' => $items];
             }
         }
         foreach ($teamGroups as $val => $items) {
             if (count($items) > 1) {
-                $duplicates[] = ['field' => 'Nama Tim', 'value' => $items[0]['name'], 'items' => $items];
+                $duplicates[] = ['field' => 'Nama Tim', 'value' => (string)$items[0]['name'], 'items' => $items];
             }
         }
 
@@ -359,11 +379,15 @@ final class MasterSchema {
         $candNim = $entityType === 'mentor'
             ? self::normalizeNimKey((string)($candidate['detail_kesibukan']['nim'] ?? ''))
             : self::normalizeNimKey((string)($candidate['nim'] ?? ''));
+        $linkedMenteeId = $entityType === 'mentor'
+            ? trim((string)($candidate['source_mentee_id'] ?? ''))
+            : '';
 
         foreach ($master['mentors'] ?? [] as $m) {
             if (!is_array($m)) continue;
             $mid = (string)($m['id'] ?? '');
             if ($entityType === 'mentor' && $ignoreId !== null && $mid === $ignoreId) continue;
+            if ($entityType === 'mentee' && $ignoreId !== null && trim((string)($m['source_mentee_id'] ?? '')) === $ignoreId) continue;
             $mName = (string)($m['nama_lengkap'] ?? $mid);
             if ($candWa !== '' && self::normalizeWaKey((string)($m['nomor_whatsapp'] ?? '')) === $candWa) {
                 return "Nomor WhatsApp ({$candWa}) sudah terdaftar pada Mentor \"{$mName}\".";
@@ -378,6 +402,7 @@ final class MasterSchema {
             if (!is_array($me)) continue;
             $meid = (string)($me['id'] ?? '');
             if ($entityType === 'mentee' && $ignoreId !== null && $meid === $ignoreId) continue;
+            if ($entityType === 'mentor' && $linkedMenteeId !== '' && $meid === $linkedMenteeId) continue;
             $meName = (string)($me['nama_lengkap'] ?? $meid);
             if ($candWa !== '' && self::normalizeWaKey((string)($me['nomor_whatsapp'] ?? '')) === $candWa) {
                 return "Nomor WhatsApp ({$candWa}) sudah terdaftar pada Mentee \"{$meName}\".";

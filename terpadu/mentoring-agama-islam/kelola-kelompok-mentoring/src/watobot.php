@@ -231,6 +231,37 @@ class Watobot {
         return self::normalizeChannel($gender);
     }
 
+    private static function featureStatusPath(): string {
+        return Config::getSecureDir() . '/bot_feature_status.json';
+    }
+
+    private static function readFeatureStatus(): array {
+        $data = JsonFile::read(self::featureStatusPath());
+        return is_array($data) ? $data : [];
+    }
+
+    public static function setEnabled(string $channel, bool $enabled): bool {
+        $ch = self::normalizeChannel($channel);
+        $path = self::featureStatusPath();
+
+        return JsonFile::withLock($path . '.lock', function () use ($path, $ch, $enabled): bool {
+            $data = JsonFile::read($path);
+            if (!is_array($data)) {
+                $data = ['channels' => []];
+            }
+            if (!isset($data['channels']) || !is_array($data['channels'])) {
+                $data['channels'] = [];
+            }
+
+            $data['channels'][$ch] = [
+                'enabled' => $enabled,
+                'updated_at' => date(DATE_ATOM),
+            ];
+
+            return JsonFile::writeAtomic($path, $data, true);
+        });
+    }
+
     public static function channelConfig(string $channel): array {
         $ch = self::normalizeChannel($channel);
         $label = self::channelLabel($ch);
@@ -240,7 +271,16 @@ class Watobot {
         }
 
         $defaultEnabled = false;
-        $enabled = array_key_exists('enabled', $chCfg) ? (bool)$chCfg['enabled'] : $defaultEnabled;
+        $featureStatus = self::readFeatureStatus();
+        if (
+            isset($featureStatus['channels'][$ch]) &&
+            is_array($featureStatus['channels'][$ch]) &&
+            array_key_exists('enabled', $featureStatus['channels'][$ch])
+        ) {
+            $enabled = (bool)$featureStatus['channels'][$ch]['enabled'];
+        } else {
+            $enabled = array_key_exists('enabled', $chCfg) ? (bool)$chCfg['enabled'] : $defaultEnabled;
+        }
 
         $apiUrl = trim((string)($chCfg['api_url'] ?? Config::get('watobot.api_url', 'https://api.watobot.xyz/api/message')));
         if ($apiUrl === '') {

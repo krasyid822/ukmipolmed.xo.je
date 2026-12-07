@@ -131,6 +131,7 @@ $keteranganIzinRaw = $_POST['keterangan_izin'] ?? []; // [mte_id => [keterangan]
 $hadirList = [];
 $izinList = [];
 $absenList = [];
+$tidakJelasList = [];
 $izinKeterangan = [];
 $attendanceForMaster = [];
 
@@ -159,6 +160,9 @@ foreach ($selectedTeam['mentees'] as $m) {
         }
     } else {
         $absenList[] = $mNama;
+        if ($isTidakJelas) {
+            $tidakJelasList[] = $mNama;
+        }
     }
 
     $attendanceForMaster[$mId] = [
@@ -275,6 +279,7 @@ $reportPayload = [
     'izin' => $izinList,
     'izin_keterangan' => $izinKeterangan,
     'absen' => $absenList,
+    'tidak_jelas_kabarnya' => $tidakJelasList,
     'media_type' => $mediaType,
     'dokumentasi_poster_path' => $dokPosterPath,
     'created_at' => date('c'),
@@ -301,9 +306,13 @@ Storage::savePointer('laporan', [
     'id' => $reportId,
     'tim_id' => $timId,
     'nama_tim' => $namaTim,
+    'mentor' => (string)($reportPayload['mentor'] ?? ''),
     'tanggal' => $tanggal,
     'tempat' => $tempat,
     'tema' => $tema,
+    'hadir_count' => count($reportPayload['hadir'] ?? []),
+    'izin_count' => count($reportPayload['izin'] ?? []),
+    'absen_count' => count($reportPayload['absen'] ?? []),
     'media_type' => $mediaType,
     's3_path' => $laporanS3Path,
     'dokumentasi_path' => $dokS3Path,

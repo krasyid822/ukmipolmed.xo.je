@@ -62,7 +62,9 @@ done < <(find . -type f \
     ! -path "./storage_secure/pointer_master.json" \
     ! -path "./storage_secure/bot_queue.json" \
     ! -path "./storage_secure/bot_state.json" \
+    ! -path "./storage_secure/bot_feature_status.json" \
     ! -path "./storage_secure/biometric_setup.json" \
+    ! -path "./storage_secure/warning_dismissals.json" \
     ! -name "deploy.sh" \
     ! -name "*.md" \
     ! -name "PROGRESS.txt" \
@@ -118,7 +120,9 @@ mirror -R --parallel=1 \
     --exclude-glob "storage_secure/pointer_master.json" \
     --exclude-glob "storage_secure/bot_queue.json" \
     --exclude-glob "storage_secure/bot_state.json" \
+    --exclude-glob "storage_secure/bot_feature_status.json" \
     --exclude-glob "storage_secure/biometric_setup.json" \
+    --exclude-glob "storage_secure/warning_dismissals.json" \
     --exclude-glob "deploy.sh" \
     --exclude-glob "*.md" \
     --exclude-glob "PROGRESS.txt" \

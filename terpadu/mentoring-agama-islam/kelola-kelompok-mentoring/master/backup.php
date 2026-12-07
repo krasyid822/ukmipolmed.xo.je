@@ -101,7 +101,9 @@ $h = static fn($value): string => htmlspecialchars((string)$value, ENT_QUOTES);
             konfigurasi (<b><?= $summary['has_config'] ? 'ada' : 'kosong' ?></b>)
         </p>
 
-        <form method="GET" action="<?= $h($basePath) ?>backup" style="margin-top: 18px;">
+        <div id="backup-download-error" hidden style="background: rgba(239, 68, 68, 0.15); border: 1px solid #ef4444; color: #fca5a5; padding: 12px; border-radius: 8px; margin-bottom: 16px; font-size: 0.9rem;"></div>
+
+        <form method="GET" action="<?= $h($basePath) ?>backup" data-no-loading style="margin-top: 18px;">
             <input type="hidden" name="download" value="1">
             <div style="display: grid; gap: 10px; margin-bottom: 18px; font-size: 0.9rem; color: #e2e8f0;">
                 <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
@@ -200,6 +202,59 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     updateEstimate();
+
+    const downloadErrorEl = document.getElementById('backup-download-error');
+    const submitBtn = form.querySelector('button[type="submit"]');
+
+    form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+
+        if (downloadErrorEl) {
+            downloadErrorEl.hidden = true;
+            downloadErrorEl.textContent = '';
+        }
+        if (submitBtn) submitBtn.disabled = true;
+
+        const downloadUrl = form.getAttribute('action') + '?' + new URLSearchParams(new FormData(form)).toString();
+        if (typeof window.ukmiShowLoadingOverlay === 'function') {
+            window.ukmiShowLoadingOverlay('Menyiapkan berkas backup, mohon tunggu...', {
+                kind: 'custom',
+                target: downloadUrl
+            });
+        }
+
+        try {
+            const res = await fetch(downloadUrl, { credentials: 'same-origin' });
+            const disposition = res.headers.get('Content-Disposition') || '';
+            if (!res.ok || !/attachment/i.test(disposition)) {
+                throw new Error('Gagal mengunduh berkas backup. Silakan coba lagi.');
+            }
+
+            const match = disposition.match(/filename="?([^";]+)"?/i);
+            const filename = (match && match[1]) ? match[1] : 'mentoring-backup.json';
+
+            const blob = await res.blob();
+            const blobUrl = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = blobUrl;
+            link.download = filename;
+            link.setAttribute('data-no-loading', '');
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+        } catch (err) {
+            if (downloadErrorEl) {
+                downloadErrorEl.textContent = (err && err.message) ? err.message : 'Gagal mengunduh berkas backup.';
+                downloadErrorEl.hidden = false;
+            }
+        } finally {
+            if (submitBtn) submitBtn.disabled = false;
+            if (typeof window.ukmiHideLoadingOverlay === 'function') {
+                window.ukmiHideLoadingOverlay();
+            }
+        }
+    });
 });
 </script>
 

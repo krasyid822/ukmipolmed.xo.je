@@ -82,7 +82,14 @@ foreach ($reportIzinNotes as $noteName => $noteValue) {
         $reportIzinNotesByKey[$noteKey] = trim((string)$noteValue);
     }
 }
-$addMember = static function (string $key, string $name, string $meta, string $current) use (&$attendanceMembers, &$seenNames, $reportIzinNotesByKey): void {
+$reportTidakJelasSet = [];
+foreach (($report['tidak_jelas_kabarnya'] ?? []) as $tjName) {
+    $tjNorm = mb_strtolower(trim((string)$tjName));
+    if ($tjNorm !== '') {
+        $reportTidakJelasSet[$tjNorm] = true;
+    }
+}
+$addMember = static function (string $key, string $name, string $meta, string $current, string $menteeId = '', bool $tidakJelas = false) use (&$attendanceMembers, &$seenNames, $reportIzinNotesByKey): void {
     $normalized = mb_strtolower(trim($name));
     if ($normalized === '' || isset($seenNames[$normalized])) {
         return;
@@ -90,15 +97,18 @@ $addMember = static function (string $key, string $name, string $meta, string $c
     $seenNames[$normalized] = true;
     $attendanceMembers[] = [
         'key' => $key,
+        'mentee_id' => $menteeId,
         'name' => $name,
         'meta' => $meta,
         'current' => $current,
+        'tidak_jelas' => $tidakJelas,
         'note' => $reportIzinNotesByKey[$normalized] ?? '',
     ];
 };
 
 foreach ($team['mentees'] ?? [] as $mentee) {
     $menteeName = (string)($mentee['nama_lengkap'] ?? '');
+    $menteeId = (string)($mentee['id'] ?? '');
     $current = 'Tidak tercatat';
     foreach (['hadir', 'izin', 'absen'] as $statusKey) {
         foreach (($report[$statusKey] ?? []) as $name) {
@@ -108,8 +118,11 @@ foreach ($team['mentees'] ?? [] as $mentee) {
             }
         }
     }
+    $normName = mb_strtolower(trim($menteeName));
+    $isTidakJelas = isset($reportTidakJelasSet[$normName])
+        || ($current === 'Absen' && !empty($mentee['tidak_jelas_kabarnya']) && (empty($mentee['tidak_jelas_report_id']) || (string)$mentee['tidak_jelas_report_id'] === $reportId));
     $meta = trim((string)($mentee['nim'] ?? '') . ' • ' . (string)($mentee['kelas_tampil'] ?? $mentee['kelas'] ?? ''), ' •');
-    $addMember('m:' . (string)($mentee['id'] ?? $menteeName), $menteeName, $meta, $current);
+    $addMember('m:' . ($menteeId !== '' ? $menteeId : $menteeName), $menteeName, $meta, $current, $menteeId, $isTidakJelas);
 }
 
 $extraIndex = 0;
@@ -200,13 +213,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         // Kehadiran dibentuk ulang dari pilihan admin per mentee.
         $postedAttendance = $_POST['kehadiran'] ?? [];
+        $postedTidakJelas = $_POST['tidak_jelas'] ?? [];
         $postedIzinNotes = $_POST['izin_keterangan'] ?? [];
         $hadir = [];
         $izin = [];
         $absen = [];
+        $tidakJelasNames = [];
+        $tidakJelasByMenteeId = [];
         $izinKeterangan = [];
         foreach ($attendanceMembers as $member) {
             $status = (string)($postedAttendance[$member['key']] ?? 'Tidak tercatat');
+            $isTidakJelas = ($status === 'Absen') && !empty($postedTidakJelas[$member['key']]);
+            if ($member['mentee_id'] !== '') {
+                $tidakJelasByMenteeId[$member['mentee_id']] = $isTidakJelas;
+            }
             if ($status === 'Hadir') {
                 $hadir[] = $member['name'];
             } elseif ($status === 'Izin') {
@@ -217,6 +237,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             } elseif ($status === 'Absen') {
                 $absen[] = $member['name'];
+                if ($isTidakJelas) {
+                    $tidakJelasNames[] = $member['name'];
+                }
             }
         }
 
@@ -238,6 +261,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $report['izin'] = $izin;
         $report['izin_keterangan'] = $izinKeterangan;
         $report['absen'] = $absen;
+        $report['tidak_jelas_kabarnya'] = $tidakJelasNames;
         $report['updated_at'] = date('c');
 
         $compressedImages = null;
@@ -261,6 +285,35 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!ReportRepository::save($report, $compressedImages)) {
             header('Location: ' . $detailUrl('', 'simpan'), true, 303);
             exit;
+        }
+
+        if ($tidakJelasByMenteeId !== []) {
+            MasterData::transaction(static function (array $master) use ($tidakJelasByMenteeId, $reportId): ?array {
+                $changed = false;
+                foreach ($master['mentees'] as $idx => $me) {
+                    $meId = (string)($me['id'] ?? '');
+                    if ($meId === '' || !array_key_exists($meId, $tidakJelasByMenteeId)) {
+                        continue;
+                    }
+                    $marked = $tidakJelasByMenteeId[$meId];
+                    if ($marked) {
+                        if (empty($me['tidak_jelas_kabarnya']) || ($me['status_keaktifan'] ?? '') !== 'Tidak Aktif' || ($me['tidak_jelas_report_id'] ?? '') !== $reportId) {
+                            $master['mentees'][$idx]['tidak_jelas_kabarnya'] = true;
+                            $master['mentees'][$idx]['status_keaktifan'] = 'Tidak Aktif';
+                            $master['mentees'][$idx]['tidak_jelas_report_id'] = $reportId;
+                            $changed = true;
+                        }
+                    } elseif (!empty($me['tidak_jelas_kabarnya']) && (empty($me['tidak_jelas_report_id']) || (string)$me['tidak_jelas_report_id'] === $reportId)) {
+                        $master['mentees'][$idx]['tidak_jelas_kabarnya'] = false;
+                        unset($master['mentees'][$idx]['tidak_jelas_report_id']);
+                        if (($me['status_keaktifan'] ?? '') === 'Tidak Aktif' && empty($me['status_manual'])) {
+                            $master['mentees'][$idx]['status_keaktifan'] = ((int)($me['consecutive_absent'] ?? 0) >= 3) ? 'Peringatan' : 'Aktif';
+                        }
+                        $changed = true;
+                    }
+                }
+                return $changed ? $master : null;
+            }, 'laporan_tidak_jelas');
         }
 
         // Kirim ulang ke WhatsApp untuk transparansi setiap kali isi laporan diperbarui (jika bot aktif)
@@ -601,9 +654,15 @@ $attendanceRate = ReportRepository::attendanceRate(
                                                 </label>
                                             <?php endforeach; ?>
                                         </div>
+                                        <?php if ($member['mentee_id'] !== ''): ?>
+                                            <label style="display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 0.82rem; color: #f87171;">
+                                                <input type="checkbox" name="tidak_jelas[<?= $h($member['key']) ?>]" value="1" data-tidak-jelas-key="<?= $h($member['key']) ?>" <?= !empty($member['tidak_jelas']) ? 'checked' : '' ?> <?= $member['current'] !== 'Absen' ? 'disabled' : '' ?>>
+                                                Tetapkan Tidak Aktif (dikeluarkan)
+                                            </label>
+                                        <?php endif; ?>
                                     </td>
                                     <td>
-                                        <input type="text" name="izin_keterangan[<?= $h($member['key']) ?>]" class="form-control" value="<?= $h($member['note']) ?>" placeholder="Opsional, mis. sakit">
+                                        <input type="text" name="izin_keterangan[<?= $h($member['key']) ?>]" data-izin-keterangan-key="<?= $h($member['key']) ?>" class="form-control" value="<?= $h($member['note']) ?>" placeholder="Opsional, mis. sakit" <?= $member['current'] !== 'Izin' ? 'disabled' : '' ?>>
                                     </td>
                                 </tr>
                             <?php endforeach; ?>
@@ -659,6 +718,26 @@ document.addEventListener('DOMContentLoaded', () => {
     if (fileInput && typeof ClientImageCompressor === 'function') {
         new ClientImageCompressor(fileInput, previewBox, compressionInfo);
     }
+
+    document.querySelectorAll('input[type="radio"][name^="kehadiran["]').forEach(radio => {
+        radio.addEventListener('change', () => {
+            const match = radio.name.match(/^kehadiran\[(.+)\]$/);
+            if (!match) return;
+            const cb = document.querySelector(`input[data-tidak-jelas-key="${CSS.escape(match[1])}"]`);
+            if (cb) {
+                if (radio.value === 'Absen') {
+                    cb.disabled = false;
+                } else {
+                    cb.checked = false;
+                    cb.disabled = true;
+                }
+            }
+            const izinInput = document.querySelector(`input[data-izin-keterangan-key="${CSS.escape(match[1])}"]`);
+            if (izinInput) {
+                izinInput.disabled = radio.value !== 'Izin';
+            }
+        });
+    });
 });
 </script>
 <script src="../public/assets/js/copy-report.js"></script>

@@ -333,7 +333,7 @@ $formError = match ((string)($_GET['error'] ?? '')) {
                 3. Presensi Kehadiran Mentee
             </h2>
             <p style="font-size:0.875rem; color:var(--text-muted); margin-bottom:12px;">
-                Tandai kehadiran setiap mentee. Mentee yang absen 3x berturut-turut otomatis berstatus <i>Peringatan</i>. Opsi <i>Tidak jelas kabarnya</i> hanya muncul saat mentee berstatus <i>Absen</i> dan membuat statusnya menjadi <i>Tidak Aktif</i>; status pulih ke <i>Aktif</i> saat mentee kembali Hadir/Izin.
+                Tandai kehadiran setiap mentee. Mentee yang absen 3x berturut-turut otomatis berstatus <i>Peringatan</i>. Opsi <i>Tetapkan Tidak Aktif (dikeluarkan)</i> hanya muncul saat mentee berstatus <i>Absen</i> dan membuat statusnya menjadi <i>Tidak Aktif</i>; status pulih ke <i>Aktif</i> saat mentee kembali Hadir/Izin.
             </p>
 
             <div id="attendanceContainer">

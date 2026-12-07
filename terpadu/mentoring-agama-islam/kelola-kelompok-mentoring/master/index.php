@@ -15,6 +15,7 @@ use Mentoring\MasterData;
 use Mentoring\MasterDataException;
 use Mentoring\MasterSchema;
 use Mentoring\Config;
+use Mentoring\JsonFile;
 use Mentoring\ProfilePhoto;
 use Mentoring\ReportRepository;
 use Mentoring\Watobot;
@@ -107,6 +108,345 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') ==
     exit;
 }
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') === 'reset_manual_status') {
+    if (!AdminAuth::verifyCsrfToken()) {
+        ukmi_respond_error(403, false, [
+            'headline' => 'Token CSRF Tidak Valid',
+            'message' => 'Token CSRF tidak valid atau sesi kedaluwarsa (403)',
+            'subdesc' => 'Muat ulang halaman Data Master lalu coba kirim ulang formulir.',
+            'actions' => [['label' => '← Kembali ke Data Master', 'href' => $basePath, 'style' => 'primary']],
+        ]);
+    }
+
+    $jenis = strtolower(trim((string)($_POST['jenis'] ?? '')));
+    $id = trim((string)($_POST['id'] ?? ''));
+
+    $colMap = ['mentor' => 'mentors', 'tim' => 'teams', 'mentee' => 'mentees'];
+    $tabMap = ['mentor' => 'tab-mentors', 'tim' => 'tab-teams', 'mentee' => 'tab-mentees'];
+
+    if (!isset($colMap[$jenis]) || $id === '') {
+        header('Location: ' . $basePath . '?error=notfound', true, 303);
+        exit;
+    }
+
+    $col = $colMap[$jenis];
+    $targetTab = $tabMap[$jenis];
+
+    $result = MasterData::transaction(static function (array $master) use ($jenis, $id, $col): array {
+        $index = null;
+        foreach ($master[$col] ?? [] as $i => $row) {
+            if ((string)($row['id'] ?? '') === $id) {
+                $index = $i;
+                break;
+            }
+        }
+
+        if ($index === null) {
+            throw new MasterDataException('Data tidak ditemukan.', 'notfound');
+        }
+
+        $record = $master[$col][$index];
+        if (!AdminAuth::canAccessRecord($master, $jenis, $record)) {
+            throw new MasterDataException('Anda tidak memiliki izin untuk mengubah data ini.', 'forbidden');
+        }
+
+        unset(
+            $master[$col][$index]['status_manual'],
+            $master[$col][$index]['status_reason'],
+            $master[$col][$index]['recovery_report_date']
+        );
+
+        if ($jenis === 'mentee') {
+            if (!empty($record['tidak_jelas_kabarnya'])) {
+                $newStatus = 'Tidak Aktif';
+            } elseif ((int)($record['consecutive_absent'] ?? 0) >= 3) {
+                $newStatus = 'Peringatan';
+            } else {
+                $newStatus = 'Aktif';
+                $master[$col][$index]['consecutive_present'] = 0;
+            }
+            $master[$col][$index]['status_keaktifan'] = $newStatus;
+        } else {
+            $master[$col][$index]['status'] = 'Aktif';
+        }
+
+        return $master;
+    }, 'reset_manual_status');
+
+    if (!$result['ok']) {
+        header('Location: ' . $basePath . '?error=simpan&pesan=' . urlencode((string)($result['error'] ?? '')), true, 303);
+        exit;
+    }
+
+    if ($jenis === 'tim' || $jenis === 'mentor') {
+        MasterData::syncInactivityWarnings(null, true);
+    }
+
+    header('Location: ' . $basePath . '?msg=status_reset_to_system&tab=' . urlencode($targetTab) . '#' . $targetTab, true, 303);
+    exit;
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') === 'dismiss_warning') {
+    if (!AdminAuth::verifyCsrfToken()) {
+        ukmi_respond_error(403, false, [
+            'headline' => 'Token CSRF Tidak Valid',
+            'message' => 'Token CSRF tidak valid atau sesi kedaluwarsa (403)',
+            'subdesc' => 'Muat ulang halaman Data Master lalu coba kirim ulang formulir.',
+            'actions' => [['label' => '← Kembali ke Data Master', 'href' => $basePath, 'style' => 'primary']],
+        ]);
+    }
+
+    $jenis = strtolower(trim((string)($_POST['jenis'] ?? '')));
+    $id = trim((string)($_POST['id'] ?? ''));
+
+    if (!in_array($jenis, ['mentor', 'tim', 'mentee'], true) || $id === '') {
+        header('Location: ' . $basePath . '?error=notfound', true, 303);
+        exit;
+    }
+
+    $dismissFile = Config::getSecureDir() . '/warning_dismissals.json';
+    $dismissals = JsonFile::read($dismissFile, []);
+    if (!is_array($dismissals)) {
+        $dismissals = [];
+    }
+
+    $now = time();
+    foreach ($dismissals as $k => $exp) {
+        if (!is_numeric($exp) || (int)$exp <= $now) {
+            unset($dismissals[$k]);
+        }
+    }
+    $dismissals[$jenis . ':' . $id] = $now + (7 * 86400);
+    JsonFile::writeAtomic($dismissFile, $dismissals);
+
+    header('Location: ' . $basePath . '?msg=warning_dismissed', true, 303);
+    exit;
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') === 'merge_duplicate') {
+    if (!AdminAuth::verifyCsrfToken()) {
+        ukmi_respond_error(403, false, [
+            'headline' => 'Token CSRF Tidak Valid',
+            'message' => 'Token CSRF tidak valid atau sesi kedaluwarsa (403)',
+            'subdesc' => 'Muat ulang halaman Data Master lalu coba kirim ulang formulir.',
+            'actions' => [['label' => '← Kembali ke Data Master', 'href' => $basePath, 'style' => 'primary']],
+        ]);
+    }
+
+    $mergeMode = trim((string)($_POST['merge_mode'] ?? 'same_type'));
+    $choices = is_array($_POST['choices'] ?? null) ? $_POST['choices'] : [];
+
+    if ($mergeMode === 'link_mentor_mentee') {
+        $mentorId = trim((string)($_POST['mentor_id'] ?? ''));
+        $menteeId = trim((string)($_POST['mentee_id'] ?? ''));
+
+        if ($mentorId === '' || $menteeId === '') {
+            header('Location: ' . $basePath . '?error=notfound', true, 303);
+            exit;
+        }
+
+        $result = MasterData::transaction(static function (array $master) use ($mentorId, $menteeId, $choices): array {
+            $mentorIdx = null;
+            foreach ($master['mentors'] ?? [] as $i => $row) {
+                if ((string)($row['id'] ?? '') === $mentorId) {
+                    $mentorIdx = $i;
+                    break;
+                }
+            }
+            $menteeIdx = null;
+            foreach ($master['mentees'] ?? [] as $i => $row) {
+                if ((string)($row['id'] ?? '') === $menteeId) {
+                    $menteeIdx = $i;
+                    break;
+                }
+            }
+
+            if ($mentorIdx === null || $menteeIdx === null) {
+                throw new MasterDataException('Data mentor atau mentee tidak ditemukan.', 'notfound');
+            }
+
+            $mentor = $master['mentors'][$mentorIdx];
+            $mentee = $master['mentees'][$menteeIdx];
+
+            if (!AdminAuth::canAccessRecord($master, 'mentor', $mentor) || !AdminAuth::canAccessRecord($master, 'mentee', $mentee)) {
+                throw new MasterDataException('Anda tidak memiliki akses ke data ini.', 'notfound');
+            }
+
+            $mentor['source_mentee_id'] = $menteeId;
+
+            $sharedTopFields = ['foto_profil', 'nama_lengkap', 'gender', 'tempat_lahir', 'tanggal_lahir', 'nomor_whatsapp', 'alamat_sekarang', 'alamat_orang_tua', 'amanah_organisasi'];
+            foreach ($sharedTopFields as $field) {
+                $pick = (string)($choices[$field] ?? 'mentor');
+                if ($pick === 'mentee') {
+                    $mentor[$field] = $mentee[$field] ?? ($mentor[$field] ?? null);
+                } else {
+                    $mentee[$field] = $mentor[$field] ?? ($mentee[$field] ?? null);
+                }
+            }
+
+            if (!isset($mentor['detail_kesibukan']) || !is_array($mentor['detail_kesibukan'])) {
+                $mentor['detail_kesibukan'] = [];
+            }
+            foreach (['nim', 'kelas', 'jadwal_kuliah'] as $kField) {
+                $pick = (string)($choices[$kField] ?? 'mentor');
+                if ($pick === 'mentee') {
+                    $mentor['detail_kesibukan'][$kField] = $mentee[$kField] ?? ($mentor['detail_kesibukan'][$kField] ?? '');
+                } else {
+                    $mentee[$kField] = $mentor['detail_kesibukan'][$kField] ?? ($mentee[$kField] ?? '');
+                }
+            }
+
+            $master['mentors'][$mentorIdx] = $mentor;
+            $master['mentees'][$menteeIdx] = $mentee;
+
+            return $master;
+        }, 'tautkan-mentor-mentee');
+
+        if (!$result['ok']) {
+            mentoring_redirect_master_error($basePath, $result);
+        }
+
+        header('Location: ' . $basePath . '?msg=duplicate_merged', true, 303);
+        exit;
+    }
+
+    $entityType = strtolower(trim((string)($_POST['entity_type'] ?? '')));
+    $keepId = trim((string)($_POST['keep_id'] ?? ''));
+    $deleteId = trim((string)($_POST['delete_id'] ?? ''));
+
+    if (!in_array($entityType, ['mentor', 'mentee', 'team'], true) || $keepId === '' || $deleteId === '' || $keepId === $deleteId) {
+        header('Location: ' . $basePath . '?error=notfound', true, 303);
+        exit;
+    }
+
+    $collection = $entityType === 'mentor' ? 'mentors' : ($entityType === 'team' ? 'teams' : 'mentees');
+
+    $result = MasterData::transaction(static function (array $master) use ($entityType, $collection, $keepId, $deleteId, $choices): array {
+        $keepIdx = null;
+        $deleteIdx = null;
+        foreach ($master[$collection] ?? [] as $i => $row) {
+            $rid = (string)($row['id'] ?? '');
+            if ($rid === $keepId) {
+                $keepIdx = $i;
+            } elseif ($rid === $deleteId) {
+                $deleteIdx = $i;
+            }
+        }
+
+        if ($keepIdx === null || $deleteIdx === null) {
+            throw new MasterDataException('Salah satu data duplikat tidak ditemukan.', 'notfound');
+        }
+
+        $keepRecord = $master[$collection][$keepIdx];
+        $deleteRecord = $master[$collection][$deleteIdx];
+
+        if (!AdminAuth::canAccessRecord($master, $entityType, $keepRecord) || !AdminAuth::canAccessRecord($master, $entityType, $deleteRecord)) {
+            throw new MasterDataException('Anda tidak memiliki akses ke data ini.', 'notfound');
+        }
+
+        if ($entityType === 'mentor') {
+            $topFields = ['foto_profil', 'nama_lengkap', 'gender', 'tempat_lahir', 'tanggal_lahir', 'nomor_whatsapp', 'status_kesibukan', 'alamat_sekarang', 'alamat_orang_tua', 'amanah_organisasi', 'status', 'source_mentee_id'];
+            foreach ($topFields as $field) {
+                if ((string)($choices[$field] ?? 'keep') === 'delete' && array_key_exists($field, $deleteRecord)) {
+                    $keepRecord[$field] = $deleteRecord[$field];
+                }
+            }
+            if (empty($keepRecord['biometric']['enrolled']) && !empty($deleteRecord['biometric']['enrolled'])) {
+                $keepRecord['biometric'] = $deleteRecord['biometric'];
+            }
+            if (!isset($keepRecord['detail_kesibukan']) || !is_array($keepRecord['detail_kesibukan'])) {
+                $keepRecord['detail_kesibukan'] = [];
+            }
+            $detailFields = ['nim', 'kelas', 'jadwal_kuliah', 'instansi_perusahaan', 'profesi_jabatan', 'jadwal_kerja'];
+            foreach ($detailFields as $dField) {
+                if ((string)($choices['detail_kesibukan.' . $dField] ?? 'keep') === 'delete') {
+                    $keepRecord['detail_kesibukan'][$dField] = $deleteRecord['detail_kesibukan'][$dField] ?? '';
+                }
+            }
+            foreach (['teams', 'mentees', 'archived_mentees'] as $refCol) {
+                foreach ($master[$refCol] ?? [] as $ri => $rRow) {
+                    if ((string)($rRow['mentor_id'] ?? '') === $deleteId) {
+                        $master[$refCol][$ri]['mentor_id'] = $keepId;
+                    }
+                }
+            }
+        } elseif ($entityType === 'mentee') {
+            $topFields = ['foto_profil', 'nama_lengkap', 'gender', 'tempat_lahir', 'tanggal_lahir', 'nomor_whatsapp', 'nim', 'kelas', 'jadwal_kuliah', 'tim_id', 'alamat_sekarang', 'alamat_orang_tua', 'amanah_organisasi', 'status_keaktifan'];
+            foreach ($topFields as $field) {
+                if ((string)($choices[$field] ?? 'keep') === 'delete' && array_key_exists($field, $deleteRecord)) {
+                    $keepRecord[$field] = $deleteRecord[$field];
+                }
+            }
+            if (empty($keepRecord['biometric']['enrolled']) && !empty($deleteRecord['biometric']['enrolled'])) {
+                $keepRecord['biometric'] = $deleteRecord['biometric'];
+            }
+            $chosenTimId = (string)($keepRecord['tim_id'] ?? '');
+            if ($chosenTimId !== '') {
+                foreach ($master['teams'] ?? [] as $tRow) {
+                    if ((string)($tRow['id'] ?? '') === $chosenTimId) {
+                        $keepRecord['mentor_id'] = (string)($tRow['mentor_id'] ?? '');
+                        break;
+                    }
+                }
+            }
+            foreach ($master['registrants'] ?? [] as $ri => $rRow) {
+                if ((string)($rRow['assigned_mentee_id'] ?? '') === $deleteId) {
+                    $master['registrants'][$ri]['assigned_mentee_id'] = $keepId;
+                }
+            }
+            foreach (['mentors', 'archived_mentors'] as $refCol) {
+                foreach ($master[$refCol] ?? [] as $ri => $rRow) {
+                    if ((string)($rRow['source_mentee_id'] ?? '') === $deleteId) {
+                        $master[$refCol][$ri]['source_mentee_id'] = $keepId;
+                    }
+                }
+            }
+        } else {
+            $topFields = ['foto_profil', 'nama_tim', 'mentor_id', 'status'];
+            foreach ($topFields as $field) {
+                if ((string)($choices[$field] ?? 'keep') === 'delete' && array_key_exists($field, $deleteRecord)) {
+                    $keepRecord[$field] = $deleteRecord[$field];
+                    if ($field === 'foto_profil') {
+                        $keepRecord['logo_sha256'] = $deleteRecord['logo_sha256'] ?? '';
+                        $keepRecord['logo_phash'] = $deleteRecord['logo_phash'] ?? '';
+                    }
+                }
+            }
+            $keptMentorId = (string)($keepRecord['mentor_id'] ?? '');
+            foreach (['mentees', 'archived_mentees'] as $refCol) {
+                foreach ($master[$refCol] ?? [] as $ri => $rRow) {
+                    if ((string)($rRow['tim_id'] ?? '') === $deleteId) {
+                        $master[$refCol][$ri]['tim_id'] = $keepId;
+                        if ($keptMentorId !== '') {
+                            $master[$refCol][$ri]['mentor_id'] = $keptMentorId;
+                        }
+                    }
+                }
+            }
+            foreach ($master['registrants'] ?? [] as $ri => $rRow) {
+                if ((string)($rRow['assigned_tim_id'] ?? '') === $deleteId) {
+                    $master['registrants'][$ri]['assigned_tim_id'] = $keepId;
+                }
+            }
+        }
+
+        $master[$collection][$keepIdx] = $keepRecord;
+        $master[$collection] = array_values(array_filter(
+            $master[$collection] ?? [],
+            static fn(array $row): bool => (string)($row['id'] ?? '') !== $deleteId
+        ));
+
+        return $master;
+    }, 'merge-duplikat');
+
+    if (!$result['ok']) {
+        mentoring_redirect_master_error($basePath, $result);
+    }
+
+    header('Location: ' . $basePath . '?msg=duplicate_merged', true, 303);
+    exit;
+}
+
 $isSuperAdmin = AdminAuth::isSuperAdmin();
 $roleGenderLabel = AdminAuth::allowedGenderLabel();
 $allowedExportScope = AdminAuth::allowedExportScope();
@@ -181,6 +521,7 @@ $msgMap = [
     'deleted' => ['Data berhasil dihapus.', ''],
     'archived' => ['Data berhasil dipindahkan ke Arsip Purna.', 'tab-archive'],
     'archive_restored' => ['Data berhasil dikembalikan dari Arsip Purna ke daftar aktif.', ''],
+    'duplicate_merged' => ['Data duplikat berhasil digabungkan (merge).', ''],
     'report_updated' => ['Laporan berhasil diperbarui!', 'tab-laporan'],
     'report_deleted' => ['Laporan berhasil dihapus.', 'tab-laporan'],
     'report_sent' => ['Laporan berhasil dikirim ulang ke grup WhatsApp!', 'tab-laporan'],
@@ -189,6 +530,8 @@ $msgMap = [
     'registrant_approved' => ['Pendaftar berhasil diterima dan ditambahkan ke Daftar Mentee!', 'tab-pendaftar'],
     'registrant_deleted' => ['Data pendaftar berhasil dihapus.', 'tab-pendaftar'],
     'bot_api_saved' => ['API bot berhasil diperbarui.', ''],
+    'status_reset_to_system' => ['Flag manual dihapus dan status berhasil ditentukan ulang oleh sistem.', ''],
+    'warning_dismissed' => ['Notifikasi disembunyikan selama 7 hari.', ''],
 ];
 $msgKey = $_GET['msg'] ?? '';
 $activeTab = 'tab-mentors';
@@ -949,26 +1292,47 @@ $renderActions = function (string $entity, string $editSlug, string $id) use ($b
         return 'https://wa.me/' . $digits . '?text=' . rawurlencode($text);
     };
 
+    $dismissals = JsonFile::read(Config::getSecureDir() . '/warning_dismissals.json', []);
+    if (!is_array($dismissals)) {
+        $dismissals = [];
+    }
+    $nowTs = time();
+    $isDismissed = static function (string $jenis, string $id) use ($dismissals, $nowTs): bool {
+        $key = $jenis . ':' . $id;
+        return isset($dismissals[$key]) && is_numeric($dismissals[$key]) && (int)$dismissals[$key] > $nowTs;
+    };
+
     foreach ($master['mentors'] as $m) {
         $st = (string)($m['status'] ?? 'Aktif');
         if (!in_array($st, ['Peringatan', 'Tidak Aktif', 'Non-aktif'], true)) continue;
-        $reason = trim((string)($m['status_reason'] ?? ''));
+        $mId = (string)($m['id'] ?? '');
+        if ($isDismissed('mentor', $mId)) continue;
+        $rawReason = trim((string)($m['status_reason'] ?? ''));
+        $isManualMentor = !empty($m['status_manual']) || ($rawReason !== '' && stripos($rawReason, 'manual') !== false);
+        $reason = $rawReason;
         if ($reason === '') {
-            $mId = (string)($m['id'] ?? '');
-            $latestTeamDate = null;
-            foreach ($master['teams'] as $t) {
-                if ((string)($t['mentor_id'] ?? '') === $mId) {
-                    $tDate = $lastReportByTeamId[(string)($t['id'] ?? '')] ?? null;
-                    if ($tDate !== null && ($latestTeamDate === null || strcmp($tDate, $latestTeamDate) > 0)) {
-                        $latestTeamDate = $tDate;
+            if ($isManualMentor) {
+                $reason = "Diubah manual menjadi {$st}";
+            } else {
+                $managedCount = 0;
+                $latestTeamDate = null;
+                foreach ($master['teams'] as $t) {
+                    if ((string)($t['mentor_id'] ?? '') === $mId) {
+                        $managedCount++;
+                        $tDate = $lastReportByTeamId[(string)($t['id'] ?? '')] ?? null;
+                        if ($tDate !== null && ($latestTeamDate === null || strcmp($tDate, $latestTeamDate) > 0)) {
+                            $latestTeamDate = $tDate;
+                        }
                     }
                 }
-            }
-            if ($latestTeamDate !== null) {
-                $days = (int)$todayDt->diff(new \DateTimeImmutable($latestTeamDate))->days;
-                $reason = "Tim binaan belum melapor selama {$days} hari (terakhir: {$latestTeamDate})";
-            } else {
-                $reason = "Diubah manual menjadi {$st}";
+                if ($latestTeamDate !== null) {
+                    $days = (int)$todayDt->diff(new \DateTimeImmutable($latestTeamDate))->days;
+                    $reason = "Tim binaan belum melapor selama {$days} hari (terakhir: {$latestTeamDate})";
+                } elseif ($managedCount > 0) {
+                    $reason = 'Tim binaan belum pernah mengirim laporan / tidak ada tim aktif';
+                } else {
+                    $reason = "Status ditetapkan sistem: {$st}";
+                }
             }
         }
         $mName = (string)($m['nama_lengkap'] ?? '');
@@ -981,8 +1345,24 @@ $renderActions = function (string $entity, string $editSlug, string $id) use ($b
             $mActions[] = ['label' => 'Hubungi Mentor', 'url' => $mWa, 'kind' => 'wa'];
         }
         if (in_array($st, ['Tidak Aktif', 'Non-aktif'], true) || $mActions === []) {
-            $mActions[] = ['label' => 'Arsipkan', 'url' => $basePath . 'pengaturan', 'kind' => 'archive'];
+            $mActions[] = ['label' => 'Pengaturan', 'url' => $basePath . 'pengaturan?tipe=mentor&id=' . urlencode($mId), 'kind' => 'settings'];
         }
+        if ($isManualMentor) {
+            $mActions[] = [
+                'label' => 'Kembalikan ke Sistem',
+                'kind' => 'reset_system',
+                'jenis' => 'mentor',
+                'id' => $mId,
+                'name' => $mName,
+            ];
+        }
+        $mActions[] = [
+            'label' => 'Dismiss',
+            'kind' => 'dismiss',
+            'jenis' => 'mentor',
+            'id' => $mId,
+            'name' => $mName,
+        ];
         $warningSummaryItems[] = [
             'type' => 'Mentor',
             'name' => $mName,
@@ -995,14 +1375,22 @@ $renderActions = function (string $entity, string $editSlug, string $id) use ($b
     foreach ($master['teams'] as $t) {
         $st = (string)($t['status'] ?? 'Aktif');
         if (!in_array($st, ['Peringatan', 'Tidak Aktif', 'Non-aktif'], true)) continue;
-        $reason = trim((string)($t['status_reason'] ?? ''));
+        $tId = (string)($t['id'] ?? '');
+        if ($isDismissed('tim', $tId)) continue;
+        $rawReason = trim((string)($t['status_reason'] ?? ''));
+        $isManualTeam = !empty($t['status_manual']) || ($rawReason !== '' && stripos($rawReason, 'manual') !== false);
+        $reason = $rawReason;
         if ($reason === '') {
-            $tDate = $lastReportByTeamId[(string)($t['id'] ?? '')] ?? null;
-            if ($tDate !== null) {
-                $days = (int)$todayDt->diff(new \DateTimeImmutable($tDate))->days;
-                $reason = "Belum ada laporan selama {$days} hari (terakhir: {$tDate})";
+            if ($isManualTeam) {
+                $reason = "Diubah manual menjadi {$st}";
             } else {
-                $reason = 'Belum pernah mengirim laporan';
+                $tDate = $lastReportByTeamId[$tId] ?? null;
+                if ($tDate !== null) {
+                    $days = (int)$todayDt->diff(new \DateTimeImmutable($tDate))->days;
+                    $reason = "Belum ada laporan selama {$days} hari (terakhir: {$tDate})";
+                } else {
+                    $reason = 'Belum pernah mengirim laporan';
+                }
             }
         }
         $tName = (string)($t['nama_tim'] ?? '');
@@ -1018,8 +1406,24 @@ $renderActions = function (string $entity, string $editSlug, string $id) use ($b
             }
         }
         if (in_array($st, ['Tidak Aktif', 'Non-aktif'], true) || $tActions === []) {
-            $tActions[] = ['label' => 'Arsipkan', 'url' => $basePath . 'pengaturan', 'kind' => 'archive'];
+            $tActions[] = ['label' => 'Pengaturan', 'url' => $basePath . 'pengaturan?tipe=tim&id=' . urlencode($tId), 'kind' => 'settings'];
         }
+        if ($isManualTeam) {
+            $tActions[] = [
+                'label' => 'Kembalikan ke Sistem',
+                'kind' => 'reset_system',
+                'jenis' => 'tim',
+                'id' => $tId,
+                'name' => $tName,
+            ];
+        }
+        $tActions[] = [
+            'label' => 'Dismiss',
+            'kind' => 'dismiss',
+            'jenis' => 'tim',
+            'id' => $tId,
+            'name' => $tName,
+        ];
         $warningSummaryItems[] = [
             'type' => 'Tim',
             'name' => $tName,
@@ -1032,11 +1436,13 @@ $renderActions = function (string $entity, string $editSlug, string $id) use ($b
     foreach ($master['mentees'] as $me) {
         $st = (string)($me['status_keaktifan'] ?? 'Aktif');
         if (!in_array($st, ['Peringatan', 'Tidak Aktif', 'Non-aktif'], true)) continue;
+        $meId = (string)($me['id'] ?? '');
+        if ($isDismissed('mentee', $meId)) continue;
         $reason = trim((string)($me['status_reason'] ?? ''));
         if ($reason === '') {
             if ($st === 'Tidak Aktif') {
                 $reason = !empty($me['tidak_jelas_kabarnya'])
-                    ? 'Ditandai tidak jelas kabarnya oleh mentor'
+                    ? 'Ditetapkan Tidak Aktif (dikeluarkan) oleh mentor'
                     : 'Diubah manual menjadi Tidak Aktif';
             } else {
                 $abs = (int)($me['consecutive_absent'] ?? 0);
@@ -1064,9 +1470,45 @@ $renderActions = function (string $entity, string $editSlug, string $id) use ($b
                 $meActions[] = ['label' => 'Hubungi Mentor', 'url' => $meMentorWa, 'kind' => 'wa'];
             }
         }
-        if (in_array($st, ['Tidak Aktif', 'Non-aktif'], true) || $meActions === []) {
-            $meActions[] = ['label' => 'Arsipkan', 'url' => $basePath . 'pengaturan', 'kind' => 'archive'];
+        if ($st === 'Tidak Aktif' && !empty($me['tidak_jelas_kabarnya'])) {
+            $triggerReportId = trim((string)($me['tidak_jelas_report_id'] ?? ''));
+            if ($triggerReportId === '' && !empty($laporanAll)) {
+                $meTeamId = (string)($me['tim_id'] ?? '');
+                foreach ($laporanAll as $lapRow) {
+                    if ((string)($lapRow['tim_id'] ?? '') === $meTeamId && !empty($lapRow['id'])) {
+                        $triggerReportId = (string)$lapRow['id'];
+                        break;
+                    }
+                }
+            }
+            if ($triggerReportId !== '') {
+                $meActions[] = [
+                    'label' => 'Lihat Laporan',
+                    'url' => $basePath . 'laporan?id=' . urlencode($triggerReportId),
+                    'kind' => 'report',
+                ];
+            }
         }
+        if (in_array($st, ['Tidak Aktif', 'Non-aktif'], true) || $meActions === []) {
+            $meActions[] = ['label' => 'Pengaturan', 'url' => $basePath . 'pengaturan?tipe=mentee&id=' . urlencode((string)($me['id'] ?? '')), 'kind' => 'settings'];
+        }
+        $isManualMentee = stripos($reason, 'manual') !== false || !empty($me['status_manual']);
+        if ($isManualMentee) {
+            $meActions[] = [
+                'label' => 'Kembalikan ke Sistem',
+                'kind' => 'reset_system',
+                'jenis' => 'mentee',
+                'id' => $meId,
+                'name' => $meName,
+            ];
+        }
+        $meActions[] = [
+            'label' => 'Dismiss',
+            'kind' => 'dismiss',
+            'jenis' => 'mentee',
+            'id' => $meId,
+            'name' => $meName,
+        ];
         $warningSummaryItems[] = [
             'type' => 'Mentee',
             'name' => $meName,
@@ -1099,29 +1541,84 @@ $renderActions = function (string $entity, string $editSlug, string $id) use ($b
 
     <?php $duplicateGroups = MasterSchema::findDuplicates($master); ?>
     <?php if (!empty($duplicateGroups)): ?>
+        <?php
+        $dupLookup = ['Mentor' => [], 'Mentee' => [], 'Tim' => []];
+        $teamNameById = [];
+        foreach ($master['teams'] ?? [] as $tRow) {
+            $tid = (string)($tRow['id'] ?? '');
+            $teamNameById[$tid] = (string)($tRow['nama_tim'] ?? $tid);
+            $tCopy = $tRow;
+            $tCopy['foto_profil_url'] = ProfilePhoto::urlFor($tRow['foto_profil'] ?? null);
+            $dupLookup['Tim'][$tid] = $tCopy;
+        }
+        $mentorNameById = [];
+        foreach ($master['mentors'] ?? [] as $mRow) {
+            $mid = (string)($mRow['id'] ?? '');
+            $mentorNameById[$mid] = (string)($mRow['nama_lengkap'] ?? $mid);
+            $mCopy = $mRow;
+            $mCopy['foto_profil_url'] = ProfilePhoto::urlFor($mRow['foto_profil'] ?? null);
+            $dupLookup['Mentor'][$mid] = $mCopy;
+        }
+        foreach ($master['mentees'] ?? [] as $meRow) {
+            $meid = (string)($meRow['id'] ?? '');
+            $meCopy = $meRow;
+            $meCopy['foto_profil_url'] = ProfilePhoto::urlFor($meRow['foto_profil'] ?? null);
+            $dupLookup['Mentee'][$meid] = $meCopy;
+        }
+        $mergePayload = [];
+        foreach ($duplicateGroups as $dIdx => $dGroup) {
+            $enrichedItems = [];
+            foreach ($dGroup['items'] as $it) {
+                $itType = (string)($it['type'] ?? '');
+                $itId = (string)($it['id'] ?? '');
+                $rec = $dupLookup[$itType][$itId] ?? null;
+                $enrichedItems[] = [
+                    'type' => $itType,
+                    'id' => $itId,
+                    'name' => (string)($it['name'] ?? ''),
+                    'has_biometric' => is_array($rec) && !empty($rec['biometric']['enrolled']),
+                    'biometric_method' => is_array($rec) ? (string)($rec['biometric']['method'] ?? '') : '',
+                    'record' => $rec,
+                ];
+            }
+            $mergePayload[] = [
+                'field' => (string)($dGroup['field'] ?? ''),
+                'value' => (string)($dGroup['value'] ?? ''),
+                'items' => $enrichedItems,
+            ];
+        }
+        ?>
         <div class="card" style="border-color: rgba(239, 68, 68, 0.45); background: rgba(239, 68, 68, 0.08); margin-bottom: 18px;">
             <h3 class="card-title" style="color: #f87171; margin-bottom: 10px;">Deteksi Duplikasi Data Master (<?= count($duplicateGroups) ?>)</h3>
             <div style="display: grid; gap: 8px;">
-                <?php foreach ($duplicateGroups as $dup): ?>
+                <?php foreach ($duplicateGroups as $dupIdx => $dup): ?>
                     <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 12px; border-radius: 8px; background: rgba(15, 23, 42, 0.55); border: 1px solid rgba(239, 68, 68, 0.25);">
                         <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                            <span style="font-size: 0.75rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: rgba(239, 68, 68, 0.18); color: #fca5a5;"><?= htmlspecialchars($dup['field']) ?></span>
-                            <b><?= htmlspecialchars($dup['value']) ?></b>
+                            <span style="font-size: 0.75rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: rgba(239, 68, 68, 0.18); color: #fca5a5;"><?= htmlspecialchars((string)($dup['field'] ?? '')) ?></span>
+                            <b><?= htmlspecialchars((string)($dup['value'] ?? '')) ?></b>
                             <span style="color: var(--text-muted); font-size: 0.85rem;">&mdash; ditemukan pada:</span>
                             <?php foreach ($dup['items'] as $dItem): ?>
                                 <?php
                                 $editSlug = $dItem['type'] === 'Mentor' ? 'edit-mentor' : ($dItem['type'] === 'Tim' ? 'edit-tim' : 'edit-mentee');
-                                $editHref = $basePath . $editSlug . '?id=' . urlencode($dItem['id']);
+                                $editHref = $basePath . $editSlug . '?id=' . urlencode((string)($dItem['id'] ?? ''));
                                 ?>
                                 <a href="<?= htmlspecialchars($editHref) ?>" class="row-action manage" style="text-decoration: none; font-size: 0.8rem;">
-                                    <?= htmlspecialchars($dItem['type'] . ': ' . $dItem['name']) ?>
+                                    <?= htmlspecialchars((string)($dItem['type'] ?? '') . ': ' . (string)($dItem['name'] ?? '')) ?>
                                 </a>
                             <?php endforeach; ?>
                         </div>
+                        <button type="button" class="row-action" onclick="openMergeModal(<?= (int)$dupIdx ?>)" style="background: rgba(56, 189, 248, 0.16); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.35); cursor: pointer;">Merge</button>
                     </div>
                 <?php endforeach; ?>
             </div>
         </div>
+        <script>
+            window.__DUPLICATE_MERGE_DATA__ = <?= json_encode([
+                'groups' => $mergePayload,
+                'teamNames' => $teamNameById,
+                'mentorNames' => $mentorNameById,
+            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
+        </script>
     <?php endif; ?>
 
     <?php if (!empty($warningSummaryItems)): ?>
@@ -1141,6 +1638,24 @@ $renderActions = function (string $entity, string $editSlug, string $id) use ($b
                             <?php foreach ($wItem['actions'] as $act): ?>
                                 <?php if ($act['kind'] === 'wa'): ?>
                                     <a href="<?= htmlspecialchars($act['url']) ?>" target="_blank" rel="noopener" class="row-action" style="text-decoration: none; background: rgba(16, 185, 129, 0.16); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35);"><?= htmlspecialchars($act['label']) ?></a>
+                                <?php elseif ($act['kind'] === 'report'): ?>
+                                    <a href="<?= htmlspecialchars($act['url']) ?>" class="row-action" style="text-decoration: none; background: rgba(99, 102, 241, 0.18); color: #a5b4fc; border: 1px solid rgba(99, 102, 241, 0.4);"><?= htmlspecialchars($act['label']) ?></a>
+                                <?php elseif ($act['kind'] === 'reset_system'): ?>
+                                    <form method="POST" action="<?= htmlspecialchars($basePath) ?>" class="reset-system-status-form" style="display: inline; margin: 0;">
+                                        <input type="hidden" name="_csrf" value="<?= htmlspecialchars(AdminAuth::csrfToken(), ENT_QUOTES) ?>">
+                                        <input type="hidden" name="action" value="reset_manual_status">
+                                        <input type="hidden" name="jenis" value="<?= htmlspecialchars($act['jenis']) ?>">
+                                        <input type="hidden" name="id" value="<?= htmlspecialchars($act['id']) ?>">
+                                        <button type="submit" class="row-action" data-target-name="<?= htmlspecialchars($act['name']) ?>" style="cursor: pointer; background: rgba(56, 189, 248, 0.16); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.35);"><?= htmlspecialchars($act['label']) ?></button>
+                                    </form>
+                                <?php elseif ($act['kind'] === 'dismiss'): ?>
+                                    <form method="POST" action="<?= htmlspecialchars($basePath) ?>" class="dismiss-warning-form" style="display: inline; margin: 0;">
+                                        <input type="hidden" name="_csrf" value="<?= htmlspecialchars(AdminAuth::csrfToken(), ENT_QUOTES) ?>">
+                                        <input type="hidden" name="action" value="dismiss_warning">
+                                        <input type="hidden" name="jenis" value="<?= htmlspecialchars($act['jenis']) ?>">
+                                        <input type="hidden" name="id" value="<?= htmlspecialchars($act['id']) ?>">
+                                        <button type="submit" class="row-action" data-target-name="<?= htmlspecialchars($act['name']) ?>" style="cursor: pointer; background: rgba(148, 163, 184, 0.14); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.32);"><?= htmlspecialchars($act['label']) ?></button>
+                                    </form>
                                 <?php else: ?>
                                     <a href="<?= htmlspecialchars($act['url']) ?>" class="row-action" style="text-decoration: none; background: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.35);"><?= htmlspecialchars($act['label']) ?></a>
                                 <?php endif; ?>
@@ -1619,6 +2134,284 @@ $renderActions = function (string $entity, string $editSlug, string $id) use ($b
         </div>
     </div>
 </div>
+
+<!-- MODAL: MERGE DUPLIKASI DATA MASTER -->
+<div class="modal-overlay" id="merge-modal" aria-hidden="true" onclick="if (event.target === this) closeMergeModal();">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="merge-modal-title" style="max-width: 720px; width: 95%; text-align: left;">
+        <h3 class="modal-title" id="merge-modal-title" style="margin-bottom: 6px;">Merge Data Duplikat</h3>
+        <p class="modal-message" id="merge-modal-subtitle" style="margin-bottom: 14px;"></p>
+        <form method="post" action="" id="merge-form">
+            <input type="hidden" name="_csrf" value="<?= htmlspecialchars(AdminAuth::csrfToken(), ENT_QUOTES) ?>">
+            <input type="hidden" name="action" value="merge_duplicate">
+            <input type="hidden" name="merge_mode" id="merge-mode-input" value="same_type">
+            <input type="hidden" name="entity_type" id="merge-entity-type" value="">
+            <input type="hidden" name="mentor_id" id="merge-link-mentor-id" value="">
+            <input type="hidden" name="mentee_id" id="merge-link-mentee-id" value="">
+
+            <div id="merge-pair-selectors" style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px;">
+                <div>
+                    <label for="merge-keep-select" style="display:block; font-size:0.8rem; color:#6ee7b7; font-weight:600; margin-bottom:4px;">Data yang Disimpan (Utama)</label>
+                    <select name="keep_id" id="merge-keep-select" class="form-control" onchange="renderMergeDiff()"></select>
+                </div>
+                <div>
+                    <label for="merge-delete-select" style="display:block; font-size:0.8rem; color:#fca5a5; font-weight:600; margin-bottom:4px;">Data yang Dihapus (Digabung)</label>
+                    <select name="delete_id" id="merge-delete-select" class="form-control" onchange="renderMergeDiff()"></select>
+                </div>
+            </div>
+
+            <div id="merge-diff-container" style="max-height: 52vh; overflow-y: auto; display: grid; gap: 8px; margin-bottom: 16px;"></div>
+
+            <div class="modal-actions">
+                <button type="button" class="modal-btn secondary" onclick="closeMergeModal()">Batal</button>
+                <button type="submit" class="modal-btn primary" id="merge-submit-btn">Simpan &amp; Gabungkan</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+(function () {
+    const FIELD_DEFS = {
+        mentor: [
+            ['foto_profil', 'Foto Profil', 'photo'],
+            ['nama_lengkap', 'Nama Lengkap', 'text'],
+            ['gender', 'Gender', 'text'],
+            ['tempat_lahir', 'Tempat Lahir', 'text'],
+            ['tanggal_lahir', 'Tanggal Lahir', 'text'],
+            ['nomor_whatsapp', 'Nomor WhatsApp', 'text'],
+            ['status_kesibukan', 'Status Kesibukan', 'text'],
+            ['detail_kesibukan.nim', 'NIM', 'text'],
+            ['detail_kesibukan.kelas', 'Kelas', 'text'],
+            ['detail_kesibukan.jadwal_kuliah', 'Jadwal Kuliah', 'text'],
+            ['detail_kesibukan.instansi_perusahaan', 'Instansi/Perusahaan', 'text'],
+            ['detail_kesibukan.profesi_jabatan', 'Profesi/Jabatan', 'text'],
+            ['detail_kesibukan.jadwal_kerja', 'Jadwal Kerja', 'text'],
+            ['alamat_sekarang', 'Alamat Sekarang', 'text'],
+            ['alamat_orang_tua', 'Alamat Orang Tua', 'text'],
+            ['amanah_organisasi', 'Amanah Organisasi', 'text'],
+            ['status', 'Status', 'text']
+        ],
+        mentee: [
+            ['foto_profil', 'Foto Profil', 'photo'],
+            ['nama_lengkap', 'Nama Lengkap', 'text'],
+            ['gender', 'Gender', 'text'],
+            ['tempat_lahir', 'Tempat Lahir', 'text'],
+            ['tanggal_lahir', 'Tanggal Lahir', 'text'],
+            ['nomor_whatsapp', 'Nomor WhatsApp', 'text'],
+            ['nim', 'NIM', 'text'],
+            ['kelas', 'Kelas', 'text'],
+            ['jadwal_kuliah', 'Jadwal Kuliah', 'text'],
+            ['tim_id', 'Tim Mentoring', 'team'],
+            ['alamat_sekarang', 'Alamat Sekarang', 'text'],
+            ['alamat_orang_tua', 'Alamat Orang Tua', 'text'],
+            ['amanah_organisasi', 'Amanah Organisasi', 'text'],
+            ['status_keaktifan', 'Status Keaktifan', 'text']
+        ],
+        team: [
+            ['foto_profil', 'Logo Tim', 'photo'],
+            ['nama_tim', 'Nama Tim', 'text'],
+            ['mentor_id', 'Mentor Pendamping', 'mentor'],
+            ['status', 'Status Tim', 'text']
+        ],
+        link_mentor_mentee: [
+            ['foto_profil', 'Foto Profil', 'photo'],
+            ['nama_lengkap', 'Nama Lengkap', 'text'],
+            ['gender', 'Gender', 'text'],
+            ['tempat_lahir', 'Tempat Lahir', 'text'],
+            ['tanggal_lahir', 'Tanggal Lahir', 'text'],
+            ['nomor_whatsapp', 'Nomor WhatsApp', 'text'],
+            ['nim', 'NIM', 'text'],
+            ['kelas', 'Kelas', 'text'],
+            ['jadwal_kuliah', 'Jadwal Kuliah', 'text'],
+            ['alamat_sekarang', 'Alamat Sekarang', 'text'],
+            ['alamat_orang_tua', 'Alamat Orang Tua', 'text'],
+            ['amanah_organisasi', 'Amanah Organisasi', 'text']
+        ]
+    };
+
+    let activeGroup = null;
+
+    function esc(str) {
+        return String(str ?? '').replace(/[&<>"']/g, function (c) {
+            return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+        });
+    }
+
+    function getFieldVal(rec, path) {
+        if (!rec) return '';
+        if (path.indexOf('.') !== -1) {
+            const parts = path.split('.');
+            return (rec[parts[0]] && rec[parts[0]][parts[1]]) ? String(rec[parts[0]][parts[1]]) : '';
+        }
+        return rec[path] ? String(rec[path]) : '';
+    }
+
+    function getMentorFieldForLink(mentorRec, field) {
+        if (field === 'nim' || field === 'kelas' || field === 'jadwal_kuliah') {
+            return getFieldVal(mentorRec, 'detail_kesibukan.' + field);
+        }
+        return getFieldVal(mentorRec, field);
+    }
+
+    function renderValHtml(rec, field, kind) {
+        const meta = window.__DUPLICATE_MERGE_DATA__ || {};
+        if (kind === 'photo') {
+            const url = rec && rec.foto_profil_url ? String(rec.foto_profil_url) : '';
+            if (!url) return '<span style="color:var(--text-muted);font-size:0.8rem;">Tidak ada foto</span>';
+            return '<img src="' + esc(url) + '" alt="Foto" style="width:48px;height:48px;object-fit:cover;border-radius:8px;border:1px solid rgba(148,163,184,0.3);">';
+        }
+        let val = (rec && rec.__isMentorLink) ? getMentorFieldForLink(rec, field) : getFieldVal(rec, field);
+        if (kind === 'team' && val) {
+            val = (meta.teamNames && meta.teamNames[val]) ? meta.teamNames[val] : val;
+        } else if (kind === 'mentor' && val) {
+            val = (meta.mentorNames && meta.mentorNames[val]) ? meta.mentorNames[val] : val;
+        }
+        return val ? '<span style="font-size:0.85rem;">' + esc(val) + '</span>' : '<span style="color:var(--text-muted);font-size:0.8rem;">(kosong)</span>';
+    }
+
+    window.renderMergeDiff = function () {
+        if (!activeGroup) return;
+        const container = document.getElementById('merge-diff-container');
+        const mode = document.getElementById('merge-mode-input').value;
+
+        if (mode === 'link_mentor_mentee') {
+            const mentorItem = activeGroup.items.find(it => it.type === 'Mentor');
+            const menteeItem = activeGroup.items.find(it => it.type === 'Mentee');
+            if (!mentorItem || !menteeItem || !mentorItem.record || !menteeItem.record) return;
+
+            const mentorRec = Object.assign({__isMentorLink: true}, mentorItem.record);
+            const menteeRec = menteeItem.record;
+            const diffs = FIELD_DEFS.link_mentor_mentee.filter(function (def) {
+                return getMentorFieldForLink(mentorRec, def[0]) !== getFieldVal(menteeRec, def[0]);
+            });
+
+            if (diffs.length === 0) {
+                container.innerHTML = '<div style="padding:12px;border-radius:8px;background:rgba(16,185,129,0.12);color:#6ee7b7;font-size:0.85rem;">Semua nilai biodata sudah sama. Klik simpan untuk menautkan Mentor &amp; Mentee ini sebagai orang yang sama.</div>';
+                return;
+            }
+
+            container.innerHTML = diffs.map(function (def) {
+                const field = def[0], label = def[1], kind = def[2];
+                return '<div style="padding:10px;border-radius:8px;background:rgba(15,23,42,0.55);border:1px solid rgba(148,163,184,0.2);">'
+                    + '<div style="font-size:0.78rem;font-weight:700;color:#94a3b8;margin-bottom:6px;">' + esc(label) + '</div>'
+                    + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">'
+                    + '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;padding:6px;border-radius:6px;background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.25);">'
+                    + '<input type="radio" name="choices[' + esc(field) + ']" value="mentor" checked> <div><div style="font-size:0.72rem;color:#6ee7b7;">Pakai Mentor</div>' + renderValHtml(mentorRec, field, kind) + '</div></label>'
+                    + '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;padding:6px;border-radius:6px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.25);">'
+                    + '<input type="radio" name="choices[' + esc(field) + ']" value="mentee"> <div><div style="font-size:0.72rem;color:#7dd3fc;">Pakai Mentee</div>' + renderValHtml(menteeRec, field, kind) + '</div></label>'
+                    + '</div></div>';
+            }).join('');
+            return;
+        }
+
+        const keepId = document.getElementById('merge-keep-select').value;
+        const deleteId = document.getElementById('merge-delete-select').value;
+        const entityType = document.getElementById('merge-entity-type').value;
+        const submitBtn = document.getElementById('merge-submit-btn');
+
+        if (!keepId || !deleteId || keepId === deleteId) {
+            submitBtn.disabled = true;
+            container.innerHTML = '<div style="padding:12px;border-radius:8px;background:rgba(239,68,68,0.12);color:#fca5a5;font-size:0.85rem;">Pilih dua data yang berbeda untuk digabungkan.</div>';
+            return;
+        }
+        submitBtn.disabled = false;
+
+        const keepItem = activeGroup.items.find(it => it.id === keepId);
+        const deleteItem = activeGroup.items.find(it => it.id === deleteId);
+        const keepRec = keepItem ? keepItem.record : null;
+        const deleteRec = deleteItem ? deleteItem.record : null;
+        const defs = FIELD_DEFS[entityType] || [];
+
+        const diffs = defs.filter(function (def) {
+            return getFieldVal(keepRec, def[0]) !== getFieldVal(deleteRec, def[0]);
+        });
+
+        if (diffs.length === 0) {
+            container.innerHTML = (deleteItem && deleteItem.has_biometric && !(keepItem && keepItem.has_biometric)
+                ? '<div style="padding:10px 12px;border-radius:8px;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.35);color:#fbbf24;font-size:0.82rem;">Data yang akan dihapus memiliki <b>Biometrik Aktif</b>. Kredensial biometriknya akan otomatis dipindahkan ke data utama, atau tukar pilihan agar ID berbiometrik menjadi data utama.</div>'
+                : '')
+                + '<div style="padding:12px;border-radius:8px;background:rgba(16,185,129,0.12);color:#6ee7b7;font-size:0.85rem;">Semua nilai pada kedua data identik. Klik simpan untuk menggabungkan dan menghapus data duplikat.</div>';
+            return;
+        }
+
+        const bioWarn = (deleteItem && deleteItem.has_biometric && !(keepItem && keepItem.has_biometric))
+            ? '<div style="padding:10px 12px;border-radius:8px;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.35);color:#fbbf24;font-size:0.82rem;">Data yang akan dihapus memiliki <b>Biometrik Aktif</b>. Kredensial biometriknya akan otomatis dipindahkan ke data utama, atau tukar pilihan agar ID berbiometrik menjadi data utama.</div>'
+            : '';
+
+        container.innerHTML = bioWarn + diffs.map(function (def) {
+            const field = def[0], label = def[1], kind = def[2];
+            return '<div style="padding:10px;border-radius:8px;background:rgba(15,23,42,0.55);border:1px solid rgba(148,163,184,0.2);">'
+                + '<div style="font-size:0.78rem;font-weight:700;color:#94a3b8;margin-bottom:6px;">' + esc(label) + '</div>'
+                + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">'
+                + '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;padding:6px;border-radius:6px;background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.25);">'
+                + '<input type="radio" name="choices[' + esc(field) + ']" value="keep" checked> <div><div style="font-size:0.72rem;color:#6ee7b7;">Simpan (Utama)</div>' + renderValHtml(keepRec, field, kind) + '</div></label>'
+                + '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;padding:6px;border-radius:6px;background:rgba(245,158,11,0.08);border:1px solid rgba(245,158,11,0.25);">'
+                + '<input type="radio" name="choices[' + esc(field) + ']" value="delete"> <div><div style="font-size:0.72rem;color:#fbbf24;">Ambil dari Dihapus</div>' + renderValHtml(deleteRec, field, kind) + '</div></label>'
+                + '</div></div>';
+        }).join('');
+    };
+
+    window.openMergeModal = function (groupIdx) {
+        const data = window.__DUPLICATE_MERGE_DATA__;
+        if (!data || !data.groups || !data.groups[groupIdx]) return;
+        activeGroup = data.groups[groupIdx];
+
+        const types = activeGroup.items.map(it => it.type);
+        const uniqueTypes = Array.from(new Set(types));
+        const pairSelectors = document.getElementById('merge-pair-selectors');
+        const modeInput = document.getElementById('merge-mode-input');
+        const subtitle = document.getElementById('merge-modal-subtitle');
+        const submitBtn = document.getElementById('merge-submit-btn');
+
+        if (uniqueTypes.length === 1) {
+            const rawType = uniqueTypes[0];
+            const entityType = rawType === 'Mentor' ? 'mentor' : (rawType === 'Tim' ? 'team' : 'mentee');
+            modeInput.value = 'same_type';
+            document.getElementById('merge-entity-type').value = entityType;
+            pairSelectors.style.display = 'grid';
+            subtitle.textContent = 'Duplikasi ' + activeGroup.field + ' (' + activeGroup.value + ') pada ' + rawType + '. Pilih data utama yang dipertahankan dan selesaikan perbedaan nilai.';
+            submitBtn.textContent = 'Simpan & Gabungkan';
+
+            const keepSel = document.getElementById('merge-keep-select');
+            const delSel = document.getElementById('merge-delete-select');
+            const sortedItems = activeGroup.items.slice().sort(function (a, b) {
+                return (b.has_biometric ? 1 : 0) - (a.has_biometric ? 1 : 0);
+            });
+            const optsHtml = sortedItems.map(function (it) {
+                const bioTag = it.has_biometric ? ' [Biometrik Aktif]' : '';
+                return '<option value="' + esc(it.id) + '">' + esc(it.name + ' (' + it.id + ')' + bioTag) + '</option>';
+            }).join('');
+            keepSel.innerHTML = optsHtml;
+            delSel.innerHTML = optsHtml;
+            if (sortedItems.length > 1) {
+                keepSel.selectedIndex = 0;
+                delSel.selectedIndex = 1;
+            }
+        } else {
+            const mentorItem = activeGroup.items.find(it => it.type === 'Mentor');
+            const menteeItem = activeGroup.items.find(it => it.type === 'Mentee');
+            modeInput.value = 'link_mentor_mentee';
+            document.getElementById('merge-link-mentor-id').value = mentorItem ? mentorItem.id : '';
+            document.getElementById('merge-link-mentee-id').value = menteeItem ? menteeItem.id : '';
+            pairSelectors.style.display = 'none';
+            subtitle.textContent = 'Tautkan Mentor & Mentee sebagai orang yang sama (' + activeGroup.field + ': ' + activeGroup.value + '). Keduanya tetap disimpan dan perbedaan nilai disinkronkan.';
+            submitBtn.textContent = 'Tautkan & Sinkronkan';
+            submitBtn.disabled = false;
+        }
+
+        window.renderMergeDiff();
+        const modal = document.getElementById('merge-modal');
+        modal.classList.add('active');
+        modal.setAttribute('aria-hidden', 'false');
+    };
+
+    window.closeMergeModal = function () {
+        const modal = document.getElementById('merge-modal');
+        modal.classList.remove('active');
+        modal.setAttribute('aria-hidden', 'true');
+    };
+})();
+</script>
 
 <!-- MODAL: KONFIRMASI ROLLBACK ARSIP PURNA -->
 <div class="modal-overlay" id="rollback-modal" aria-hidden="true" onclick="if (event.target === this) closeRollbackModal();">
@@ -2472,6 +3265,38 @@ document.addEventListener('DOMContentLoaded', () => {
                 window.recalcAllPaginatedCards();
             }
         }, 120);
+    });
+
+    document.querySelectorAll('.reset-system-status-form').forEach((form) => {
+        form.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            const btn = form.querySelector('button[type="submit"]');
+            const targetName = btn ? (btn.getAttribute('data-target-name') || 'data ini') : 'data ini';
+            if (typeof window.Modal !== 'undefined' && typeof window.Modal.confirm === 'function') {
+                const confirmed = await window.Modal.confirm(
+                    'Hapus flag manual untuk ' + targetName + ' dan biarkan sistem menentukan ulang status yang sebenarnya?',
+                    'Kembalikan ke Sistem'
+                );
+                if (!confirmed) return;
+            }
+            form.submit();
+        });
+    });
+
+    document.querySelectorAll('.dismiss-warning-form').forEach((form) => {
+        form.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            const btn = form.querySelector('button[type="submit"]');
+            const targetName = btn ? (btn.getAttribute('data-target-name') || 'data ini') : 'data ini';
+            if (typeof window.Modal !== 'undefined' && typeof window.Modal.confirm === 'function') {
+                const confirmed = await window.Modal.confirm(
+                    'Sembunyikan notifikasi untuk ' + targetName + ' selama 7 hari?',
+                    'Dismiss Notifikasi'
+                );
+                if (!confirmed) return;
+            }
+            form.submit();
+        });
     });
 
 });

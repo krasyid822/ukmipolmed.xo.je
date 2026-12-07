@@ -699,7 +699,7 @@ class MasterData {
      * - Ditandai tidak jelas kabarnya -> Tidak Aktif
      * - Hadir/Izin mereset hitungan absen beruntun
      */
-    public static function updateMenteeAttendance(string $teamId, array $attendanceList): void {
+    public static function updateMenteeAttendance(string $teamId, array $attendanceList, string $reportId = ''): void {
         $result = self::transaction(static function (array $master) use ($teamId, $attendanceList): ?array {
             $changed = false;
 
@@ -764,6 +764,11 @@ class MasterData {
                 $master['mentees'][$index]['consecutive_present'] = $consecutivePresent;
                 $master['mentees'][$index]['tidak_jelas_kabarnya'] = $newFlag;
                 $master['mentees'][$index]['status_keaktifan'] = $newStatus;
+                if ($newFlag && $reportId !== '') {
+                    $master['mentees'][$index]['tidak_jelas_report_id'] = $reportId;
+                } elseif (!$newFlag) {
+                    unset($master['mentees'][$index]['tidak_jelas_report_id']);
+                }
                 $changed = true;
             }
 
