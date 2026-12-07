@@ -201,6 +201,11 @@ $formError = match ((string)($_GET['error'] ?? '')) {
         <div id="offlineQueueList" class="pwa-queue-list"></div>
     </div>
 
+    <div id="laporanDraftBanner" style="display:none; background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.35); color: #6ee7b7; padding: 10px 14px; border-radius: 10px; margin-bottom: 16px; font-size: 0.85rem; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+        <span>Progres pengisian laporan terakhir Anda dipulihkan otomatis.</span>
+        <button type="button" id="btnDismissDraftBanner" style="background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.45); color: #6ee7b7; padding: 4px 10px; border-radius: 7px; font-size: 0.78rem; font-weight: 600; cursor: pointer; font-family: inherit;">Tutup</button>
+    </div>
+
     <form action="submit" method="POST" enctype="multipart/form-data" id="reportForm" novalidate>
         
         <!-- BAGIAN 1: IDENTITAS PERTEMUAN -->
@@ -438,8 +443,98 @@ document.addEventListener('DOMContentLoaded', () => {
     const reportFormEl = document.getElementById('reportForm');
     const btnClearForm = document.getElementById('btnClearForm');
     const teamRequiredHint = document.getElementById('teamRequiredHint');
+    const draftBannerEl = document.getElementById('laporanDraftBanner');
+    const btnDismissDraftBanner = document.getElementById('btnDismissDraftBanner');
     const teamDrafts = new Map();
     let activeTeamId = '';
+    const LAPORAN_DRAFT_KEY = 'mai_laporan_draft_v1';
+    const COMMON_DRAFT_FIELDS = [
+        'tanggal',
+        'jam_mulai',
+        'jam_selesai',
+        'tempat',
+        'tema',
+        'tilawah',
+        'tadabbur_surah_ayat',
+        'tadabbur_inti',
+        'kultum_judul_inti'
+    ];
+    let currentDraftOwnerKey = '';
+    let isRestoringDraft = false;
+    let draftSaveTimer = null;
+
+    function resolveDraftOwnerKey(verifiedData) {
+        if (!verifiedData || typeof verifiedData !== 'object') return '';
+        if (verifiedData.entity_type && verifiedData.entity_id) {
+            return `${verifiedData.entity_type}:${verifiedData.entity_id}`;
+        }
+        return String(verifiedData.offline_token || verifiedData.entity_name || '');
+    }
+
+    function readPersistentDraft() {
+        try {
+            const raw = localStorage.getItem(LAPORAN_DRAFT_KEY);
+            if (!raw) return null;
+            const parsed = JSON.parse(raw);
+            return (parsed && typeof parsed === 'object') ? parsed : null;
+        } catch (err) {
+            return null;
+        }
+    }
+
+    function clearPersistentDraft() {
+        try {
+            localStorage.removeItem(LAPORAN_DRAFT_KEY);
+        } catch (err) {}
+    }
+
+    function savePersistentDraft() {
+        if (!currentDraftOwnerKey || isRestoringDraft || !reportFormEl) return;
+        if (activeTeamId) {
+            saveTeamDraft(activeTeamId, true);
+        }
+
+        const fields = {};
+        COMMON_DRAFT_FIELDS.forEach(name => {
+            const el = reportFormEl.elements[name];
+            if (el) fields[name] = el.value ?? '';
+        });
+
+        try {
+            localStorage.setItem(LAPORAN_DRAFT_KEY, JSON.stringify({
+                ownerKey: currentDraftOwnerKey,
+                updatedAt: Date.now(),
+                activeTeamId: timSelect.value || '',
+                fields,
+                teams: Object.fromEntries(teamDrafts)
+            }));
+        } catch (err) {}
+    }
+
+    function scheduleDraftSave() {
+        if (!currentDraftOwnerKey || isRestoringDraft) return;
+        clearTimeout(draftSaveTimer);
+        draftSaveTimer = setTimeout(savePersistentDraft, 200);
+    }
+
+    if (btnDismissDraftBanner && draftBannerEl) {
+        btnDismissDraftBanner.addEventListener('click', () => {
+            draftBannerEl.style.display = 'none';
+        });
+    }
+
+    if (reportFormEl) {
+        reportFormEl.addEventListener('input', scheduleDraftSave);
+        reportFormEl.addEventListener('change', scheduleDraftSave);
+    }
+
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') {
+            savePersistentDraft();
+        }
+    });
+    window.addEventListener('pagehide', savePersistentDraft);
+    window.addEventListener('beforeunload', savePersistentDraft);
 
     function setFormFieldsLocked(locked) {
         if (!reportFormEl) return;
@@ -464,7 +559,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-    function saveTeamDraft(teamId) {
+    function saveTeamDraft(teamId, skipPersist = false) {
         if (!teamId) return;
         const members = {};
         memberSelects.forEach(sel => {
@@ -489,6 +584,10 @@ document.addEventListener('DOMContentLoaded', () => {
             members,
             attendance
         });
+
+        if (!skipPersist && !isRestoringDraft && currentDraftOwnerKey) {
+            savePersistentDraft();
+        }
     }
 
     mentorSelect.addEventListener('change', () => {
@@ -1080,7 +1179,54 @@ document.addEventListener('DOMContentLoaded', () => {
                     el.disabled = false;
                 });
             }
+
+            const ownerKey = resolveDraftOwnerKey(verifiedData);
+            currentDraftOwnerKey = ownerKey;
+            const saved = readPersistentDraft();
+            const canRestore = Boolean(ownerKey && saved && saved.ownerKey === ownerKey);
+            let restoredSomething = false;
+
+            if (canRestore) {
+                isRestoringDraft = true;
+                teamDrafts.clear();
+                if (saved.teams && typeof saved.teams === 'object') {
+                    Object.entries(saved.teams).forEach(([tid, td]) => {
+                        if (td && typeof td === 'object') {
+                            teamDrafts.set(String(tid), td);
+                            restoredSomething = true;
+                        }
+                    });
+                }
+                if (saved.fields && typeof saved.fields === 'object' && reportFormEl) {
+                    COMMON_DRAFT_FIELDS.forEach(name => {
+                        const el = reportFormEl.elements[name];
+                        if (el && typeof saved.fields[name] === 'string' && saved.fields[name] !== '') {
+                            if (el.value !== saved.fields[name]) {
+                                restoredSomething = true;
+                            }
+                            el.value = saved.fields[name];
+                        }
+                    });
+                }
+            }
+
             filterTeamsForBiometric(verifiedData?.allowed_team_ids);
+
+            if (canRestore && saved.activeTeamId) {
+                const hasTeamOpt = Array.from(timSelect.options).some(o => o.value === String(saved.activeTeamId));
+                if (hasTeamOpt && timSelect.value !== String(saved.activeTeamId)) {
+                    timSelect.value = String(saved.activeTeamId);
+                    searchableControllers.get(timSelect)?.update();
+                    timSelect.dispatchEvent(new Event('change', { bubbles: true }));
+                    restoredSomething = true;
+                }
+            }
+
+            if (draftBannerEl) {
+                draftBannerEl.style.display = (canRestore && restoredSomething) ? 'flex' : 'none';
+            }
+
+            isRestoringDraft = false;
             setFormFieldsLocked(!timSelect.value);
             form.scrollIntoView({ behavior: 'smooth' });
         }
@@ -1116,7 +1262,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 showState('bioStateMatched');
                 matchedName.textContent = `${offlineGrant.entity_name || 'Mentor'} (${offlineGrant.role || 'Offline'})`;
                 show('Mode Offline aktif: menggunakan verifikasi perangkat tersimpan.', 'info');
-                setTimeout(() => { unlockForm(); }, 800);
+                setTimeout(() => { unlockForm(offlineGrant); }, 800);
                 return;
             }
             const anyEnrolled = identities.some(v => v.enrolled);
@@ -1222,6 +1368,8 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!confirmed) return;
 
             teamDrafts.clear();
+            clearPersistentDraft();
+            if (draftBannerEl) draftBannerEl.style.display = 'none';
             activeTeamId = '';
             reportFormEl.reset();
             previewBox.replaceChildren();

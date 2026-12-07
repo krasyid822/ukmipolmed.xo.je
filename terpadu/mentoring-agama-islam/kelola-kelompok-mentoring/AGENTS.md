@@ -11,7 +11,7 @@ Sistem dibangun berbasis PHP (menyesuaikan lingkungan hosting InfinityFree dan p
 * **Base URL Proyek:** `https://ukmipolmed.my.id/terpadu/mai/mentoring/`
 * **Worker Redirector URL:** opsional. Bila diisi (mis. `https://laporan-mai.<subdomain-worker>.workers.dev/`), URL ini dipakai pada baris pertama pesan bot WhatsApp. Bila kosong, bot memakai URL laporan langsung (`<base_url>view?id=...`). Worker tetap disarankan untuk *link preview* karena anti-bot JS challenge InfinityFree.
 * **Kredensial & Koneksi S3 (Blomp):** Digabung langsung ke `default.json` pada `storage.s3`, disinkronkan dari `s3_config.php` proyek utama (endpoint, region, bucket, access key, secret key, prefix). Tidak ada lagi `s3_config.local.php` terpisah.
-* **Isolasi Sub-Prefix (Root Folder Proyek):** Key objek memakai `storage.s3.prefix` + `storage.sub_prefix` (mis. `ukmipolmed/terpadu/` + `mai/mentoring/`), sehingga seluruh data modul berada di `ukmipolmed/terpadu/mai/mentoring/`.
+* **Isolasi Sub-Prefix (Root Folder Proyek):** Key objek memakai `storage.s3.prefix` + `storage.sub_prefix` (mis. `ukmipolmed/terpadu/` + `mai/mentoring/`), sehingga seluruh data modul berada di `ukmipolmed/terpadu/mai/mentoring/`. Seluruh aliran data S3 melalui `src/s3_client.php` dirutekan ke `/terpadu/data-gateway.php` (`Terpadu\DataGateway`).
 * **File Konfigurasi Lokal (`default.json`):** Pengganti `.env`; berada di `storage_secure/` (gitignored + diblokir HTTP).
 
 ```json

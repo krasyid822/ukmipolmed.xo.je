@@ -46,10 +46,31 @@ if [ ! -f "$DIR/data.json" ]; then
 fi
 
 echo "== Uji lokal UKMI POLMED =="
-echo "  Home   : http://$HOST:$PORT/"
-echo "  Blog   : http://$HOST:$PORT/blog  (pretty: /blog/<slug>, /blog/arsip)"
-echo "  Admin  : http://$HOST:$PORT/admin  (login: /login)"
-echo "  Sitemap: http://$HOST:$PORT/sitemap.xml"
+echo "Subsistem Utama:"
+echo "  Home        : http://$HOST:$PORT/"
+echo "  Blog        : http://$HOST:$PORT/blog  (pretty: /blog/<slug>, /blog/arsip)"
+echo "  Admin       : http://$HOST:$PORT/admin  (login: /login)"
+echo "  Menulis     : http://$HOST:$PORT/menulis  (panel penulis)"
+echo "  Penulis     : http://$HOST:$PORT/penulis  (profil: /penulis/<username>)"
+echo "  Asesmen     : http://$HOST:$PORT/asesmen"
+echo "  FAQ         : http://$HOST:$PORT/faq"
+echo "  Kotak Saran : http://$HOST:$PORT/faq/kotak-saran  (umum: /faq/kotak-saran/umum)"
+echo "  Status      : http://$HOST:$PORT/status"
+echo "  Badge       : http://$HOST:$PORT/tentang-badge"
+echo "  Sitemap     : http://$HOST:$PORT/sitemap.xml"
+
+if [ -d "$DIR/terpadu" ]; then
+  echo "Subproyek (/terpadu/):"
+  while IFS= read -r sub_dir; do
+    [ -n "$sub_dir" ] && echo "  http://$HOST:$PORT/terpadu/$sub_dir/"
+  done < <(
+    find "$DIR/terpadu" -not -path '*/.*' \( -name 'index.php' -o -name 'index.html' \) \
+      | sed -E "s#^$DIR/terpadu/##" \
+      | sed -E 's#/index\.(php|html)$##' \
+      | sort -u
+  )
+fi
+
 echo "  Worker : ${PHP_CLI_SERVER_WORKERS:-1}"
 echo "  Stop   : Ctrl+C"
 echo

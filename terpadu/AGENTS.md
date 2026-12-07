@@ -20,3 +20,24 @@ Jika terdapat proyek di bawah folder ini yang mengimplementasikan penyimpanan be
   ```text
   /ukmipolmed/terpadu/
   ```
+
+---
+
+## PRINSIP PERMANEN — GERBANG DATA TERPUSAT (`data-gateway.php`)
+
+Seluruh aliran data ke penyimpanan objek (S3 / Blomp) untuk setiap subproyek terisolasi di bawah `/terpadu/` **WAJIB** melalui `/terpadu/data-gateway.php` (`Terpadu\DataGateway`):
+
+1. **Dilarang Klien S3 Mandiri:** Subproyek di bawah `/terpadu/` dilarang mengimplementasikan klien S3 sendiri atau mem-bypass `data-gateway.php`.
+2. **Isolasi Otomatis per Subproyek:** `data-gateway.php` secara otomatis mengisolasi setiap subproyek ke dalam folder tersendiri di bawah `ukmipolmed/terpadu/<subproyek>/` (baik lewat `DataGateway::forSubproject()` maupun `DataGateway::fromDirectory()`), serta menolak *path traversal* (`..`, `.`, null byte).
+3. **Pembuatan Folder Terisolasi Otomatis:** `data-gateway.php` menyediakan `ensureIsolatedFolder()` untuk membuat *directory marker* S3 (`0-byte` objek dengan `Content-Type: application/x-directory`) secara otomatis di bawah `ukmipolmed/terpadu/<subproyek>/`.
+4. **Batas Isolasi Satu Arah:** `data-gateway.php` tidak boleh mengakses atau memodifikasi file apa pun di luar `/terpadu/`.
+
+---
+
+## PRINSIP PERMANEN — KOMPONEN BERSAMA PROYEK UTAMA (LOADING OVERLAY, BUG REPORT OVERLAY, & `error.php`)
+
+Sebagai pengecualian eksplisit terhadap isolasi satu arah, seluruh subproyek di bawah `/terpadu/` **WAJIB** menggunakan dan menautkan (*link/require*) langsung komponen berikut dari proyek utama — **dilarang menduplikat/menyalin** kodenya ke dalam subproyek:
+
+1. **Loading Overlay:** Wajib dipakai pada setiap proses *load* (muat/navigasi halaman maupun operasi asinkron). Bagian yang boleh dikustomisasi per subproyek hanyalah **logo**.
+2. **Bug Report Overlay:** Wajib dipasang pada setiap subproyek dengan menautkan skrip proyek utama (`/components/bug-report-widget.js`). Bagian yang boleh dikustomisasi per subproyek hanyalah **posisi** tombol/overlay.
+3. **Halaman Error Terpusat (`error.php`):** Dilarang membuat halaman error HTML sendiri. Seluruh respons error wajib memanggil `error.php` milik proyek utama (melalui `ukmi_respond_error()` dari `security_helper.php`) dengan kustomisasi melalui `$GLOBALS['UKMI_ERROR_OPTIONS']` (`status`, `headline`, `message`, `subdesc`, `brand`, `badge`, `actions`, `extra_html`).

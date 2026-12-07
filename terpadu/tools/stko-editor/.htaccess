@@ -1,0 +1,14 @@
+RewriteEngine On
+
+# Blokir akses langsung ke file konfigurasi dan helper internal
+<FilesMatch "^(storage\.php|AGENTS\.md)$">
+    Require all denied
+</FilesMatch>
+
+# Redirect 301 dari .php ke URL bersih HANYA untuk metode GET (tidak pernah untuk POST)
+RewriteCond %{REQUEST_METHOD} =GET
+RewriteCond %{THE_REQUEST} \s/+[^\s]*?/api\.php[\s?] [NC]
+RewriteRule ^api\.php$ api [R=301,L,QSA]
+
+# Teruskan ./api ke api.php untuk GET maupun POST tanpa redirect
+RewriteRule ^api/?$ api.php [L,QSA]

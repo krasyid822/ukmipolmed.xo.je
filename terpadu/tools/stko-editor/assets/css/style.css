@@ -1,0 +1,741 @@
+:root {
+    --bg-app: #eef1f5;
+    --bg-surface: #ffffff;
+    --bg-toolbar: #0f172a;
+    --text-main: #0f172a;
+    --text-muted: #475569;
+    --border-color: #cbd5e1;
+    --primary: #1d4ed8;
+    --primary-hover: #1e40af;
+    --accent: #0f766e;
+    --accent-hover: #115e59;
+    --danger: #dc2626;
+    --danger-hover: #b91c1c;
+    --paper-shadow: 0 10px 28px rgba(15, 23, 42, 0.14);
+}
+
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+}
+
+html,
+body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    background: var(--bg-app);
+    color: var(--text-main);
+}
+
+.hidden {
+    display: none !important;
+}
+
+/* Toolbar */
+.stko-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.65rem 1.25rem;
+    background: var(--bg-toolbar);
+    color: #ffffff;
+    border-bottom: 1px solid #1e293b;
+    flex-wrap: wrap;
+}
+
+.toolbar-brand {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.brand-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.3rem 0.6rem;
+    background: #2563eb;
+    color: #ffffff;
+    font-weight: 800;
+    font-size: 0.8rem;
+    letter-spacing: 0.06em;
+    border-radius: 4px;
+}
+
+.brand-meta {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    font-size: 0.95rem;
+}
+
+.file-pill {
+    font-size: 0.78rem;
+    padding: 0.15rem 0.5rem;
+    background: #1e293b;
+    color: #cbd5e1;
+    border: 1px solid #334155;
+    border-radius: 999px;
+}
+
+.toolbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    flex-wrap: wrap;
+}
+
+.btn-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.save-status {
+    font-size: 0.8rem;
+    padding: 0.25rem 0.6rem;
+    border-radius: 999px;
+    background: #1e293b;
+    color: #94a3b8;
+}
+
+.save-status[data-state="saving"] {
+    background: #854d0e;
+    color: #fef08a;
+}
+
+.save-status[data-state="saved"] {
+    background: #14532d;
+    color: #bbf7d0;
+}
+
+.save-status[data-state="error"] {
+    background: #7f1d1d;
+    color: #fecaca;
+}
+
+/* Buttons */
+.btn {
+    appearance: none;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    padding: 0.45rem 0.8rem;
+    font-size: 0.84rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.15s ease, opacity 0.15s ease;
+}
+
+.btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.btn-primary {
+    background: var(--primary);
+    color: #ffffff;
+}
+
+.btn-primary:hover:not(:disabled) {
+    background: var(--primary-hover);
+}
+
+.btn-secondary {
+    background: #f8fafc;
+    color: #0f172a;
+    border-color: var(--border-color);
+}
+
+.btn-secondary:hover:not(:disabled) {
+    background: #e2e8f0;
+}
+
+.btn-accent {
+    background: var(--accent);
+    color: #ffffff;
+}
+
+.btn-accent:hover:not(:disabled) {
+    background: var(--accent-hover);
+}
+
+.btn-danger {
+    background: var(--danger);
+    color: #ffffff;
+}
+
+.btn-danger:hover:not(:disabled) {
+    background: var(--danger-hover);
+}
+
+.btn-full {
+    width: 100%;
+    margin-bottom: 0.5rem;
+}
+
+.btn-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+}
+
+.btn-icon svg {
+    width: 16px;
+    height: 16px;
+}
+
+/* Dropdown Impor Toolbar */
+.dropdown {
+    position: relative;
+    display: inline-block;
+}
+
+.dropdown-menu {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 4px);
+    min-width: 210px;
+    background: #ffffff;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    box-shadow: 0 12px 28px rgba(15, 23, 42, 0.22);
+    padding: 0.35rem 0;
+    z-index: 9100;
+}
+
+.dropdown-item {
+    display: block;
+    width: 100%;
+    text-align: left;
+    background: transparent;
+    border: none;
+    padding: 0.5rem 0.85rem;
+    font-size: 0.84rem;
+    font-weight: 500;
+    color: var(--text-main);
+    cursor: pointer;
+}
+
+.dropdown-item:hover {
+    background: #eff6ff;
+    color: var(--primary);
+}
+
+/* Workspace Layout */
+.stko-workspace {
+    display: flex;
+    flex-direction: column;
+    height: calc(100vh - 56px);
+    overflow: hidden;
+}
+
+/* Floating Context Menu pada Objek Jabatan */
+.node-context-menu {
+    position: fixed;
+    z-index: 9000;
+    min-width: 230px;
+    background: #ffffff;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    box-shadow: 0 12px 30px rgba(15, 23, 42, 0.22);
+    padding: 0.35rem 0;
+}
+
+.node-menu-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.45rem 0.75rem;
+    border-bottom: 1px solid #e2e8f0;
+    font-size: 0.82rem;
+    background: #f8fafc;
+}
+
+.node-menu-header strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 150px;
+}
+
+.node-menu-item {
+    display: block;
+    width: 100%;
+    text-align: left;
+    background: transparent;
+    border: none;
+    padding: 0.5rem 0.85rem;
+    font-size: 0.84rem;
+    font-weight: 500;
+    color: var(--text-main);
+    cursor: pointer;
+}
+
+.node-menu-item:hover {
+    background: #eff6ff;
+    color: var(--primary);
+}
+
+.node-menu-divider {
+    height: 1px;
+    background: #e2e8f0;
+    margin: 0.25rem 0;
+}
+
+.node-menu-danger {
+    color: var(--danger);
+}
+
+.node-menu-danger:hover {
+    background: #fef2f2;
+    color: var(--danger-hover);
+}
+
+.level-badge {
+    font-size: 0.75rem;
+    font-weight: 700;
+    padding: 0.2rem 0.5rem;
+    background: #dbeafe;
+    color: #1e40af;
+    border-radius: 999px;
+}
+
+.field-label {
+    display: block;
+    font-size: 0.8rem;
+    font-weight: 600;
+    margin: 0.6rem 0 0.25rem;
+}
+
+.field-input,
+.field-textarea {
+    width: 100%;
+    padding: 0.5rem 0.65rem;
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    font-size: 0.88rem;
+    font-family: inherit;
+}
+
+.field-input:focus,
+.field-textarea:focus {
+    outline: 2px solid #93c5fd;
+    border-color: var(--primary);
+}
+
+.inspector-section {
+    margin-top: 1.1rem;
+    padding-top: 0.9rem;
+    border-top: 1px solid #e2e8f0;
+}
+
+.inspector-section h3 {
+    margin: 0 0 0.5rem;
+    font-size: 0.85rem;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+.coord-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.coord-list li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+    padding: 0.35rem 0.5rem;
+    margin-bottom: 0.35rem;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 4px;
+    font-size: 0.82rem;
+}
+
+.coord-remove {
+    background: transparent;
+    border: none;
+    color: var(--danger);
+    font-weight: 700;
+    cursor: pointer;
+}
+
+/* Stage & Locked ISO A4 Landscape Paper */
+.stko-stage {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.stage-info-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.45rem 1.25rem;
+    background: #e2e8f0;
+    border-bottom: 1px solid var(--border-color);
+    font-size: 0.8rem;
+    color: #334155;
+}
+
+.stage-zoom-info {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    color: #475569;
+}
+
+.stage-zoom-info code {
+    background: #cbd5e1;
+    color: #0f172a;
+    padding: 0.05rem 0.3rem;
+    border-radius: 3px;
+    font-size: 0.74rem;
+}
+
+.zoom-reset-btn {
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 4px;
+    padding: 0.1rem 0.45rem;
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: #0f172a;
+    cursor: pointer;
+}
+
+.zoom-reset-btn:hover {
+    border-color: var(--primary);
+    color: var(--primary);
+}
+
+.canvas-pages {
+    flex: 1;
+    overflow: auto;
+    padding: 1.5rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1.5rem;
+}
+
+.a4-paper {
+    position: relative;
+    width: min(100%, 1060px);
+    aspect-ratio: 297 / 210;
+    background: #ffffff;
+    box-shadow: var(--paper-shadow);
+    border: 1px solid #cbd5e1;
+    padding: 2.6% 2.4%;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+/* Header Judul Kertas: Terkunci Kapital, Bold, Rata Tengah, Maks 3 Baris */
+.paper-header {
+    text-align: center;
+    font-weight: 700;
+    text-transform: uppercase;
+    font-size: clamp(12px, 1.35vw, 17px);
+    line-height: 1.3;
+    letter-spacing: 0.03em;
+    color: #0f172a;
+    margin: 0 0 0.6rem;
+    padding: 0.2rem 0.4rem;
+    border: 1px dashed transparent;
+    border-radius: 4px;
+    outline: none;
+    white-space: pre-wrap;
+    flex-shrink: 0;
+    cursor: text;
+    user-select: text;
+}
+
+.paper-header:hover,
+.paper-header:focus {
+    border-color: #93c5fd;
+    background: #f8fafc;
+}
+
+.paper-diagram-area {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+}
+
+.mermaid-host {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.canvas-empty-hint {
+    text-align: center;
+    color: #64748b;
+    font-size: 0.92rem;
+    padding: 1.15rem 1.6rem;
+    border: 1.5px dashed #cbd5e1;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.canvas-empty-hint:hover {
+    border-color: var(--primary);
+    background: #eff6ff;
+    color: var(--primary);
+}
+
+.mermaid-host svg {
+    display: block;
+    margin: 0 auto;
+    max-width: 100%;
+    max-height: 100%;
+    width: auto;
+    height: auto;
+}
+
+/* Paksa seluruh kotak jabatan bersudut siku 90 derajat */
+.mermaid-host .node {
+    cursor: grab;
+}
+
+.mermaid-host .node.is-dragging,
+.mermaid-host .node.is-dragging * {
+    cursor: grabbing !important;
+    user-select: none;
+}
+
+.mermaid-host .node * {
+    cursor: inherit;
+}
+
+.mermaid-host .node rect {
+    rx: 0 !important;
+    ry: 0 !important;
+    stroke: #0f172a !important;
+    stroke-width: 1.8px !important;
+    fill: #ffffff !important;
+    cursor: pointer;
+}
+
+.mermaid-host .edgePath path,
+.mermaid-host .flowchart-link {
+    stroke: #0f172a !important;
+    stroke-width: 1.6px !important;
+}
+
+.mermaid-host .node.is-selected rect {
+    stroke: #1d4ed8 !important;
+    stroke-width: 2.5px !important;
+    fill: #eff6ff !important;
+}
+
+/* Inline Editor Langsung di Atas Kotak Jabatan */
+.inline-node-editor {
+    position: fixed;
+    z-index: 9200;
+    background: #ffffff;
+    border: 2px solid #1d4ed8;
+    box-shadow: 0 6px 20px rgba(15, 23, 42, 0.18);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 4px 6px;
+    gap: 2px;
+}
+
+.inline-node-input {
+    width: 100%;
+    border: none;
+    outline: none;
+    background: transparent;
+    text-align: center;
+    font-family: Helvetica, Arial, sans-serif;
+    color: #0f172a;
+    padding: 1px 2px;
+    resize: none;
+    overflow: hidden;
+    line-height: 1.25;
+}
+
+.inline-node-input.is-role {
+    font-weight: 700;
+    font-size: 13px;
+}
+
+.inline-node-input.is-person {
+    font-weight: 400;
+    font-size: 11px;
+    color: #334155;
+}
+
+.mermaid-host .node circle {
+    stroke: #0f172a !important;
+    stroke-width: 1.5px !important;
+    fill: #f8fafc !important;
+}
+
+.mermaid-host .cluster-label {
+    display: none;
+}
+
+/* Legenda Otomatis */
+.paper-legend {
+    position: absolute;
+    z-index: 5;
+    background: rgba(255, 255, 255, 0.96);
+    border: 1px solid #334155;
+    padding: 0.45rem 0.7rem;
+    font-size: 0.74rem;
+    color: #0f172a;
+    pointer-events: none;
+}
+
+.paper-legend-title {
+    font-weight: 700;
+    text-transform: uppercase;
+    font-size: 0.7rem;
+    margin-bottom: 0.3rem;
+    letter-spacing: 0.04em;
+}
+
+.legend-item {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.2rem;
+}
+
+.legend-item:last-child {
+    margin-bottom: 0;
+}
+
+.legend-line-solid {
+    width: 26px;
+    height: 0;
+    border-top: 2px solid #0f172a;
+}
+
+.legend-line-dashed {
+    width: 26px;
+    height: 0;
+    border-top: 2px dashed #0f172a;
+}
+
+.legend-circle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border: 1.5px solid #0f172a;
+    border-radius: 50%;
+    font-size: 0.65rem;
+    font-weight: 700;
+}
+
+.paper-legend.pos-br { right: 2.4%; bottom: 2.6%; }
+.paper-legend.pos-bl { left: 2.4%; bottom: 2.6%; }
+.paper-legend.pos-tr { right: 2.4%; top: 14%; }
+.paper-legend.pos-slot {
+    position: static;
+    align-self: flex-end;
+    margin-top: 0.4rem;
+}
+
+.paper-page-num {
+    position: absolute;
+    left: 2.4%;
+    bottom: 1%;
+    font-size: 0.68rem;
+    color: #64748b;
+}
+
+/* Modal UI */
+.modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.55);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 9999;
+    padding: 1rem;
+}
+
+.modal {
+    width: min(100%, 520px);
+    background: #ffffff;
+    border-radius: 8px;
+    box-shadow: 0 20px 45px rgba(15, 23, 42, 0.25);
+    overflow: hidden;
+}
+
+.modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.85rem 1.1rem;
+    border-bottom: 1px solid #e2e8f0;
+}
+
+.modal-header h3 {
+    margin: 0;
+    font-size: 1rem;
+}
+
+.modal-close {
+    background: transparent;
+    border: none;
+    font-size: 1.4rem;
+    line-height: 1;
+    cursor: pointer;
+    color: #64748b;
+}
+
+.modal-body {
+    padding: 1rem 1.1rem;
+    font-size: 0.9rem;
+    line-height: 1.5;
+}
+
+.modal-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    padding: 0.8rem 1.1rem;
+    background: #f8fafc;
+    border-top: 1px solid #e2e8f0;
+}
+
+@media (max-width: 960px) {
+    .stko-workspace {
+        grid-template-columns: 1fr;
+        height: auto;
+        overflow: visible;
+    }
+    .stko-inspector {
+        border-right: none;
+        border-bottom: 1px solid var(--border-color);
+    }
+}

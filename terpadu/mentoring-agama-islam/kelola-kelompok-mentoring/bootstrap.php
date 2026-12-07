@@ -164,7 +164,7 @@ function mentoring_form_error(): string
 }
 
 /**
- * Render komponen loading overlay (diadaptasi dari proyek utama).
+ * Render komponen loading overlay (menautkan komponen bersama proyek utama).
  */
 function mentoring_loading_overlay(): void
 {

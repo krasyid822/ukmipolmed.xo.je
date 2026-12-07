@@ -1,0 +1,1 @@
+proyek untuk mengelola manajemen kelas bagi para murid (peserta) dan guru (walikelas) serta kepala sekolah. proyek sebenarnya sudah ada di web https://mai-sektor.web.app/ tapi belum atau tidak lagi akan dioptimasi karena penggunaan flutter di web kurang efisien, tapi sementara masih pakai itu dahulu aja.

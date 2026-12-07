@@ -55,19 +55,23 @@ if (!isset($contentTypes[$ext])) {
 }
 
 $s3 = new S3Client();
-$body = $s3->getObject($key);
 $servedExt = $ext;
+try {
+    $body = $s3->getObject($key);
 
-// Fallback transparan antara .webp dan .jpg untuk kompatibilitas link/data lama
-if ($body === null && in_array($ext, ['webp', 'jpg', 'jpeg'], true)) {
-    $altExt = ($ext === 'webp') ? 'jpg' : 'webp';
-    $altKey = preg_replace('/\.[^.]+$/', '.' . $altExt, $key);
-    if (is_string($altKey) && $altKey !== $key) {
-        $body = $s3->getObject($altKey);
-        if ($body !== null) {
-            $servedExt = $altExt;
+    // Fallback transparan antara .webp dan .jpg untuk kompatibilitas link/data lama
+    if ($body === null && in_array($ext, ['webp', 'jpg', 'jpeg'], true)) {
+        $altExt = ($ext === 'webp') ? 'jpg' : 'webp';
+        $altKey = preg_replace('/\.[^.]+$/', '.' . $altExt, $key);
+        if (is_string($altKey) && $altKey !== $key) {
+            $body = $s3->getObject($altKey);
+            if ($body !== null) {
+                $servedExt = $altExt;
+            }
         }
     }
+} catch (\InvalidArgumentException $e) {
+    ukmi_respond_error(404, true, ['headline' => 'Media Tidak Ditemukan', 'message' => 'Berkas media yang diminta tidak ditemukan (404)']);
 }
 
 if ($body === null) {
