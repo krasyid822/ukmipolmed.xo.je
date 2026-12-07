@@ -13,6 +13,7 @@ use Mentoring\AdminAuth;
 use Mentoring\BirthdayReminder;
 use Mentoring\MasterData;
 use Mentoring\MasterDataException;
+use Mentoring\MasterSchema;
 use Mentoring\Config;
 use Mentoring\ProfilePhoto;
 use Mentoring\ReportRepository;
@@ -124,9 +125,6 @@ $primaryBotChannel = $allowedBotChannels[0];
 
 foreach ($allowedBotChannels as $ch) {
     $cfg = Watobot::channelConfig($ch);
-    if ($cfg['enabled']) {
-        BotQueue::processDue(1, false, [], $ch);
-    }
     $chState = BotQueue::state($ch);
     $chItems = BotQueue::items($ch);
     $botChannels[$ch] = [
@@ -290,7 +288,7 @@ $renderAvatar = function (string $entity, string $id, ?string $path, string $nam
     $trimmed = trim($name);
     $initial = strtoupper(substr($trimmed !== '' ? $trimmed : '?', 0, 1));
     $inner = $url
-        ? '<img src="' . htmlspecialchars($url, ENT_QUOTES) . '" alt="Foto ' . htmlspecialchars($name, ENT_QUOTES) . '">'
+        ? '<img src="' . htmlspecialchars($url, ENT_QUOTES) . '" alt="Foto ' . htmlspecialchars($name, ENT_QUOTES) . '" loading="lazy" decoding="async">'
         : '<span class="avatar-initial">' . htmlspecialchars($initial) . '</span>';
 
     return '<td><span class="avatar-wrap" style="cursor: default;">' . $inner . '</span></td>';
@@ -319,6 +317,7 @@ $renderActions = function (string $entity, string $editSlug, string $id) use ($b
     <style>
         .tabs { display: flex; gap: 8px; margin-bottom: 20px; border-bottom: 1px solid var(--card-border); padding-bottom: 12px; overflow-x: auto; -webkit-overflow-scrolling: touch; flex-wrap: nowrap; scrollbar-width: thin; }
         .tab-btn { background: none; border: none; color: var(--text-muted); font-size: 1rem; font-weight: 600; padding: 8px 16px; border-radius: 8px; cursor: pointer; white-space: nowrap; flex: 0 0 auto; }
+        .tab-btn:focus-visible { outline: 2px solid #38bdf8; outline-offset: 2px; }
         .tab-btn.active { background: var(--primary); color: #fff; }
         .tab-content { display: none; }
         .tab-content.active { display: block; }
@@ -918,7 +917,240 @@ $renderActions = function (string $entity, string $editSlug, string $id) use ($b
     }
     $pendingRegistrantsCount = $regStats['total'];
     $publicDaftarUrl = mentoring_request_origin() . $appBase . 'daftar';
+
+    // Ringkasan status Peringatan & Tidak Aktif (Mentor, Tim, Mentee)
+    $lastReportByTeamId = [];
+    foreach ($laporanAll as $rep) {
+        $tid = trim((string)($rep['tim_id'] ?? ''));
+        $tgl = (string)($rep['tanggal'] ?? '');
+        if ($tid !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $tgl)) {
+            if (!isset($lastReportByTeamId[$tid]) || strcmp($tgl, $lastReportByTeamId[$tid]) > 0) {
+                $lastReportByTeamId[$tid] = $tgl;
+            }
+        }
+    }
+    $todayDt = new \DateTimeImmutable('today');
+    $warningSummaryItems = [];
+
+    $mentorById = [];
+    foreach ($master['mentors'] as $mRow) {
+        if (is_array($mRow) && isset($mRow['id'])) {
+            $mentorById[(string)$mRow['id']] = $mRow;
+        }
+    }
+    $buildWaUrl = static function (string $rawPhone, string $text): ?string {
+        $digits = preg_replace('/\D+/', '', $rawPhone);
+        if ($digits === '' || $digits === null) {
+            return null;
+        }
+        if (str_starts_with($digits, '0')) {
+            $digits = '62' . substr($digits, 1);
+        }
+        return 'https://wa.me/' . $digits . '?text=' . rawurlencode($text);
+    };
+
+    foreach ($master['mentors'] as $m) {
+        $st = (string)($m['status'] ?? 'Aktif');
+        if (!in_array($st, ['Peringatan', 'Tidak Aktif', 'Non-aktif'], true)) continue;
+        $reason = trim((string)($m['status_reason'] ?? ''));
+        if ($reason === '') {
+            $mId = (string)($m['id'] ?? '');
+            $latestTeamDate = null;
+            foreach ($master['teams'] as $t) {
+                if ((string)($t['mentor_id'] ?? '') === $mId) {
+                    $tDate = $lastReportByTeamId[(string)($t['id'] ?? '')] ?? null;
+                    if ($tDate !== null && ($latestTeamDate === null || strcmp($tDate, $latestTeamDate) > 0)) {
+                        $latestTeamDate = $tDate;
+                    }
+                }
+            }
+            if ($latestTeamDate !== null) {
+                $days = (int)$todayDt->diff(new \DateTimeImmutable($latestTeamDate))->days;
+                $reason = "Tim binaan belum melapor selama {$days} hari (terakhir: {$latestTeamDate})";
+            } else {
+                $reason = "Diubah manual menjadi {$st}";
+            }
+        }
+        $mName = (string)($m['nama_lengkap'] ?? '');
+        $mActions = [];
+        $mWa = $buildWaUrl(
+            (string)($m['nomor_whatsapp'] ?? ''),
+            "Assalamu'alaikum {$mName}, kami dari tim mentoring ingin menindaklanjuti status Anda ({$st}: {$reason})."
+        );
+        if ($mWa !== null) {
+            $mActions[] = ['label' => 'Hubungi Mentor', 'url' => $mWa, 'kind' => 'wa'];
+        }
+        if (in_array($st, ['Tidak Aktif', 'Non-aktif'], true) || $mActions === []) {
+            $mActions[] = ['label' => 'Arsipkan', 'url' => $basePath . 'pengaturan', 'kind' => 'archive'];
+        }
+        $warningSummaryItems[] = [
+            'type' => 'Mentor',
+            'name' => $mName,
+            'status' => $st,
+            'reason' => $reason,
+            'actions' => $mActions,
+        ];
+    }
+
+    foreach ($master['teams'] as $t) {
+        $st = (string)($t['status'] ?? 'Aktif');
+        if (!in_array($st, ['Peringatan', 'Tidak Aktif', 'Non-aktif'], true)) continue;
+        $reason = trim((string)($t['status_reason'] ?? ''));
+        if ($reason === '') {
+            $tDate = $lastReportByTeamId[(string)($t['id'] ?? '')] ?? null;
+            if ($tDate !== null) {
+                $days = (int)$todayDt->diff(new \DateTimeImmutable($tDate))->days;
+                $reason = "Belum ada laporan selama {$days} hari (terakhir: {$tDate})";
+            } else {
+                $reason = 'Belum pernah mengirim laporan';
+            }
+        }
+        $tName = (string)($t['nama_tim'] ?? '');
+        $tMentor = $mentorById[(string)($t['mentor_id'] ?? '')] ?? null;
+        $tActions = [];
+        if (is_array($tMentor)) {
+            $tWa = $buildWaUrl(
+                (string)($tMentor['nomor_whatsapp'] ?? ''),
+                "Assalamu'alaikum " . (string)($tMentor['nama_lengkap'] ?? 'Mentor') . ", mohon konfirmasi progres laporan kelompok {$tName} ({$st}: {$reason})."
+            );
+            if ($tWa !== null) {
+                $tActions[] = ['label' => 'Hubungi Mentor', 'url' => $tWa, 'kind' => 'wa'];
+            }
+        }
+        if (in_array($st, ['Tidak Aktif', 'Non-aktif'], true) || $tActions === []) {
+            $tActions[] = ['label' => 'Arsipkan', 'url' => $basePath . 'pengaturan', 'kind' => 'archive'];
+        }
+        $warningSummaryItems[] = [
+            'type' => 'Tim',
+            'name' => $tName,
+            'status' => $st,
+            'reason' => $reason,
+            'actions' => $tActions,
+        ];
+    }
+
+    foreach ($master['mentees'] as $me) {
+        $st = (string)($me['status_keaktifan'] ?? 'Aktif');
+        if (!in_array($st, ['Peringatan', 'Tidak Aktif', 'Non-aktif'], true)) continue;
+        $reason = trim((string)($me['status_reason'] ?? ''));
+        if ($reason === '') {
+            if ($st === 'Tidak Aktif') {
+                $reason = !empty($me['tidak_jelas_kabarnya'])
+                    ? 'Ditandai tidak jelas kabarnya oleh mentor'
+                    : 'Diubah manual menjadi Tidak Aktif';
+            } else {
+                $abs = (int)($me['consecutive_absent'] ?? 0);
+                $reason = $abs > 0
+                    ? "Absen tanpa keterangan {$abs}x berturut-turut"
+                    : "Diubah manual menjadi {$st}";
+            }
+        }
+        $meName = (string)($me['nama_lengkap'] ?? '');
+        $meActions = [];
+        $meWa = $buildWaUrl(
+            (string)($me['nomor_whatsapp'] ?? ''),
+            "Assalamu'alaikum {$meName}, kami dari tim mentoring ingin menanyakan kabar dan keaktifan Anda ({$st}: {$reason})."
+        );
+        if ($meWa !== null) {
+            $meActions[] = ['label' => 'Hubungi Mentee', 'url' => $meWa, 'kind' => 'wa'];
+        }
+        $meMentor = $mentorById[(string)($me['mentor_id'] ?? '')] ?? null;
+        if (is_array($meMentor)) {
+            $meMentorWa = $buildWaUrl(
+                (string)($meMentor['nomor_whatsapp'] ?? ''),
+                "Assalamu'alaikum " . (string)($meMentor['nama_lengkap'] ?? 'Mentor') . ", mohon koordinasi terkait mentee {$meName} ({$st}: {$reason})."
+            );
+            if ($meMentorWa !== null) {
+                $meActions[] = ['label' => 'Hubungi Mentor', 'url' => $meMentorWa, 'kind' => 'wa'];
+            }
+        }
+        if (in_array($st, ['Tidak Aktif', 'Non-aktif'], true) || $meActions === []) {
+            $meActions[] = ['label' => 'Arsipkan', 'url' => $basePath . 'pengaturan', 'kind' => 'archive'];
+        }
+        $warningSummaryItems[] = [
+            'type' => 'Mentee',
+            'name' => $meName,
+            'status' => $st,
+            'reason' => $reason,
+            'actions' => $meActions,
+        ];
+    }
+
+    $sortByStatusPriority = static function (array $items, string $field): array {
+        $list = array_reverse(array_values($items));
+        $prioMap = [
+            'Tidak Membina' => 0,
+            'Tidak Aktif' => 1,
+            'Non-aktif' => 1,
+            'Peringatan' => 2,
+            'Aktif' => 3,
+        ];
+        $priorities = [];
+        $order = [];
+        foreach ($list as $idx => $item) {
+            $st = (string)($item[$field] ?? 'Aktif');
+            $priorities[] = $prioMap[$st] ?? 3;
+            $order[] = $idx;
+        }
+        array_multisort($priorities, SORT_ASC, $order, SORT_ASC, $list);
+        return $list;
+    };
     ?>
+
+    <?php $duplicateGroups = MasterSchema::findDuplicates($master); ?>
+    <?php if (!empty($duplicateGroups)): ?>
+        <div class="card" style="border-color: rgba(239, 68, 68, 0.45); background: rgba(239, 68, 68, 0.08); margin-bottom: 18px;">
+            <h3 class="card-title" style="color: #f87171; margin-bottom: 10px;">Deteksi Duplikasi Data Master (<?= count($duplicateGroups) ?>)</h3>
+            <div style="display: grid; gap: 8px;">
+                <?php foreach ($duplicateGroups as $dup): ?>
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 12px; border-radius: 8px; background: rgba(15, 23, 42, 0.55); border: 1px solid rgba(239, 68, 68, 0.25);">
+                        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                            <span style="font-size: 0.75rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: rgba(239, 68, 68, 0.18); color: #fca5a5;"><?= htmlspecialchars($dup['field']) ?></span>
+                            <b><?= htmlspecialchars($dup['value']) ?></b>
+                            <span style="color: var(--text-muted); font-size: 0.85rem;">&mdash; ditemukan pada:</span>
+                            <?php foreach ($dup['items'] as $dItem): ?>
+                                <?php
+                                $editSlug = $dItem['type'] === 'Mentor' ? 'edit-mentor' : ($dItem['type'] === 'Tim' ? 'edit-tim' : 'edit-mentee');
+                                $editHref = $basePath . $editSlug . '?id=' . urlencode($dItem['id']);
+                                ?>
+                                <a href="<?= htmlspecialchars($editHref) ?>" class="row-action manage" style="text-decoration: none; font-size: 0.8rem;">
+                                    <?= htmlspecialchars($dItem['type'] . ': ' . $dItem['name']) ?>
+                                </a>
+                            <?php endforeach; ?>
+                        </div>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+        </div>
+    <?php endif; ?>
+
+    <?php if (!empty($warningSummaryItems)): ?>
+        <div class="card" style="border-color: rgba(245, 158, 11, 0.4); background: rgba(245, 158, 11, 0.06); margin-bottom: 18px;">
+            <h3 class="card-title" style="color: #fbbf24; margin-bottom: 10px;">Ringkasan Status Peringatan &amp; Tidak Aktif (<?= count($warningSummaryItems) ?>)</h3>
+            <div style="display: grid; gap: 8px;">
+                <?php foreach ($warningSummaryItems as $wItem): ?>
+                    <?php $wBadge = $wItem['status'] === 'Peringatan' ? 'peringatan' : 'tidak_aktif'; ?>
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 12px; border-radius: 8px; background: rgba(15, 23, 42, 0.55); border: 1px solid rgba(148, 163, 184, 0.18);">
+                        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                            <span style="font-size: 0.75rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: rgba(56, 189, 248, 0.14); color: #7dd3fc;"><?= htmlspecialchars($wItem['type']) ?></span>
+                            <b><?= htmlspecialchars($wItem['name']) ?></b>
+                            <span class="badge-status <?= $wBadge ?>"><?= htmlspecialchars($wItem['status']) ?></span>
+                            <span style="color: var(--text-muted); font-size: 0.86rem;">&mdash; <?= htmlspecialchars($wItem['reason']) ?></span>
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                            <?php foreach ($wItem['actions'] as $act): ?>
+                                <?php if ($act['kind'] === 'wa'): ?>
+                                    <a href="<?= htmlspecialchars($act['url']) ?>" target="_blank" rel="noopener" class="row-action" style="text-decoration: none; background: rgba(16, 185, 129, 0.16); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35);"><?= htmlspecialchars($act['label']) ?></a>
+                                <?php else: ?>
+                                    <a href="<?= htmlspecialchars($act['url']) ?>" class="row-action" style="text-decoration: none; background: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.35);"><?= htmlspecialchars($act['label']) ?></a>
+                                <?php endif; ?>
+                            <?php endforeach; ?>
+                        </div>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+        </div>
+    <?php endif; ?>
 
     <div class="master-nav-row">
         <button type="button" class="mobile-menu-btn" id="mobile-menu-btn" aria-label="Buka menu" aria-expanded="false" aria-controls="mobile-menu-drawer">
@@ -928,14 +1160,14 @@ $renderActions = function (string $entity, string $editSlug, string $id) use ($b
                 <line x1="3" y1="18" x2="21" y2="18"></line>
             </svg>
         </button>
-        <div class="tabs">
-            <button class="tab-btn <?= $activeTab === 'tab-mentors' ? 'active' : '' ?>" onclick="switchTab('tab-mentors', this)">Daftar Mentor (<?= count($master['mentors']) ?>)</button>
-            <button class="tab-btn <?= $activeTab === 'tab-teams' ? 'active' : '' ?>" onclick="switchTab('tab-teams', this)">Daftar Tim (<?= count($master['teams']) ?>)</button>
-            <button class="tab-btn <?= $activeTab === 'tab-mentees' ? 'active' : '' ?>" onclick="switchTab('tab-mentees', this)">Daftar Mentee (<?= count($master['mentees']) ?>)</button>
-            <button class="tab-btn <?= $activeTab === 'tab-export' ? 'active' : '' ?>" onclick="switchTab('tab-export', this)">Ekspor Excel</button>
-            <button class="tab-btn <?= $activeTab === 'tab-archive' ? 'active' : '' ?>" onclick="switchTab('tab-archive', this)">Arsip Purna (<?= count($master['archived_mentors'] ?? []) + count($master['archived_mentees'] ?? []) ?>)</button>
-            <button class="tab-btn <?= $activeTab === 'tab-laporan' ? 'active' : '' ?>" onclick="switchTab('tab-laporan', this)">Kelola Laporan (<?= count($laporanAll) ?>)</button>
-            <button class="tab-btn <?= $activeTab === 'tab-pendaftar' ? 'active' : '' ?>" onclick="switchTab('tab-pendaftar', this)">Pendaftar (<?= (int)$pendingRegistrantsCount ?>)</button>
+        <div class="tabs" role="tablist" aria-label="Navigasi Data Master">
+            <button type="button" role="tab" aria-selected="<?= $activeTab === 'tab-mentors' ? 'true' : 'false' ?>" class="tab-btn <?= $activeTab === 'tab-mentors' ? 'active' : '' ?>" onclick="switchTab('tab-mentors', this)">Daftar Mentor (<?= count($master['mentors']) ?>)</button>
+            <button type="button" role="tab" aria-selected="<?= $activeTab === 'tab-teams' ? 'true' : 'false' ?>" class="tab-btn <?= $activeTab === 'tab-teams' ? 'active' : '' ?>" onclick="switchTab('tab-teams', this)">Daftar Tim (<?= count($master['teams']) ?>)</button>
+            <button type="button" role="tab" aria-selected="<?= $activeTab === 'tab-mentees' ? 'true' : 'false' ?>" class="tab-btn <?= $activeTab === 'tab-mentees' ? 'active' : '' ?>" onclick="switchTab('tab-mentees', this)">Daftar Mentee (<?= count($master['mentees']) ?>)</button>
+            <button type="button" role="tab" aria-selected="<?= $activeTab === 'tab-export' ? 'true' : 'false' ?>" class="tab-btn <?= $activeTab === 'tab-export' ? 'active' : '' ?>" onclick="switchTab('tab-export', this)">Ekspor Excel</button>
+            <button type="button" role="tab" aria-selected="<?= $activeTab === 'tab-archive' ? 'true' : 'false' ?>" class="tab-btn <?= $activeTab === 'tab-archive' ? 'active' : '' ?>" onclick="switchTab('tab-archive', this)">Arsip Purna (<?= count($master['archived_mentors'] ?? []) + count($master['archived_mentees'] ?? []) ?>)</button>
+            <button type="button" role="tab" aria-selected="<?= $activeTab === 'tab-laporan' ? 'true' : 'false' ?>" class="tab-btn <?= $activeTab === 'tab-laporan' ? 'active' : '' ?>" onclick="switchTab('tab-laporan', this)">Kelola Laporan (<?= count($laporanAll) ?>)</button>
+            <button type="button" role="tab" aria-selected="<?= $activeTab === 'tab-pendaftar' ? 'true' : 'false' ?>" class="tab-btn <?= $activeTab === 'tab-pendaftar' ? 'active' : '' ?>" onclick="switchTab('tab-pendaftar', this)">Pendaftar (<?= (int)$pendingRegistrantsCount ?>)</button>
         </div>
         <?php if ($pendingRegistrantsCount > 0): ?>
             <button type="button" class="mobile-pendaftar-indicator" id="mobile-pendaftar-indicator" title="Ada <?= (int)$pendingRegistrantsCount ?> pendaftar" aria-label="Buka tab Pendaftar (<?= (int)$pendingRegistrantsCount ?>)">
@@ -985,14 +1217,14 @@ $renderActions = function (string $entity, string $editSlug, string $id) use ($b
                         <tr><th>Foto</th><th>Nama</th><th>WhatsApp</th><th>Status</th><th>Kesibukan</th><th>Aksi</th></tr>
                     </thead>
                     <tbody class="paginated-tbody">
-                        <?php foreach (array_reverse($master['mentors']) as $m): ?>
+                        <?php foreach ($sortByStatusPriority($master['mentors'], 'status') as $m): ?>
                             <tr>
                                 <?= $renderAvatar('mentor', $m['id'], $m['foto_profil'] ?? null, $m['nama_lengkap']) ?>
                                 <td><b><?= htmlspecialchars($m['nama_lengkap']) ?></b><br><small><?= htmlspecialchars($m['id']) ?></small></td>
                                 <td><?= htmlspecialchars($m['nomor_whatsapp']) ?></td>
                                 <?php
                                 $mStatus = (string)($m['status'] ?? 'Aktif');
-                                $mBadge = $mStatus === 'Peringatan' ? 'peringatan' : ($mStatus === 'Tidak Aktif' ? 'tidak_aktif' : 'aktif');
+                                $mBadge = $mStatus === 'Peringatan' ? 'peringatan' : ($mStatus === 'Tidak Aktif' ? 'tidak_aktif' : ($mStatus === 'Tidak Membina' ? 'tidak_membina' : 'aktif'));
                                 ?>
                                 <td><span class="badge-status <?= $mBadge ?>"><?= htmlspecialchars($mStatus) ?></span></td>
                                 <td><?= htmlspecialchars($m['status_kesibukan']) ?></td>
@@ -1023,7 +1255,7 @@ $renderActions = function (string $entity, string $editSlug, string $id) use ($b
                         <tr><th>Foto</th><th>Nama Tim</th><th>Mentor ID</th><th>Status</th><th>Aksi</th></tr>
                     </thead>
                     <tbody class="paginated-tbody">
-                        <?php foreach (array_reverse($master['teams']) as $t): ?>
+                        <?php foreach ($sortByStatusPriority($master['teams'], 'status') as $t): ?>
                             <tr>
                                 <?= $renderAvatar('team', $t['id'], $t['foto_profil'] ?? null, $t['nama_tim']) ?>
                                 <td><b><?= htmlspecialchars($t['nama_tim']) ?></b></td>
@@ -1061,19 +1293,7 @@ $renderActions = function (string $entity, string $editSlug, string $id) use ($b
                     </thead>
                     <tbody class="paginated-tbody">
                         <?php
-                        $sortedMentees = array_reverse(array_values($master['mentees']));
-                        $menteeStatusPriority = [
-                            'Tidak Aktif' => 1,
-                            'Peringatan' => 2,
-                            'Aktif' => 3,
-                        ];
-                        $menteePriorities = [];
-                        $menteeOrder = [];
-                        foreach ($sortedMentees as $idx => $me) {
-                            $menteePriorities[] = $menteeStatusPriority[$me['status_keaktifan'] ?? 'Aktif'] ?? 3;
-                            $menteeOrder[] = $idx;
-                        }
-                        array_multisort($menteePriorities, SORT_ASC, $menteeOrder, SORT_ASC, $sortedMentees);
+                        $sortedMentees = $sortByStatusPriority($master['mentees'], 'status_keaktifan');
                         foreach ($sortedMentees as $me): ?>
                             <?php 
                                 $statusBadgeClass = ($me['status_keaktifan'] === 'Peringatan') ? 'peringatan' : (($me['status_keaktifan'] === 'Tidak Aktif') ? 'tidak_aktif' : 'aktif');
@@ -1918,14 +2138,56 @@ function copyDaftarLink(url, btn) {
 
 function switchTab(tabId, btn) {
     document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
-    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.tab-btn').forEach(b => {
+        b.classList.remove('active');
+        b.setAttribute('aria-selected', 'false');
+    });
     document.getElementById(tabId).classList.add('active');
     btn.classList.add('active');
+    btn.setAttribute('aria-selected', 'true');
     if (history.replaceState) history.replaceState(null, '', '#' + tabId);
     if (typeof window.recalcAllPaginatedCards === 'function') {
         window.recalcAllPaginatedCards();
     }
 }
+
+document.addEventListener('DOMContentLoaded', () => {
+    const tabListEl = document.querySelector('.tabs[role="tablist"]');
+    if (tabListEl) {
+        tabListEl.addEventListener('keydown', (e) => {
+            const target = e.target && e.target.closest ? e.target.closest('.tab-btn') : null;
+            if (!target) return;
+            const buttons = Array.from(tabListEl.querySelectorAll('.tab-btn'));
+            const idx = buttons.indexOf(target);
+            if (idx === -1) return;
+
+            let nextIdx = -1;
+            if (e.key === 'Tab' && !e.shiftKey) {
+                if (idx < buttons.length - 1) {
+                    nextIdx = idx + 1;
+                }
+            } else if (e.key === 'Tab' && e.shiftKey) {
+                if (idx > 0) {
+                    nextIdx = idx - 1;
+                }
+            } else if (e.key === 'ArrowRight') {
+                nextIdx = (idx + 1) % buttons.length;
+            } else if (e.key === 'ArrowLeft') {
+                nextIdx = (idx - 1 + buttons.length) % buttons.length;
+            } else if (e.key === 'Home') {
+                nextIdx = 0;
+            } else if (e.key === 'End') {
+                nextIdx = buttons.length - 1;
+            }
+
+            if (nextIdx !== -1 && buttons[nextIdx]) {
+                e.preventDefault();
+                buttons[nextIdx].focus();
+                buttons[nextIdx].click();
+            }
+        });
+    }
+});
 
 // Inisialisasi Pencarian & Pagination untuk semua card yang memiliki judul "Daftar"
 document.addEventListener('DOMContentLoaded', () => {
@@ -2213,6 +2475,20 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
 });
+<?php if ($botPendingCount > 0): ?>
+window.addEventListener('load', () => {
+    fetch('<?= htmlspecialchars($appBase . 'api', ENT_QUOTES, 'UTF-8') ?>', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            action: 'bot_process_queue',
+            _csrf: <?= json_encode(AdminAuth::csrfToken(), JSON_UNESCAPED_UNICODE) ?>,
+            force: false,
+            limit: 1
+        })
+    }).catch(() => {});
+});
+<?php endif; ?>
 </script>
 
 </body>

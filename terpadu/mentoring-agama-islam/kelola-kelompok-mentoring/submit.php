@@ -17,6 +17,7 @@ use Mentoring\Watobot;
 use Mentoring\BotQueue;
 use Mentoring\ImageProcessor;
 use Mentoring\Biometric;
+use Mentoring\JsonFile;
 
 Biometric::startSession();
 
@@ -44,12 +45,12 @@ $jsonFail = static function (int $status, string $errorCode, string $message) us
 // 1. Ekstraksi dan Validasi Input Form
 $timId = trim($_POST['tim_id'] ?? '');
 
-// Enforcing verifikasi biometrik sebelum formulir dapat disubmit (sesi atau offline token).
+// Enforcing verifikasi biometrik sebelum formulir dapat disubmit (sesi atau HttpOnly device cookie).
 $verified = Biometric::checkVerified($timId);
 if (!$verified) {
-    $offlineToken = trim((string)($_POST['biometric_offline_token'] ?? $_SERVER['HTTP_X_BIOMETRIC_OFFLINE_TOKEN'] ?? ''));
-    if ($offlineToken !== '') {
-        $verified = Biometric::verifyOfflineToken($offlineToken, $timId);
+    $cookieToken = Biometric::getDeviceCookie();
+    if ($cookieToken !== '') {
+        $verified = Biometric::verifyOfflineToken($cookieToken, $timId);
     }
 }
 if (!$verified) {
@@ -169,23 +170,89 @@ foreach ($selectedTeam['mentees'] as $m) {
 // 3. Generate ID Laporan Unik (contoh: rep-20261120-xxxx)
 $reportId = 'rep-' . date('Ymd') . '-' . substr(bin2hex(random_bytes(4)), 0, 8);
 
-// 4. Validasi & Optimasi Foto Dokumentasi (wajib; tidak ada placeholder)
+// 4. Validasi & Optimasi Media Dokumentasi (gambar atau video; tidak ada placeholder)
 $compressedImages = null;
+$videoUpload = null;
+$videoPosterJpg = '';
+$mediaType = 'image';
+
 if (isset($_FILES['dokumentasi']) && $_FILES['dokumentasi']['error'] === UPLOAD_ERR_OK) {
-    try {
-        $compressedImages = ImageProcessor::processAndCompressDual($_FILES['dokumentasi']['tmp_name'], 1280, 78);
-    } catch (\Throwable $e) {
-        error_log("Gagal kompresi foto dokumentasi: " . $e->getMessage());
+    $tmpPath = $_FILES['dokumentasi']['tmp_name'];
+    $finfo = new \finfo(FILEINFO_MIME_TYPE);
+    $detectedMime = (string)($finfo->file($tmpPath) ?: ($_FILES['dokumentasi']['type'] ?? ''));
+
+    $videoMimeToExt = [
+        'video/mp4' => 'mp4',
+        'video/webm' => 'webm',
+        'video/quicktime' => 'mp4',
+        'video/x-matroska' => 'webm',
+        'video/3gpp' => 'mp4',
+    ];
+
+    if (isset($videoMimeToExt[$detectedMime])) {
+        $maxVideoBytes = 15 * 1024 * 1024;
+        $fileSize = (int)($_FILES['dokumentasi']['size'] ?? 0);
+        if ($fileSize > 0 && $fileSize <= $maxVideoBytes) {
+            $rawVideo = file_get_contents($tmpPath);
+            if ($rawVideo !== false && $rawVideo !== '') {
+                $mediaType = 'video';
+                $videoUpload = [
+                    'ext' => $videoMimeToExt[$detectedMime],
+                    'mime' => $detectedMime === 'video/webm' || $detectedMime === 'video/x-matroska' ? 'video/webm' : 'video/mp4',
+                    'body' => $rawVideo,
+                ];
+                $posterB64 = trim((string)($_POST['dokumentasi_poster_b64'] ?? ''));
+                if (preg_match('/^data:image\/[a-zA-Z0-9+.-]+;base64,(.+)$/', $posterB64, $m)) {
+                    $decodedPoster = base64_decode($m[1], true);
+                    if ($decodedPoster !== false && $decodedPoster !== '') {
+                        $tmpPoster = tempnam(sys_get_temp_dir(), 'mai_poster_');
+                        if ($tmpPoster !== false) {
+                            file_put_contents($tmpPoster, $decodedPoster);
+                            try {
+                                $posterRes = ImageProcessor::processAndCompressDual($tmpPoster, 1280, 78);
+                                $videoPosterJpg = (string)($posterRes['jpg'] ?? '');
+                            } catch (\Throwable $e) {
+                                error_log("Gagal kompresi poster video: " . $e->getMessage());
+                            }
+                            @unlink($tmpPoster);
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        try {
+            $compressedImages = ImageProcessor::processAndCompressDual($tmpPath, 1280, 78);
+        } catch (\Throwable $e) {
+            error_log("Gagal kompresi foto dokumentasi: " . $e->getMessage());
+        }
     }
 }
 
-if (!$compressedImages || ($compressedImages['webp'] === null && $compressedImages['jpg'] === '')) {
-    $jsonFail(422, 'foto', 'Foto dokumentasi wajib diunggah dalam format JPG/PNG/WEBP.');
+$hasValidImage = $compressedImages && ($compressedImages['webp'] !== null || $compressedImages['jpg'] !== '');
+$hasValidVideo = $videoUpload !== null;
+if (!$hasValidImage && !$hasValidVideo) {
+    $jsonFail(422, 'foto', 'Media dokumentasi wajib diunggah dalam format gambar atau video (maksimal 15 MB).');
     header('Location: ./?error=foto');
     exit;
 }
 
 // 5. Susun Payload Laporan Lengkap
+$dokFolder = Config::get('storage.folders.dokumentasi', 'dokumentasi/');
+if ($mediaType === 'video' && $videoUpload !== null) {
+    $primaryExt = $videoUpload['ext'];
+    $primaryMime = $videoUpload['mime'];
+    $primaryBody = $videoUpload['body'];
+    $dokS3Path = $dokFolder . $reportId . '.' . $primaryExt;
+    $dokPosterPath = $videoPosterJpg !== '' ? ($dokFolder . $reportId . '.jpg') : '';
+} else {
+    $primaryExt = $compressedImages['webp'] !== null ? 'webp' : 'jpg';
+    $primaryMime = $primaryExt === 'webp' ? 'image/webp' : 'image/jpeg';
+    $primaryBody = $compressedImages['webp'] ?? $compressedImages['jpg'];
+    $dokS3Path = $dokFolder . $reportId . '.' . $primaryExt;
+    $dokPosterPath = '';
+}
+
 $reportPayload = [
     'id' => $reportId,
     'tim_id' => $timId,
@@ -208,35 +275,14 @@ $reportPayload = [
     'izin' => $izinList,
     'izin_keterangan' => $izinKeterangan,
     'absen' => $absenList,
+    'media_type' => $mediaType,
+    'dokumentasi_poster_path' => $dokPosterPath,
     'created_at' => date('c'),
 ];
 
-// 6. Upload Foto Dokumentasi & OG Meta ke S3
+// 6. Upload Media Dokumentasi Utama ke S3
 $s3 = new S3Client();
-$dokFolder = Config::get('storage.folders.dokumentasi', 'dokumentasi/');
-$primaryExt = $compressedImages['webp'] !== null ? 'webp' : 'jpg';
-$primaryMime = $primaryExt === 'webp' ? 'image/webp' : 'image/jpeg';
-$primaryBody = $compressedImages['webp'] ?? $compressedImages['jpg'];
-$dokS3Path = $dokFolder . $reportId . '.' . $primaryExt;
 $dokUploaded = $s3->putObject($dokS3Path, $primaryBody, $primaryMime, false);
-
-// Unggah juga salinan .jpg untuk kompatibilitas Cloudflare Worker & crawler lama
-if ($dokUploaded && $primaryExt === 'webp' && $compressedImages['jpg'] !== '') {
-    $s3->putObject($dokFolder . $reportId . '.jpg', $compressedImages['jpg'], 'image/jpeg', false);
-}
-
-// OG Meta (Public Read JSON ringan untuk WhatsApp Crawler via Worker)
-$ogMetaFolder = Config::get('storage.folders.og_meta', 'og_meta/');
-$ogMetaS3Path = $ogMetaFolder . $reportId . '.json';
-$ogMetaPayload = [
-    'title' => "Laporan Mentoring {$namaTim}",
-    'description' => "Tema: {$tema} | Waktu: " . Watobot::formatTanggalIndonesia($tanggal) . " | Tempat: {$tempat}",
-    'image' => $dokS3Path,
-    'tim' => $namaTim,
-];
-if ($dokUploaded) {
-    $s3->putObject($ogMetaS3Path, json_encode($ogMetaPayload, JSON_UNESCAPED_SLASHES), 'application/json', false);
-}
 
 // 7. Enkripsi dan Kompresi Data Laporan Privat
 $cryptoResult = Crypto::encryptData($reportPayload);
@@ -258,8 +304,10 @@ Storage::savePointer('laporan', [
     'tanggal' => $tanggal,
     'tempat' => $tempat,
     'tema' => $tema,
+    'media_type' => $mediaType,
     's3_path' => $laporanS3Path,
     'dokumentasi_path' => $dokS3Path,
+    'dokumentasi_poster_path' => $dokPosterPath,
     'created_at' => date('c'),
     'crypto' => [
         'key' => $cryptoResult['key_b64'],
@@ -268,44 +316,68 @@ Storage::savePointer('laporan', [
     ],
 ]);
 
-// 9. Update Status Keaktifan Mentee & Peringatan Kelompok/Mentor pada Master Data
-MasterData::updateMenteeAttendance($timId, $attendanceForMaster);
-MasterData::syncInactivityWarnings();
+// 9. Antrekan tugas sekunder (salinan .jpg, og_meta, dan update status keaktifan) agar submit instan
+$ogMetaFolder = Config::get('storage.folders.og_meta', 'og_meta/');
+$ogMetaS3Path = $ogMetaFolder . $reportId . '.json';
+$ogImageRef = $dokPosterPath !== '' ? $dokPosterPath : $dokS3Path;
+$ogMetaPayload = [
+    'title' => "Laporan Mentoring {$namaTim}",
+    'description' => "Tema: {$tema} | Waktu: " . Watobot::formatTanggalIndonesia($tanggal) . " | Tempat: {$tempat}",
+    'image' => $ogImageRef,
+    'tim' => $namaTim,
+];
 
-// 10. Kirim Laporan ke WhatsApp Group via Watobot API (sesuai gender tim).
-//     Kegagalan TIDAK menghentikan proses: pesan masuk antrean dan akan
-//     dicoba ulang otomatis saat API bot kembali tersedia.
+$compatJpgBody = '';
+if ($mediaType === 'video' && $videoPosterJpg !== '') {
+    $compatJpgBody = $videoPosterJpg;
+} elseif ($mediaType === 'image' && $primaryExt === 'webp' && !empty($compressedImages['jpg'])) {
+    $compatJpgBody = (string)$compressedImages['jpg'];
+}
+
+$postQueueFile = Config::getSecureDir() . '/post_submit_queue.json';
+$postLockFile = Config::getSecureDir() . '/post_submit_queue.lock';
+$lockFp = @fopen($postLockFile, 'c+');
+if ($lockFp !== false) {
+    @flock($lockFp, LOCK_EX);
+}
+$postQueue = JsonFile::read($postQueueFile, []);
+if (!is_array($postQueue)) {
+    $postQueue = [];
+}
+$postQueue[] = [
+    'report_id' => $reportId,
+    'tim_id' => $timId,
+    'attendance' => $attendanceForMaster,
+    'og_meta_path' => $ogMetaS3Path,
+    'og_meta_json' => json_encode($ogMetaPayload, JSON_UNESCAPED_SLASHES),
+    'compat_jpg_path' => $compatJpgBody !== '' ? ($dokFolder . $reportId . '.jpg') : '',
+    'compat_jpg_b64' => $compatJpgBody !== '' ? base64_encode($compatJpgBody) : '',
+    'attempts' => 0,
+    'created_at' => date('c'),
+];
+JsonFile::writeAtomic($postQueueFile, $postQueue);
+if ($lockFp !== false) {
+    @flock($lockFp, LOCK_UN);
+    @fclose($lockFp);
+}
+
+// 10. Antrekan Laporan ke WhatsApp Group via Watobot API (dikirim di latar belakang).
 $botChannel = Watobot::resolveChannelForTeam($timId, $namaTim);
 $botMessage = Watobot::buildMessageText($reportPayload);
 $botQueued = false;
 if (!Watobot::isEnabled($botChannel)) {
     $botResult = ['success' => false, 'disabled' => true];
 } else {
-    $botResult = Watobot::sendReport($botMessage, [], $botChannel);
-    if (empty($botResult['success'])) {
-        BotQueue::enqueue($reportId, $botMessage, [
-            'nama_tim' => $namaTim,
-            'tanggal' => $tanggal,
-        ], $botChannel);
-        if (!empty($botResult['api_invalid'])) {
-            BotQueue::markApiInvalid(
-                (string)($botResult['failure_reason'] ?? 'API bot kedaluwarsa'),
-                (int)($botResult['http_code'] ?? 0),
-                $botChannel
-            );
-        } else {
-            BotQueue::markAttemptFailed(
-                (string)($botResult['failure_reason'] ?? 'Gagal mengirim ke API bot'),
-                (int)($botResult['http_code'] ?? 0),
-                $botChannel
-            );
-        }
-        $botQueued = true;
-    }
+    BotQueue::enqueue($reportId, $botMessage, [
+        'nama_tim' => $namaTim,
+        'tanggal' => $tanggal,
+    ], $botChannel);
+    $botResult = ['success' => false, 'queued' => true];
+    $botQueued = true;
 }
 
 // 11. Redirect ke Halaman Laporan Lengkap (view?id=<id_laporan>) atau kembalikan JSON jika AJAX/PWA
-$query = 'view?id=' . urlencode($reportId) . '&sent=' . ($botResult['success'] ? '1' : '0');
+$query = 'view?id=' . urlencode($reportId) . '&sent=' . ($botResult['success'] ? '1' : '0') . '&post=1';
 if ($botQueued) {
     $query .= '&queued=1';
 }

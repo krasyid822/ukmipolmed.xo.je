@@ -14,6 +14,7 @@ class Biometric {
     private const SETUP_FILE = 'biometric_setup.json';
     private const DEFAULT_TOKEN_TTL_MINUTES = 1440;
     private const CHALLENGE_TTL_SECONDS = 300;
+    private const DEVICE_COOKIE_NAME = 'mai_bio_device';
 
     public const ENTITY_TYPES = ['mentor', 'mentee'];
     public const METHODS = ['webauthn', 'pattern'];
@@ -680,6 +681,38 @@ class Biometric {
     public static function clearVerified(): void {
         self::startSession();
         unset($_SESSION['biometric_verified']);
+    }
+
+    public static function setDeviceCookie(string $token): void {
+        $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+            || (($_SERVER['SERVER_PORT'] ?? '') === '443')
+            || (strtolower((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https');
+        setcookie(self::DEVICE_COOKIE_NAME, $token, [
+            'expires' => time() + (30 * 86400),
+            'path' => '/',
+            'secure' => $isHttps,
+            'httponly' => true,
+            'samesite' => 'Lax',
+        ]);
+        $_COOKIE[self::DEVICE_COOKIE_NAME] = $token;
+    }
+
+    public static function getDeviceCookie(): string {
+        return trim((string)($_COOKIE[self::DEVICE_COOKIE_NAME] ?? ''));
+    }
+
+    public static function clearDeviceCookie(): void {
+        $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+            || (($_SERVER['SERVER_PORT'] ?? '') === '443')
+            || (strtolower((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https');
+        setcookie(self::DEVICE_COOKIE_NAME, '', [
+            'expires' => time() - 3600,
+            'path' => '/',
+            'secure' => $isHttps,
+            'httponly' => true,
+            'samesite' => 'Lax',
+        ]);
+        unset($_COOKIE[self::DEVICE_COOKIE_NAME]);
     }
 
     /**

@@ -40,7 +40,8 @@ usort($mentors, static fn(string $a, string $b): int => strcasecmp($a, $b));
 
 $formError = match ((string)($_GET['error'] ?? '')) {
     'wajib' => 'Data pertemuan belum lengkap. Isi tempat dan tema terlebih dahulu.',
-    'foto' => 'Foto dokumentasi wajib diunggah dalam format JPG/PNG/WEBP.',
+    'foto' => 'Media dokumentasi wajib diunggah dalam format gambar atau video (maksimal 15 MB).',
+    'storage' => 'Gagal mengunggah laporan ke penyimpanan S3. Silakan coba lagi.',
     default => '',
 };
 ?>
@@ -164,6 +165,7 @@ $formError = match ((string)($_GET['error'] ?? '')) {
         </div>
         <div class="pwa-status-actions">
             <button type="button" id="pwaBtnSyncNow" class="pwa-btn-mini success" style="display:none;">Sinkronkan Sekarang</button>
+            <button type="button" id="btnSwitchBiometric" class="pwa-btn-mini" style="display:none;">Beralih Biometrik</button>
             <button type="button" id="btnClearForm" class="pwa-btn-mini danger">Bersihkan Form</button>
         </div>
     </div>
@@ -349,8 +351,9 @@ $formError = match ((string)($_GET['error'] ?? '')) {
             </h2>
 
             <div class="form-group">
-                <label for="dokumentasi">Unggah Foto Dokumentasi (Max 1280px, Otomatis Dikompres Client-Side):</label>
-                <input type="file" name="dokumentasi" id="dokumentasi" class="form-control" accept="image/jpeg,image/png,image/webp">
+                <label for="dokumentasi">Unggah Foto atau Video Dokumentasi (Otomatis Dikompres Client-Side):</label>
+                <input type="file" name="dokumentasi" id="dokumentasi" class="form-control" accept="image/*,video/*">
+                <input type="hidden" name="dokumentasi_poster_b64" id="dokumentasiPosterB64" value="">
                 <div id="compressionInfo" class="file-info"></div>
                 <div id="imagePreviewBox" class="preview-box"></div>
             </div>
@@ -366,10 +369,10 @@ $formError = match ((string)($_GET['error'] ?? '')) {
 </div>
 
 <script src="public/assets/js/searchable-select.js?v=5"></script>
-<script src="public/assets/js/image-compressor.js?v=4"></script>
+<script src="public/assets/js/image-compressor.js?v=5"></script>
 <script src="public/assets/js/modal.js?v=4"></script>
 <script src="public/assets/js/biometric.js?v=20261122-1"></script>
-<script src="public/assets/js/pwa-offline.js?v=1"></script>
+<script src="public/assets/js/pwa-offline.js?v=2"></script>
 <script>
 if ('serviceWorker' in navigator) {
     navigator.serviceWorker.getRegistrations().then(regs => regs.forEach(r => r.update())).catch(() => {});
@@ -461,7 +464,80 @@ document.addEventListener('DOMContentLoaded', () => {
     ];
     let currentDraftOwnerKey = '';
     let isRestoringDraft = false;
+    let isLoadingTeam = false;
     let draftSaveTimer = null;
+
+    const DRAFT_MEDIA_DB = 'mai_laporan_draft_db';
+    const DRAFT_MEDIA_STORE = 'media';
+
+    function openDraftMediaDb() {
+        return new Promise((resolve, reject) => {
+            if (typeof indexedDB === 'undefined') {
+                reject(new Error('IndexedDB unavailable'));
+                return;
+            }
+            const req = indexedDB.open(DRAFT_MEDIA_DB, 1);
+            req.onupgradeneeded = () => {
+                const db = req.result;
+                if (!db.objectStoreNames.contains(DRAFT_MEDIA_STORE)) {
+                    db.createObjectStore(DRAFT_MEDIA_STORE);
+                }
+            };
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error);
+        });
+    }
+
+    async function saveDraftMediaToDb(ownerKey, file, posterB64) {
+        if (!ownerKey || !file) return;
+        try {
+            const db = await openDraftMediaDb();
+            await new Promise((resolve, reject) => {
+                const tx = db.transaction(DRAFT_MEDIA_STORE, 'readwrite');
+                tx.objectStore(DRAFT_MEDIA_STORE).put({
+                    blob: file,
+                    name: file.name,
+                    type: file.type,
+                    posterB64: posterB64 || ''
+                }, ownerKey);
+                tx.oncomplete = () => resolve();
+                tx.onerror = () => reject(tx.error);
+            });
+            db.close();
+        } catch (err) {}
+    }
+
+    async function loadDraftMediaFromDb(ownerKey) {
+        if (!ownerKey) return null;
+        try {
+            const db = await openDraftMediaDb();
+            const record = await new Promise((resolve, reject) => {
+                const tx = db.transaction(DRAFT_MEDIA_STORE, 'readonly');
+                const req = tx.objectStore(DRAFT_MEDIA_STORE).get(ownerKey);
+                req.onsuccess = () => resolve(req.result || null);
+                req.onerror = () => reject(req.error);
+            });
+            db.close();
+            return record;
+        } catch (err) {
+            return null;
+        }
+    }
+
+    async function clearDraftMediaFromDb(ownerKey) {
+        try {
+            const db = await openDraftMediaDb();
+            await new Promise((resolve, reject) => {
+                const tx = db.transaction(DRAFT_MEDIA_STORE, 'readwrite');
+                const store = tx.objectStore(DRAFT_MEDIA_STORE);
+                if (ownerKey) store.delete(ownerKey);
+                else store.clear();
+                tx.oncomplete = () => resolve();
+                tx.onerror = () => reject(tx.error);
+            });
+            db.close();
+        } catch (err) {}
+    }
 
     function resolveDraftOwnerKey(verifiedData) {
         if (!verifiedData || typeof verifiedData !== 'object') return '';
@@ -489,7 +565,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function savePersistentDraft() {
-        if (!currentDraftOwnerKey || isRestoringDraft || !reportFormEl) return;
+        if (!currentDraftOwnerKey || isRestoringDraft || isLoadingTeam || !reportFormEl) return;
         if (activeTeamId) {
             saveTeamDraft(activeTeamId, true);
         }
@@ -512,9 +588,17 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function scheduleDraftSave() {
-        if (!currentDraftOwnerKey || isRestoringDraft) return;
+        if (!currentDraftOwnerKey || isRestoringDraft || isLoadingTeam) return;
         clearTimeout(draftSaveTimer);
         draftSaveTimer = setTimeout(savePersistentDraft, 200);
+    }
+
+    function flushDraftSave() {
+        if (draftSaveTimer) {
+            clearTimeout(draftSaveTimer);
+            draftSaveTimer = null;
+        }
+        savePersistentDraft();
     }
 
     if (btnDismissDraftBanner && draftBannerEl) {
@@ -528,13 +612,30 @@ document.addEventListener('DOMContentLoaded', () => {
         reportFormEl.addEventListener('change', scheduleDraftSave);
     }
 
+    if (fileInput) {
+        fileInput.addEventListener('mai:media-processed', () => {
+            const f = fileInput.files && fileInput.files[0];
+            if (f && currentDraftOwnerKey) {
+                const posterEl = document.getElementById('dokumentasiPosterB64');
+                saveDraftMediaToDb(currentDraftOwnerKey, f, posterEl ? posterEl.value : '');
+            }
+        });
+        fileInput.addEventListener('change', () => {
+            if (!fileInput.files || fileInput.files.length === 0) {
+                if (currentDraftOwnerKey) {
+                    clearDraftMediaFromDb(currentDraftOwnerKey);
+                }
+            }
+        });
+    }
+
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'hidden') {
-            savePersistentDraft();
+            flushDraftSave();
         }
     });
-    window.addEventListener('pagehide', savePersistentDraft);
-    window.addEventListener('beforeunload', savePersistentDraft);
+    window.addEventListener('pagehide', flushDraftSave);
+    window.addEventListener('beforeunload', flushDraftSave);
 
     function setFormFieldsLocked(locked) {
         if (!reportFormEl) return;
@@ -560,7 +661,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function saveTeamDraft(teamId, skipPersist = false) {
-        if (!teamId) return;
+        if (!teamId || isRestoringDraft || isLoadingTeam) return;
         const members = {};
         memberSelects.forEach(sel => {
             members[sel.id] = sel.value || '';
@@ -605,9 +706,21 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 
-    // Keterangan izin hanya aktif saat Izin; "Tidak jelas kabarnya" hanya saat Absen.
+    // Keterangan izin hanya aktif saat Izin; "Tetapkan Tidak Aktif (dikeluarkan)" hanya saat Absen.
     attendanceContainer.addEventListener('change', (e) => {
-        const radio = e.target;
+        const target = e.target;
+        if (target.matches('input[type="checkbox"][data-tidak-jelas]')) {
+            const mId = target.dataset.tidakJelas;
+            if (mId) {
+                attendanceContainer.querySelectorAll(`input[type="checkbox"][data-tidak-jelas="${mId}"]`).forEach(other => {
+                    if (other !== target) {
+                        other.checked = target.checked;
+                    }
+                });
+            }
+            return;
+        }
+        const radio = target;
         if (!radio.matches('input[type="radio"][data-attendance-mentee]')) return;
         const menteeId = radio.dataset.attendanceMentee;
         if (!menteeId) return;
@@ -631,7 +744,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         attendanceContainer.querySelectorAll(`input[data-tidak-jelas="${menteeId}"]`).forEach(box => {
             box.disabled = !isAbsen;
-            if (!isAbsen) box.checked = false;
+            box.checked = isAbsen && (box.dataset.prevTidakJelas === '1');
         });
     });
 
@@ -656,6 +769,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         try {
+            isLoadingTeam = true;
             if (typeof window.ukmiShowLoadingOverlay === 'function') {
                 window.ukmiShowLoadingOverlay('Memuat anggota kelompok...');
             }
@@ -735,6 +849,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             members.forEach(m => {
                 const statusBadgeClass = (m.status_keaktifan === 'Peringatan') ? 'peringatan' : ((m.status_keaktifan === 'Tidak Aktif') ? 'tidak_aktif' : 'aktif');
+                const defaultAbsen = Boolean(m.tidak_jelas_kabarnya);
                 html += `
                     <tr>
                         <td>
@@ -747,20 +862,20 @@ document.addEventListener('DOMContentLoaded', () => {
                         <td>
                             <div class="attendance-options">
                                 <label class="radio-label">
-                                    <input type="radio" name="kehadiran[${m.id}]" data-attendance-mentee="${m.id}" value="Hadir" checked> Hadir
+                                    <input type="radio" name="kehadiran[${m.id}]" data-attendance-mentee="${m.id}" value="Hadir" ${defaultAbsen ? '' : 'checked'}> Hadir
                                 </label>
                                 <label class="radio-label">
                                     <input type="radio" name="kehadiran[${m.id}]" data-attendance-mentee="${m.id}" value="Izin"> Izin
                                 </label>
                                 <label class="radio-label">
-                                    <input type="radio" name="kehadiran[${m.id}]" data-attendance-mentee="${m.id}" value="Absen"> Absen
+                                    <input type="radio" name="kehadiran[${m.id}]" data-attendance-mentee="${m.id}" value="Absen" ${defaultAbsen ? 'checked' : ''}> Absen
                                 </label>
                             </div>
                             <input type="text" name="keterangan_izin[${m.id}][]" data-izin-note="${m.id}" class="form-control" placeholder="Keterangan izin (opsional)" style="margin-top:8px; display:none;" disabled>
                         </td>
                         <td>
-                            <label class="checkbox-label" data-tidak-jelas-wrap="${m.id}" style="display:none;">
-                                <input type="checkbox" name="tidak_jelas[${m.id}]" value="1" data-tidak-jelas="${m.id}" disabled> Tidak jelas kabarnya
+                            <label class="checkbox-label" data-tidak-jelas-wrap="${m.id}" style="${defaultAbsen ? '' : 'display:none;'}">
+                                <input type="checkbox" name="tidak_jelas[${m.id}]" value="1" data-tidak-jelas="${m.id}" data-prev-tidak-jelas="${defaultAbsen ? '1' : '0'}" ${defaultAbsen ? 'checked' : 'disabled'}> Tetapkan Tidak Aktif (dikeluarkan)
                             </label>
                         </td>
                     </tr>
@@ -773,6 +888,7 @@ document.addEventListener('DOMContentLoaded', () => {
             html += `<div class="attendance-mobile">`;
             members.forEach(m => {
                 const statusBadgeClass = (m.status_keaktifan === 'Peringatan') ? 'peringatan' : ((m.status_keaktifan === 'Tidak Aktif') ? 'tidak_aktif' : 'aktif');
+                const defaultAbsen = Boolean(m.tidak_jelas_kabarnya);
                 html += `
                     <div class="mentee-card-mobile">
                         <div class="mentee-card-header">
@@ -785,7 +901,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         <div class="mentee-card-body">
                             <div class="attendance-options-mobile">
                                 <label class="radio-btn-pill">
-                                    <input type="radio" name="kehadiran_mobile[${m.id}]" data-attendance-mentee="${m.id}" value="Hadir" checked>
+                                    <input type="radio" name="kehadiran_mobile[${m.id}]" data-attendance-mentee="${m.id}" value="Hadir" ${defaultAbsen ? '' : 'checked'}>
                                     <span>Hadir</span>
                                 </label>
                                 <label class="radio-btn-pill">
@@ -793,13 +909,13 @@ document.addEventListener('DOMContentLoaded', () => {
                                     <span>Izin</span>
                                 </label>
                                 <label class="radio-btn-pill">
-                                    <input type="radio" name="kehadiran_mobile[${m.id}]" data-attendance-mentee="${m.id}" value="Absen">
+                                    <input type="radio" name="kehadiran_mobile[${m.id}]" data-attendance-mentee="${m.id}" value="Absen" ${defaultAbsen ? 'checked' : ''}>
                                     <span>Absen</span>
                                 </label>
                             </div>
-                            <div style="margin-top: 10px; display:none;" data-tidak-jelas-wrap="${m.id}">
+                            <div style="margin-top: 10px;${defaultAbsen ? '' : ' display:none;'}" data-tidak-jelas-wrap="${m.id}">
                                 <label class="checkbox-label">
-                                    <input type="checkbox" name="tidak_jelas[${m.id}]" value="1" data-tidak-jelas="${m.id}" disabled> Tidak jelas kabarnya
+                                    <input type="checkbox" name="tidak_jelas[${m.id}]" value="1" data-tidak-jelas="${m.id}" data-prev-tidak-jelas="${defaultAbsen ? '1' : '0'}" ${defaultAbsen ? 'checked' : 'disabled'}> Tetapkan Tidak Aktif (dikeluarkan)
                                 </label>
                             </div>
                             <input type="text" name="keterangan_izin[${m.id}][]" data-izin-note="${m.id}" class="form-control" placeholder="Keterangan izin (opsional)" style="margin-top:8px; display:none;" disabled>
@@ -843,6 +959,8 @@ document.addEventListener('DOMContentLoaded', () => {
             console.error(err);
             Modal.error('Terjadi kesalahan saat memuat data anggota tim.');
         } finally {
+            isLoadingTeam = false;
+            isRestoringDraft = false;
             if (typeof window.ukmiHideLoadingOverlay === 'function') {
                 window.ukmiHideLoadingOverlay();
             }
@@ -1183,8 +1301,17 @@ document.addEventListener('DOMContentLoaded', () => {
             const ownerKey = resolveDraftOwnerKey(verifiedData);
             currentDraftOwnerKey = ownerKey;
             const saved = readPersistentDraft();
-            const canRestore = Boolean(ownerKey && saved && saved.ownerKey === ownerKey);
+            const savedOwner = saved && typeof saved.ownerKey === 'string' ? saved.ownerKey : '';
+            const matchesOwner = Boolean(
+                ownerKey && savedOwner && (
+                    savedOwner === ownerKey
+                    || (verifiedData?.entity_id && savedOwner.endsWith(':' + verifiedData.entity_id))
+                    || (verifiedData?.entity_name && savedOwner === String(verifiedData.entity_name))
+                )
+            );
+            const canRestore = Boolean(saved && matchesOwner);
             let restoredSomething = false;
+            let triggeredTeamLoad = false;
 
             if (canRestore) {
                 isRestoringDraft = true;
@@ -1217,18 +1344,92 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (hasTeamOpt && timSelect.value !== String(saved.activeTeamId)) {
                     timSelect.value = String(saved.activeTeamId);
                     searchableControllers.get(timSelect)?.update();
+                    triggeredTeamLoad = true;
                     timSelect.dispatchEvent(new Event('change', { bubbles: true }));
                     restoredSomething = true;
                 }
+            }
+
+            if (canRestore && fileInput) {
+                loadDraftMediaFromDb(savedOwner).then((mediaRec) => {
+                    if (!mediaRec || !mediaRec.blob) return;
+                    const restoredFile = new File([mediaRec.blob], mediaRec.name || 'dokumentasi', {
+                        type: mediaRec.type || mediaRec.blob.type || 'application/octet-stream',
+                        lastModified: Date.now()
+                    });
+                    const dt = new DataTransfer();
+                    dt.items.add(restoredFile);
+                    fileInput.files = dt.files;
+
+                    const posterEl = document.getElementById('dokumentasiPosterB64');
+                    if (posterEl && mediaRec.posterB64) {
+                        posterEl.value = mediaRec.posterB64;
+                    }
+                    if (previewBox) {
+                        previewBox.replaceChildren();
+                        const url = URL.createObjectURL(restoredFile);
+                        if (restoredFile.type && restoredFile.type.startsWith('video/')) {
+                            const v = document.createElement('video');
+                            v.src = url;
+                            v.controls = true;
+                            v.muted = true;
+                            v.playsInline = true;
+                            if (mediaRec.posterB64) v.poster = mediaRec.posterB64;
+                            v.style.width = '100%';
+                            v.style.maxHeight = '320px';
+                            v.style.borderRadius = '10px';
+                            v.style.background = '#020617';
+                            previewBox.appendChild(v);
+                        } else {
+                            const img = document.createElement('img');
+                            img.src = url;
+                            img.style.width = '100%';
+                            img.style.maxHeight = '300px';
+                            img.style.objectFit = 'cover';
+                            img.style.borderRadius = '10px';
+                            previewBox.appendChild(img);
+                        }
+                        previewBox.style.display = 'block';
+                    }
+                    if (compressionInfo) {
+                        compressionInfo.innerHTML = '<span style="color:#10b981; font-weight:600;">&#10003; Media dokumentasi sebelumnya dipulihkan.</span>';
+                    }
+                    if (draftBannerEl) draftBannerEl.style.display = 'flex';
+                });
             }
 
             if (draftBannerEl) {
                 draftBannerEl.style.display = (canRestore && restoredSomething) ? 'flex' : 'none';
             }
 
-            isRestoringDraft = false;
+            if (!triggeredTeamLoad) {
+                isRestoringDraft = false;
+            }
             setFormFieldsLocked(!timSelect.value);
+            const btnSwitchBio = document.getElementById('btnSwitchBiometric');
+            if (btnSwitchBio) {
+                btnSwitchBio.style.display = 'inline-flex';
+                btnSwitchBio.title = verifiedData?.entity_name
+                    ? `Verifikasi aktif: ${verifiedData.entity_name}`
+                    : 'Beralih akun biometrik';
+            }
             form.scrollIntoView({ behavior: 'smooth' });
+        }
+
+        const btnSwitchBioEl = document.getElementById('btnSwitchBiometric');
+        if (btnSwitchBioEl) {
+            btnSwitchBioEl.addEventListener('click', async () => {
+                const confirmed = await Modal.confirm(
+                    'Beralih ke akun biometrik lain? Perangkat ini akan meminta verifikasi biometrik ulang.',
+                    'Beralih Biometrik'
+                );
+                if (!confirmed) return;
+                if (window.MaiPwa && typeof MaiPwa.clearBioOfflineGrant === 'function') {
+                    MaiPwa.clearBioOfflineGrant();
+                }
+                await fetch('api?action=biometric_logout', { method: 'POST' }).catch(() => {});
+                window.location.reload();
+            });
         }
 
         // Kontroler ini sudah berjalan di dalam DOMContentLoaded induk,
@@ -1255,6 +1456,36 @@ document.addEventListener('DOMContentLoaded', () => {
                 divIdentities.innerHTML = '<p class="biometric-hint" style="color:#f87171">Anda sedang offline dan perangkat ini belum pernah melakukan verifikasi biometrik saat online.</p>';
                 hintIdentities.textContent = 'Hubungkan ke internet sekali untuk verifikasi pertama kali agar mode offline aktif.';
                 return;
+            }
+
+            let deviceResetMessage = '';
+            try {
+                const verifyRes = await fetch('api?action=biometric_verify_device', {
+                    method: 'POST',
+                    credentials: 'same-origin'
+                });
+                if (verifyRes.ok) {
+                    const verifyData = await verifyRes.json();
+                    if (verifyData && verifyData.success && verifyData.data) {
+                        if (window.MaiPwa) {
+                            MaiPwa.saveBioOfflineGrant(verifyData.data);
+                        }
+                        unlockForm(verifyData.data);
+                        return;
+                    }
+                    if (window.MaiPwa && typeof MaiPwa.clearBioOfflineGrant === 'function') {
+                        MaiPwa.clearBioOfflineGrant();
+                    }
+                    if (verifyData && verifyData.reason === 'invalid_or_reset') {
+                        deviceResetMessage = verifyData.message
+                            || 'Biometrik yang terhubung di perangkat ini telah direset atau dihapus. Silakan verifikasi ulang.';
+                    }
+                }
+            } catch (e) {
+                if (offlineGrant) {
+                    unlockForm(offlineGrant);
+                    return;
+                }
             }
 
             identities = await loadIdentities();
@@ -1290,6 +1521,9 @@ document.addEventListener('DOMContentLoaded', () => {
                     hintChoice.textContent = anyEnrolled
                         ? 'Pilih metode verifikasi yang Anda gunakan saat pendaftaran.'
                         : 'Belum ada data biometrik terdaftar di sistem. Pilih Pola 3×3 untuk melihat daftar identitas.';
+                }
+                if (deviceResetMessage) {
+                    show(deviceResetMessage, 'error');
                 }
 
                 btnChoicePattern.addEventListener('click', () => {
@@ -1369,9 +1603,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
             teamDrafts.clear();
             clearPersistentDraft();
+            clearDraftMediaFromDb(currentDraftOwnerKey);
             if (draftBannerEl) draftBannerEl.style.display = 'none';
             activeTeamId = '';
             reportFormEl.reset();
+            const posterEl = document.getElementById('dokumentasiPosterB64');
+            if (posterEl) posterEl.value = '';
             previewBox.replaceChildren();
             compressionInfo.textContent = '';
 
@@ -1407,7 +1644,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 { el: reportFormEl.elements['tempat'], label: 'Tempat Pelaksanaan', isFile: false },
                 { el: mentorSelect, label: 'Nama Pendamping / Mentor', isFile: false },
                 { el: reportFormEl.elements['tema'], label: 'Tema Pembahasan', isFile: false },
-                { el: fileInput, label: 'Foto Dokumentasi Kegiatan', isFile: true }
+                { el: fileInput, label: 'Media Dokumentasi Kegiatan', isFile: true }
             ];
 
             const missing = [];
@@ -1441,7 +1678,58 @@ document.addEventListener('DOMContentLoaded', () => {
                     'Mohon lengkapi field wajib berikut terlebih dahulu: ' + missing.join(', ') + '.',
                     'Data Belum Lengkap'
                 );
+                return;
             }
+
+            if (!navigator.onLine) {
+                return;
+            }
+
+            e.preventDefault();
+            e.stopImmediatePropagation();
+
+            const submitBtn = document.getElementById('btnSubmit');
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.dataset.origText = submitBtn.innerHTML;
+                submitBtn.textContent = 'Mengirim laporan...';
+            }
+            if (typeof window.ukmiShowLoadingOverlay === 'function') {
+                window.ukmiShowLoadingOverlay('Mengirim laporan...');
+            }
+
+            const formData = new FormData(reportFormEl);
+            formData.append('_ajax', '1');
+
+            fetch('submit', {
+                method: 'POST',
+                body: formData,
+                headers: { Accept: 'application/json' }
+            })
+            .then(async (res) => {
+                const data = await res.json().catch(() => null);
+                if (res.ok && data && data.success && data.view_url) {
+                    teamDrafts.clear();
+                    clearPersistentDraft();
+                    await clearDraftMediaFromDb(currentDraftOwnerKey);
+                    window.location.href = data.view_url;
+                    return;
+                }
+                const errMsg = (data && data.message) ? data.message : 'Gagal mengirim laporan. Silakan coba lagi.';
+                Modal.error(errMsg, 'Gagal Mengirim');
+            })
+            .catch(() => {
+                Modal.error('Koneksi terganggu saat mengirim laporan. Silakan coba lagi.', 'Gagal Mengirim');
+            })
+            .finally(() => {
+                if (typeof window.ukmiHideLoadingOverlay === 'function') {
+                    window.ukmiHideLoadingOverlay();
+                }
+                if (submitBtn) {
+                    submitBtn.disabled = false;
+                    if (submitBtn.dataset.origText) submitBtn.innerHTML = submitBtn.dataset.origText;
+                }
+            });
         });
     }
 

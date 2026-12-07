@@ -92,7 +92,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $mentor['alamat_sekarang'] = MasterSchema::normalizeName((string)($_POST['alamat_sekarang'] ?? ''));
         $mentor['alamat_orang_tua'] = MasterSchema::normalizeName((string)($_POST['alamat_orang_tua'] ?? ''));
         $mentor['amanah_organisasi'] = trim($_POST['amanah_organisasi'] ?? 'Tidak Ada');
-        $mentor['status'] = trim($_POST['status'] ?? 'Aktif');
+
+        $conflict = MasterSchema::checkConflict($master, 'mentor', $mentor, $mentorId);
+        if ($conflict !== null) {
+            throw new MasterDataException($conflict, 'duplikat');
+        }
 
         $master['mentors'][$index] = $mentor;
         return $master;
@@ -220,14 +224,6 @@ foreach ($master['mentees'] ?? [] as $m) {
                     <select name="status_kesibukan" class="form-control" id="mentor-status-kesibukan" onchange="toggleDetailKesibukan()">
                         <?php foreach (['Kuliah', 'Bekerja', 'Kuliah & Bekerja'] as $kesibukan): ?>
                             <option value="<?= $h($kesibukan) ?>" <?= ($mentor['status_kesibukan'] ?? '') === $kesibukan ? 'selected' : '' ?>><?= $h($kesibukan) ?></option>
-                        <?php endforeach; ?>
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label>Status Keanggotaan:</label>
-                    <select name="status" class="form-control">
-                        <?php foreach (['Aktif', 'Peringatan', 'Tidak Aktif'] as $status): ?>
-                            <option value="<?= $h($status) ?>" <?= ($mentor['status'] ?? 'Aktif') === $status ? 'selected' : '' ?>><?= $h($status) ?></option>
                         <?php endforeach; ?>
                     </select>
                 </div>

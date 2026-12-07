@@ -108,10 +108,9 @@
     }
 
     function saveBioOfflineGrant(data) {
-        if (!data || !data.offline_token) return;
+        if (!data || !data.entity_id) return;
         try {
             localStorage.setItem(BIO_OFFLINE_KEY, JSON.stringify({
-                offline_token: data.offline_token,
                 entity_type: data.entity_type || '',
                 entity_id: data.entity_id || '',
                 entity_name: data.entity_name || '',
@@ -127,7 +126,7 @@
             const raw = localStorage.getItem(BIO_OFFLINE_KEY);
             if (!raw) return null;
             const parsed = JSON.parse(raw);
-            if (!parsed || !parsed.offline_token) return null;
+            if (!parsed || !parsed.entity_id) return null;
             // Berlaku 30 hari
             if (Date.now() - (parsed.saved_at || 0) > 30 * 86400 * 1000) {
                 return null;
@@ -136,6 +135,12 @@
         } catch (e) {
             return null;
         }
+    }
+
+    function clearBioOfflineGrant() {
+        try {
+            localStorage.removeItem(BIO_OFFLINE_KEY);
+        } catch (e) {}
     }
 
     function serializeFormToQueue(formEl, fileFieldName) {
@@ -538,6 +543,7 @@
 
         saveBioOfflineGrant,
         getBioOfflineGrant,
+        clearBioOfflineGrant,
 
         getCachedTeamById: async function (teamId) {
             try {

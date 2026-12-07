@@ -20,7 +20,19 @@ header('Pragma: no-cache');
 
 Biometric::startSession();
 
-$action = $_GET['action'] ?? '';
+$action = (string)($_GET['action'] ?? '');
+if ($action === '' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    $action = (string)($_POST['action'] ?? '');
+    if ($action === '') {
+        $rawBody = (string)file_get_contents('php://input');
+        if ($rawBody !== '') {
+            $decodedBody = json_decode($rawBody, true);
+            if (is_array($decodedBody) && isset($decodedBody['action'])) {
+                $action = (string)$decodedBody['action'];
+            }
+        }
+    }
+}
 
 if (ukmi_is_browser_document_request()) {
     ob_start();
@@ -280,6 +292,7 @@ switch ($action) {
             Biometric::storeVerified($entityType, $entityId, $teamId);
             $entity = Biometric::findEntity($entityType, $entityId) ?? [];
             $offlineToken = Biometric::createOfflineToken($entityType, $entityId, $teamId);
+            Biometric::setDeviceCookie($offlineToken);
             $allowedTeamIds = Biometric::getAllowedTeamIds($entityType, $entityId);
             echo json_encode([
                 'success' => true,
@@ -289,7 +302,6 @@ switch ($action) {
                     'entity_id' => $entityId,
                     'entity_name' => (string)($entity['nama_lengkap'] ?? ''),
                     'role' => $entityType === 'mentor' ? 'Mentor' : 'Mentee Perwakilan',
-                    'offline_token' => $offlineToken,
                     'allowed_team_ids' => $allowedTeamIds,
                 ],
             ]);
@@ -297,6 +309,73 @@ switch ($action) {
         }
 
         echo json_encode(['success' => false, 'message' => 'Verifikasi gagal']);
+        break;
+    }
+
+    case 'biometric_verify_device': {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            http_response_code(405);
+            echo json_encode(['success' => false, 'message' => 'Metode tidak valid']);
+            break;
+        }
+
+        $token = Biometric::getDeviceCookie();
+        if ($token === '') {
+            echo json_encode([
+                'success' => false,
+                'reason' => 'no_device_cookie',
+                'message' => '',
+            ]);
+            break;
+        }
+
+        $verified = Biometric::verifyOfflineToken($token);
+        if ($verified === null) {
+            Biometric::clearVerified();
+            Biometric::clearDeviceCookie();
+            echo json_encode([
+                'success' => false,
+                'reason' => 'invalid_or_reset',
+                'message' => 'Biometrik yang terhubung di perangkat ini telah direset atau dihapus. Silakan verifikasi ulang.',
+            ]);
+            break;
+        }
+
+        $entityType = (string)$verified['entity_type'];
+        $entityId = (string)$verified['entity_id'];
+        $teamId = (string)$verified['team_id'];
+        Biometric::storeVerified($entityType, $entityId, $teamId);
+
+        $entity = Biometric::findEntity($entityType, $entityId);
+        $entityName = (string)($entity['nama_lengkap'] ?? '');
+        $role = $entityType === 'mentor' ? 'Mentor' : 'Perwakilan Mentee';
+        $allowedTeamIds = Biometric::getAllowedTeamIds($entityType, $entityId);
+        $freshToken = Biometric::createOfflineToken($entityType, $entityId, $teamId);
+        Biometric::setDeviceCookie($freshToken);
+
+        echo json_encode([
+            'success' => true,
+            'data' => [
+                'entity_type' => $entityType,
+                'entity_id' => $entityId,
+                'entity_name' => $entityName,
+                'role' => $role,
+                'allowed_team_ids' => $allowedTeamIds,
+            ],
+        ]);
+        break;
+    }
+
+    case 'biometric_logout': {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            http_response_code(405);
+            echo json_encode(['success' => false, 'message' => 'Metode tidak valid']);
+            break;
+        }
+
+        Biometric::clearVerified();
+        Biometric::clearDeviceCookie();
+        echo json_encode(['success' => true]);
         break;
     }
 
@@ -576,6 +655,9 @@ switch ($action) {
             ? [Watobot::normalizeChannel($requestedChannel)]
             : $allowedChannels;
 
+        $force = array_key_exists('force', $input) ? (bool)$input['force'] : true;
+        $limit = max(1, min(10, (int)($input['limit'] ?? 10)));
+
         $results = [];
         foreach ($targetChannels as $ch) {
             if (!in_array($ch, $allowedChannels, true)) {
@@ -584,7 +666,7 @@ switch ($action) {
             if (!Watobot::isEnabled($ch)) {
                 continue;
             }
-            $results = array_merge($results, BotQueue::processDue(10, true, [], $ch));
+            $results = array_merge($results, BotQueue::processDue($limit, $force, [], $ch));
         }
 
         $sent = count(array_filter($results, static fn(array $r): bool => !empty($r['success'])));
@@ -604,6 +686,61 @@ switch ($action) {
                 'pending_count' => $pendingCount,
                 'state' => BotQueue::state($targetChannels[0] ?? 'ikhwan'),
             ],
+        ]);
+        break;
+    }
+
+    case 'bot_dispatch_queued': {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            http_response_code(405);
+            echo json_encode(['success' => false, 'message' => 'Metode tidak valid']);
+            break;
+        }
+        $isAuthorized = AdminAuth::isAdmin()
+            || Biometric::checkVerified() !== null
+            || (Biometric::getDeviceCookie() !== '' && Biometric::verifyOfflineToken(Biometric::getDeviceCookie()) !== null);
+        if (!$isAuthorized) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'message' => 'Akses ditolak']);
+            break;
+        }
+
+        $input = json_decode((string)file_get_contents('php://input'), true);
+        if (!is_array($input)) {
+            $input = $_POST;
+        }
+
+        $reportId = trim((string)($input['report_id'] ?? ''));
+        $targetChannel = null;
+
+        if ($reportId !== '') {
+            $matched = null;
+            foreach (BotQueue::items() as $item) {
+                if ((string)($item['report_id'] ?? '') === $reportId) {
+                    $matched = $item;
+                    break;
+                }
+            }
+            if ($matched === null) {
+                echo json_encode([
+                    'success' => true,
+                    'data' => ['sent' => 0, 'queued' => false],
+                ]);
+                break;
+            }
+            $targetChannel = Watobot::normalizeChannel($matched['channel'] ?? 'ikhwan');
+        }
+
+        $results = BotQueue::processDue(1, false, [], $targetChannel);
+        $sent = count(array_filter($results, static fn(array $r): bool => !empty($r['success'])));
+
+        $respData = ['sent' => $sent];
+        if (AdminAuth::isAdmin()) {
+            $respData['results'] = $results;
+        }
+        echo json_encode([
+            'success' => true,
+            'data' => $respData,
         ]);
         break;
     }
@@ -692,6 +829,101 @@ switch ($action) {
                 'state' => BotQueue::state($allowedChannels[0] ?? 'ikhwan'),
             ],
         ]);
+        break;
+    }
+
+    case 'post_submit_process': {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            http_response_code(405);
+            echo json_encode(['success' => false, 'message' => 'Metode tidak valid']);
+            break;
+        }
+        $isAuthorized = AdminAuth::isAdmin()
+            || Biometric::checkVerified() !== null
+            || (Biometric::getDeviceCookie() !== '' && Biometric::verifyOfflineToken(Biometric::getDeviceCookie()) !== null);
+        if (!$isAuthorized) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'message' => 'Akses ditolak']);
+            break;
+        }
+        $postQueueFile = Config::getSecureDir() . '/post_submit_queue.json';
+        $postLockFile = Config::getSecureDir() . '/post_submit_queue.lock';
+        $lockFp = @fopen($postLockFile, 'c+');
+        if ($lockFp !== false) {
+            @flock($lockFp, LOCK_EX);
+        }
+        $queue = \Mentoring\JsonFile::read($postQueueFile, []);
+        if (!is_array($queue) || count($queue) === 0) {
+            if ($lockFp !== false) {
+                @flock($lockFp, LOCK_UN);
+                @fclose($lockFp);
+            }
+            echo json_encode(['success' => true, 'processed' => 0]);
+            break;
+        }
+        \Mentoring\JsonFile::writeAtomic($postQueueFile, []);
+        if ($lockFp !== false) {
+            @flock($lockFp, LOCK_UN);
+            @fclose($lockFp);
+        }
+
+        $s3 = new \Mentoring\S3Client();
+        $processed = 0;
+        $hasMasterUpdate = false;
+        $failedJobs = [];
+        foreach ($queue as $job) {
+            if (!is_array($job)) continue;
+            $jobOk = true;
+            if (!empty($job['compat_jpg_path']) && !empty($job['compat_jpg_b64'])) {
+                $jpgBin = base64_decode((string)$job['compat_jpg_b64'], true);
+                if ($jpgBin !== false && $jpgBin !== '') {
+                    if (!$s3->putObject((string)$job['compat_jpg_path'], $jpgBin, 'image/jpeg', false)) {
+                        $jobOk = false;
+                    }
+                }
+            }
+            if (!empty($job['og_meta_path']) && !empty($job['og_meta_json'])) {
+                if (!$s3->putObject((string)$job['og_meta_path'], (string)$job['og_meta_json'], 'application/json', false)) {
+                    $jobOk = false;
+                }
+            }
+            if (!empty($job['tim_id']) && is_array($job['attendance'] ?? null)) {
+                try {
+                    MasterData::updateMenteeAttendance((string)$job['tim_id'], $job['attendance']);
+                    $hasMasterUpdate = true;
+                } catch (\Throwable $e) {
+                    $jobOk = false;
+                }
+            }
+            if ($jobOk) {
+                $processed++;
+            } else {
+                $attempts = (int)($job['attempts'] ?? 0) + 1;
+                if ($attempts < 5) {
+                    $job['attempts'] = $attempts;
+                    $failedJobs[] = $job;
+                }
+            }
+        }
+        if ($failedJobs !== []) {
+            $retryLockFp = @fopen($postLockFile, 'c+');
+            if ($retryLockFp !== false) {
+                @flock($retryLockFp, LOCK_EX);
+            }
+            $currentQueue = \Mentoring\JsonFile::read($postQueueFile, []);
+            if (!is_array($currentQueue)) {
+                $currentQueue = [];
+            }
+            \Mentoring\JsonFile::writeAtomic($postQueueFile, array_merge($failedJobs, $currentQueue));
+            if ($retryLockFp !== false) {
+                @flock($retryLockFp, LOCK_UN);
+                @fclose($retryLockFp);
+            }
+        }
+        if ($hasMasterUpdate) {
+            MasterData::syncInactivityWarnings(null, true);
+        }
+        echo json_encode(['success' => true, 'processed' => $processed, 'requeued' => count($failedJobs)]);
         break;
     }
 

@@ -15,6 +15,13 @@ namespace Mentoring;
 class AdminAuth {
     /** Maksimal kedalaman pencarian root proyek utama dari direktori aplikasi. */
     private const MAX_DEPTH = 6;
+    private static ?string $cachedRole = null;
+    private static array $cachedSessionVersion = [];
+
+    public static function clearCache(): void {
+        self::$cachedRole = null;
+        self::$cachedSessionVersion = [];
+    }
 
     /**
      * Cari root proyek utama dengan menelusuri direktori induk.
@@ -80,13 +87,20 @@ class AdminAuth {
      * Baca `session_version` dari konfigurasi proyek utama (data.json, fallback default.json).
      */
     public static function expectedSessionVersion(string $root): int {
+        if (isset(self::$cachedSessionVersion[$root])) {
+            return self::$cachedSessionVersion[$root];
+        }
+
         foreach (['data.json', 'default.json'] as $file) {
             $data = self::readMainConfig($root, $file);
             if (is_array($data) && isset($data['session_version'])) {
-                return max(1, (int)$data['session_version']);
+                $ver = max(1, (int)$data['session_version']);
+                self::$cachedSessionVersion[$root] = $ver;
+                return $ver;
             }
         }
 
+        self::$cachedSessionVersion[$root] = 1;
         return 1;
     }
 
@@ -94,32 +108,36 @@ class AdminAuth {
      * Kembalikan role sesi saat ini: 'admin', 'mentoring_ikhwan', 'mentoring_akhwat', atau ''.
      */
     public static function role(): string {
+        if (self::$cachedRole !== null) {
+            return self::$cachedRole;
+        }
+
         if (!self::enabled()) {
-            return 'admin';
+            return self::$cachedRole = 'admin';
         }
 
         self::startSession();
 
         if (empty($_SESSION['admin_logged_in'])) {
-            return '';
+            return self::$cachedRole = '';
         }
 
         $role = (string)($_SESSION['role'] ?? 'admin');
         if (!in_array($role, ['admin', 'mentoring_ikhwan', 'mentoring_akhwat'], true)) {
-            return '';
+            return self::$cachedRole = '';
         }
 
         $root = self::mainProjectRoot();
         if ($root === null) {
-            return '';
+            return self::$cachedRole = '';
         }
 
         $sessionVersion = (int)($_SESSION['session_version'] ?? 0);
         if ($sessionVersion !== self::expectedSessionVersion($root)) {
-            return '';
+            return self::$cachedRole = '';
         }
 
-        return $role;
+        return self::$cachedRole = $role;
     }
 
     /**

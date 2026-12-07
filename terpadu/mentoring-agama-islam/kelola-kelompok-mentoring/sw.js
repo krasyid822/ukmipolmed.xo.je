@@ -3,7 +3,7 @@
  * Mendukung Offline-First App Shell, Caching API Read, Background Sync, Periodic Sync, dan Push.
  */
 
-const CACHE_VERSION = 'mai-pwa-v20261201-2';
+const CACHE_VERSION = 'mai-pwa-v20261207-3';
 const APP_SHELL_CACHE = `app-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `runtime-${CACHE_VERSION}`;
 const API_CACHE = `api-${CACHE_VERSION}`;
@@ -23,14 +23,14 @@ const APP_SHELL_URLS = [
     './public/assets/js/searchable-select.js',
     './public/assets/js/searchable-select.js?v=4',
     './public/assets/js/image-compressor.js',
-    './public/assets/js/image-compressor.js?v=4',
+    './public/assets/js/image-compressor.js?v=5',
     './public/assets/js/profile-photo.js',
     './public/assets/js/modal.js',
     './public/assets/js/modal.js?v=4',
     './public/assets/js/biometric.js',
     './public/assets/js/biometric.js?v=20261122-1',
     './public/assets/js/pwa-offline.js',
-    './public/assets/js/pwa-offline.js?v=1',
+    './public/assets/js/pwa-offline.js?v=2',
     './public/assets/img/favicon.webp?v=2',
     './public/assets/img/favicon.jpeg?v=2',
     './public/assets/img/palestine.gif?v=2'
@@ -92,6 +92,15 @@ function isReadApiRequest(url) {
     return ['get_teams', 'get_team_members', 'biometric_identities'].includes(action);
 }
 
+function isCacheableAppShellNavigation(url) {
+    const scopePath = new URL('./', self.location.href).pathname;
+    const p = url.pathname;
+    return p === scopePath
+        || p === `${scopePath}index.php`
+        || p === `${scopePath}daftar`
+        || p === `${scopePath}daftar.php`;
+}
+
 self.addEventListener('fetch', (event) => {
     const { request } = event;
     if (request.method !== 'GET') {
@@ -141,8 +150,21 @@ self.addEventListener('fetch', (event) => {
         return;
     }
 
-    // 2. Navigasi HTML (index.php / daftar.php): Network-First with Cache Fallback
+    // 2. Navigasi HTML: hanya app shell publik (./ dan ./daftar) yang di-cache;
+    // halaman lain (/master/, /view, /setup-biometric, dll.) selalu network-only.
     if (isNavigationRequest(request)) {
+        if (!isCacheableAppShellNavigation(url)) {
+            event.respondWith((async () => {
+                try {
+                    return await fetch(request);
+                } catch (err) {
+                    const cache = await caches.open(APP_SHELL_CACHE);
+                    const offlinePage = await cache.match('./offline.html');
+                    return offlinePage || new Response('Offline', { status: 503 });
+                }
+            })());
+            return;
+        }
         event.respondWith((async () => {
             const cache = await caches.open(APP_SHELL_CACHE);
             try {

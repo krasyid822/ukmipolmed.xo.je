@@ -254,8 +254,57 @@
         }
 
         var lastFocusedEl = null;
+        var DRAFT_KEY = 'ukmi_bug_report_draft_v1';
+
+        function readDraft() {
+            try {
+                var raw = localStorage.getItem(DRAFT_KEY);
+                if (!raw) return null;
+                var parsed = JSON.parse(raw);
+                return (parsed && typeof parsed === 'object') ? parsed : null;
+            } catch (e) {
+                return null;
+            }
+        }
+
+        function saveDraft() {
+            try {
+                localStorage.setItem(DRAFT_KEY, JSON.stringify({
+                    title: titleInput.value || '',
+                    category: catSelect.value || 'Bug',
+                    description: descInput.value || '',
+                    reporter: repInput.value || ''
+                }));
+            } catch (e) {}
+        }
+
+        function clearDraft() {
+            try {
+                localStorage.removeItem(DRAFT_KEY);
+            } catch (e) {}
+        }
+
+        function restoreDraft() {
+            var draft = readDraft();
+            if (!draft) return;
+            if (typeof draft.title === 'string') titleInput.value = draft.title;
+            if (typeof draft.category === 'string' && Array.prototype.some.call(catSelect.options, function (o) { return o.value === draft.category; })) {
+                catSelect.value = draft.category;
+            }
+            if (typeof draft.description === 'string') descInput.value = draft.description;
+            if (typeof draft.reporter === 'string') repInput.value = draft.reporter;
+            directLink.href = buildDirectGithubUrl(
+                titleInput.value.trim(),
+                catSelect.value,
+                descInput.value.trim(),
+                repInput.value.trim()
+            );
+        }
+
+        restoreDraft();
 
         function openModal() {
+            restoreDraft();
             lastFocusedEl = document.activeElement && typeof document.activeElement.focus === 'function'
                 ? document.activeElement
                 : trigger;
@@ -296,6 +345,7 @@
 
         [titleInput, catSelect, descInput, repInput].forEach(function (el) {
             el.addEventListener('input', function () {
+                saveDraft();
                 directLink.href = buildDirectGithubUrl(
                     titleInput.value.trim(),
                     catSelect.value,
@@ -303,7 +353,14 @@
                     repInput.value.trim()
                 );
             });
+            el.addEventListener('change', saveDraft);
         });
+
+        document.addEventListener('visibilitychange', function () {
+            if (document.visibilityState === 'hidden') saveDraft();
+        });
+        window.addEventListener('pagehide', saveDraft);
+        window.addEventListener('beforeunload', saveDraft);
 
         form.addEventListener('submit', function (e) {
             e.preventDefault();
@@ -337,12 +394,14 @@
             .then(function (res) { return res.json(); })
             .then(function (data) {
                 if (data && data.ok && data.mode === 'api' && data.issue_url) {
+                    clearDraft();
                     statusBox.className = 'status ok';
                     statusBox.innerHTML = 'Laporan berhasil dibuat di GitHub: <a href="' +
                         data.issue_url + '" target="_blank" rel="noopener noreferrer">Issue #' +
                         data.issue_number + '</a>';
                     form.reset();
                 } else if (data && data.ok && data.fallback_url) {
+                    clearDraft();
                     window.open(data.fallback_url, '_blank', 'noopener,noreferrer');
                     statusBox.className = 'status ok';
                     statusBox.innerHTML = 'Formulir GitHub Issue dibuka di tab baru. Jika tidak terbuka, klik <a href="' +

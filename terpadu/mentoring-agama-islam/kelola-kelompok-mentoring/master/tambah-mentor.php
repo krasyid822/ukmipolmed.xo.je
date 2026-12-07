@@ -84,8 +84,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'alamat_sekarang' => MasterSchema::normalizeName((string)($_POST['alamat_sekarang'] ?? '')),
             'alamat_orang_tua' => MasterSchema::normalizeName((string)($_POST['alamat_orang_tua'] ?? '')),
             'amanah_organisasi' => trim($_POST['amanah_organisasi'] ?? 'Tidak Ada'),
-            'status' => 'Aktif',
+            'status' => 'Tidak Membina',
         ];
+        $newMentor = $master['mentors'][array_key_last($master['mentors'])];
+        $conflict = MasterSchema::checkConflict($master, 'mentor', $newMentor, $newId);
+        if ($conflict !== null) {
+            throw new MasterDataException($conflict, 'duplikat');
+        }
 
         return $master;
     }, 'tambah-mentor');

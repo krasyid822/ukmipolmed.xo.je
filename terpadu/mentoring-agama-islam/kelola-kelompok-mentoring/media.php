@@ -14,6 +14,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/bootstrap.php';
 
 use Mentoring\AdminAuth;
+use Mentoring\Config;
 use Mentoring\S3Client;
 
 $key = (string)($_GET['key'] ?? '');
@@ -48,47 +49,151 @@ $contentTypes = [
     'jpeg' => 'image/jpeg',
     'png' => 'image/png',
     'webp' => 'image/webp',
+    'mp4' => 'video/mp4',
+    'webm' => 'video/webm',
     'json' => 'application/json',
 ];
 if (!isset($contentTypes[$ext])) {
     ukmi_respond_error(404, true, ['headline' => 'Media Tidak Ditemukan', 'message' => 'Format media tidak didukung (404)']);
 }
 
-$s3 = new S3Client();
-$servedExt = $ext;
-try {
-    $body = $s3->getObject($key);
+$cacheableExts = ['webp', 'jpg', 'jpeg', 'png', 'json'];
+$isCacheable = in_array($ext, $cacheableExts, true);
+$cacheDir = Config::getSecureDir() . '/media_cache';
+$cacheVersion = trim((string)($_GET['v'] ?? ''));
+$cacheFile = $cacheDir . '/' . sha1($key . '|' . $cacheVersion) . '.' . $ext;
+$body = null;
 
-    // Fallback transparan antara .webp dan .jpg untuk kompatibilitas link/data lama
-    if ($body === null && in_array($ext, ['webp', 'jpg', 'jpeg'], true)) {
-        $altExt = ($ext === 'webp') ? 'jpg' : 'webp';
-        $altKey = preg_replace('/\.[^.]+$/', '.' . $altExt, $key);
-        if (is_string($altKey) && $altKey !== $key) {
-            $body = $s3->getObject($altKey);
-            if ($body !== null) {
-                $servedExt = $altExt;
-            }
-        }
+if ($isCacheable && is_file($cacheFile)) {
+    $cached = @file_get_contents($cacheFile);
+    if (is_string($cached)) {
+        @touch($cacheFile);
+        $body = $cached;
     }
-} catch (\InvalidArgumentException $e) {
-    ukmi_respond_error(404, true, ['headline' => 'Media Tidak Ditemukan', 'message' => 'Berkas media yang diminta tidak ditemukan (404)']);
 }
 
 if ($body === null) {
-    if (!str_starts_with($key, 'profil/')) {
+    $s3 = new S3Client();
+    try {
+        $body = $s3->getObject($key);
+    } catch (\InvalidArgumentException $e) {
+        ukmi_respond_error(404, true, ['headline' => 'Media Tidak Ditemukan', 'message' => 'Berkas media yang diminta tidak ditemukan (404)']);
+    }
+
+    if ($body !== null && $isCacheable && strlen($body) <= 5 * 1024 * 1024) {
+        if (!is_dir($cacheDir)) {
+            @mkdir($cacheDir, 0750, true);
+        }
+        $maxCacheBytes = 20 * 1024 * 1024;
+        $files = @glob($cacheDir . '/*.*');
+        if (is_array($files)) {
+            $entries = [];
+            $totalBytes = 0;
+            foreach ($files as $f) {
+                if (!is_file($f)) {
+                    continue;
+                }
+                $sz = (int)@filesize($f);
+                $mt = (int)@filemtime($f);
+                $entries[] = ['path' => $f, 'size' => $sz, 'mtime' => $mt];
+                $totalBytes += $sz;
+            }
+            $needed = strlen($body);
+            if ($totalBytes + $needed > $maxCacheBytes) {
+                usort($entries, static fn(array $a, array $b): int => $a['mtime'] <=> $b['mtime']);
+                foreach ($entries as $entry) {
+                    if ($totalBytes + $needed <= $maxCacheBytes) {
+                        break;
+                    }
+                    if (@unlink($entry['path'])) {
+                        $totalBytes -= $entry['size'];
+                    }
+                }
+            }
+        }
+        $tmpFile = $cacheFile . '.' . bin2hex(random_bytes(4)) . '.tmp';
+        if (@file_put_contents($tmpFile, $body, LOCK_EX) !== false) {
+            @rename($tmpFile, $cacheFile);
+        } else {
+            @unlink($tmpFile);
+        }
+    }
+}
+
+if ($body === null) {
+    if (str_starts_with($key, 'profil/')) {
+        header('Cache-Control: private, max-age=120');
+    } else {
         header('Cache-Control: public, max-age=120');
     }
     ukmi_respond_error(404, true, ['headline' => 'Media Tidak Ditemukan', 'message' => 'Berkas media tidak ditemukan di penyimpanan (404)']);
 }
 
-$isJson = ($servedExt === 'json');
+$isJson = ($ext === 'json');
 $isProfile = str_starts_with($key, 'profil/');
-header('Content-Type: ' . $contentTypes[$servedExt]);
-header('Content-Length: ' . strlen($body));
-header('X-Content-Type-Options: nosniff');
-if ($isProfile) {
-    header('Cache-Control: private, max-age=3600');
-} else {
-    header('Cache-Control: public, max-age=' . ($isJson ? 300 : 2592000));
+$hasVersion = isset($_GET['v']) && trim((string)$_GET['v']) !== '';
+$etag = '"' . sha1($body) . '"';
+
+$totalLen = strlen($body);
+$isVideo = in_array($ext, ['mp4', 'webm'], true);
+
+header('Content-Type: ' . $contentTypes[$ext]);
+if ($isVideo) {
+    header('Accept-Ranges: bytes');
 }
+header('X-Content-Type-Options: nosniff');
+header('ETag: ' . $etag);
+if ($isProfile) {
+    header('Cache-Control: ' . ($hasVersion ? 'private, max-age=2592000, immutable' : 'private, max-age=86400'));
+} elseif ($isJson) {
+    header('Cache-Control: public, max-age=300');
+} else {
+    header('Cache-Control: public, max-age=2592000, immutable');
+}
+
+if (trim((string)($_SERVER['HTTP_IF_NONE_MATCH'] ?? '')) === $etag) {
+    http_response_code(304);
+    exit;
+}
+
+$rangeHeader = trim((string)($_SERVER['HTTP_RANGE'] ?? ''));
+if ($isVideo && $rangeHeader !== '' && $totalLen > 0) {
+    if (preg_match('/^bytes=(\d*)-(\d*)$/i', $rangeHeader, $m)) {
+        $startStr = $m[1];
+        $endStr = $m[2];
+        if ($startStr === '' && $endStr === '') {
+            http_response_code(416);
+            header('Content-Range: bytes */' . $totalLen);
+            exit;
+        }
+        if ($startStr === '') {
+            $suffixLen = (int)$endStr;
+            if ($suffixLen <= 0) {
+                http_response_code(416);
+                header('Content-Range: bytes */' . $totalLen);
+                exit;
+            }
+            $start = max(0, $totalLen - $suffixLen);
+            $end = $totalLen - 1;
+        } else {
+            $start = (int)$startStr;
+            $end = ($endStr !== '') ? min((int)$endStr, $totalLen - 1) : ($totalLen - 1);
+        }
+
+        if ($start > $end || $start >= $totalLen) {
+            http_response_code(416);
+            header('Content-Range: bytes */' . $totalLen);
+            exit;
+        }
+
+        $chunkLen = $end - $start + 1;
+        http_response_code(206);
+        header('Content-Range: bytes ' . $start . '-' . $end . '/' . $totalLen);
+        header('Content-Length: ' . $chunkLen);
+        echo substr($body, $start, $chunkLen);
+        exit;
+    }
+}
+
+header('Content-Length: ' . $totalLen);
 echo $body;

@@ -25,7 +25,7 @@ final class MasterSchema {
     public const MENTORING_EXPERIENCE = ['Belum pernah mentoring', 'Sudah pernah mentoring', 'Alumni Pesantren'];
 
     private const GENDERS = ['Laki-laki', 'Perempuan'];
-    private const MENTOR_STATUS = ['Aktif', 'Peringatan', 'Tidak Aktif'];
+    private const MENTOR_STATUS = ['Aktif', 'Peringatan', 'Tidak Aktif', 'Tidak Membina'];
     private const TEAM_STATUS = ['Aktif', 'Peringatan', 'Tidak Aktif'];
     private const MENTEE_STATUS = ['Aktif', 'Peringatan', 'Tidak Aktif'];
     private const BUSY_STATUS = ['Kuliah', 'Bekerja', 'Kuliah & Bekerja'];
@@ -246,6 +246,149 @@ final class MasterSchema {
         }
 
         return $errors;
+    }
+
+    private static function normalizeWaKey(string $raw): string {
+        $digits = preg_replace('/\D+/', '', $raw);
+        if (!is_string($digits) || $digits === '') {
+            return '';
+        }
+        if (str_starts_with($digits, '0')) {
+            $digits = '62' . substr($digits, 1);
+        }
+        return $digits;
+    }
+
+    private static function normalizeNimKey(string $raw): string {
+        return strtolower(trim($raw));
+    }
+
+    private static function normalizeTeamKey(string $raw): string {
+        return function_exists('mb_strtolower') ? mb_strtolower(trim($raw), 'UTF-8') : strtolower(trim($raw));
+    }
+
+    /**
+     * Pindai seluruh data master untuk mendeteksi duplikasi (termasuk lintas tab Mentor <-> Mentee).
+     *
+     * @return array<int, array{field:string, value:string, items:array<int, array{type:string, id:string, name:string}>}>
+     */
+    public static function findDuplicates(array $master): array {
+        $waGroups = [];
+        $nimGroups = [];
+        $teamGroups = [];
+
+        foreach ($master['mentors'] ?? [] as $m) {
+            if (!is_array($m)) continue;
+            $id = (string)($m['id'] ?? '');
+            $name = (string)($m['nama_lengkap'] ?? '');
+            $wa = self::normalizeWaKey((string)($m['nomor_whatsapp'] ?? ''));
+            if ($wa !== '') {
+                $waGroups[$wa][] = ['type' => 'Mentor', 'id' => $id, 'name' => $name];
+            }
+            $nim = self::normalizeNimKey((string)($m['detail_kesibukan']['nim'] ?? ''));
+            if ($nim !== '') {
+                $nimGroups[$nim][] = ['type' => 'Mentor', 'id' => $id, 'name' => $name];
+            }
+        }
+
+        foreach ($master['mentees'] ?? [] as $me) {
+            if (!is_array($me)) continue;
+            $id = (string)($me['id'] ?? '');
+            $name = (string)($me['nama_lengkap'] ?? '');
+            $wa = self::normalizeWaKey((string)($me['nomor_whatsapp'] ?? ''));
+            if ($wa !== '') {
+                $waGroups[$wa][] = ['type' => 'Mentee', 'id' => $id, 'name' => $name];
+            }
+            $nim = self::normalizeNimKey((string)($me['nim'] ?? ''));
+            if ($nim !== '') {
+                $nimGroups[$nim][] = ['type' => 'Mentee', 'id' => $id, 'name' => $name];
+            }
+        }
+
+        foreach ($master['teams'] ?? [] as $t) {
+            if (!is_array($t)) continue;
+            $id = (string)($t['id'] ?? '');
+            $name = (string)($t['nama_tim'] ?? '');
+            $tKey = self::normalizeTeamKey($name);
+            if ($tKey !== '') {
+                $teamGroups[$tKey][] = ['type' => 'Tim', 'id' => $id, 'name' => $name];
+            }
+        }
+
+        $duplicates = [];
+        foreach ($waGroups as $val => $items) {
+            if (count($items) > 1) {
+                $duplicates[] = ['field' => 'Nomor WhatsApp', 'value' => $val, 'items' => $items];
+            }
+        }
+        foreach ($nimGroups as $val => $items) {
+            if (count($items) > 1) {
+                $duplicates[] = ['field' => 'NIM', 'value' => $val, 'items' => $items];
+            }
+        }
+        foreach ($teamGroups as $val => $items) {
+            if (count($items) > 1) {
+                $duplicates[] = ['field' => 'Nama Tim', 'value' => $items[0]['name'], 'items' => $items];
+            }
+        }
+
+        return $duplicates;
+    }
+
+    /**
+     * Cek apakah kandidat data baru/edit bentrok dengan data yang sudah ada di master.
+     */
+    public static function checkConflict(array $master, string $entityType, array $candidate, ?string $ignoreId = null): ?string {
+        if ($entityType === 'team') {
+            $candName = self::normalizeTeamKey((string)($candidate['nama_tim'] ?? ''));
+            if ($candName === '') {
+                return null;
+            }
+            foreach ($master['teams'] ?? [] as $t) {
+                if (!is_array($t)) continue;
+                $tid = (string)($t['id'] ?? '');
+                if ($ignoreId !== null && $tid === $ignoreId) continue;
+                if (self::normalizeTeamKey((string)($t['nama_tim'] ?? '')) === $candName) {
+                    return "Nama Tim \"{$t['nama_tim']}\" sudah terdaftar.";
+                }
+            }
+            return null;
+        }
+
+        $candWa = self::normalizeWaKey((string)($candidate['nomor_whatsapp'] ?? ''));
+        $candNim = $entityType === 'mentor'
+            ? self::normalizeNimKey((string)($candidate['detail_kesibukan']['nim'] ?? ''))
+            : self::normalizeNimKey((string)($candidate['nim'] ?? ''));
+
+        foreach ($master['mentors'] ?? [] as $m) {
+            if (!is_array($m)) continue;
+            $mid = (string)($m['id'] ?? '');
+            if ($entityType === 'mentor' && $ignoreId !== null && $mid === $ignoreId) continue;
+            $mName = (string)($m['nama_lengkap'] ?? $mid);
+            if ($candWa !== '' && self::normalizeWaKey((string)($m['nomor_whatsapp'] ?? '')) === $candWa) {
+                return "Nomor WhatsApp ({$candWa}) sudah terdaftar pada Mentor \"{$mName}\".";
+            }
+            $mNim = self::normalizeNimKey((string)($m['detail_kesibukan']['nim'] ?? ''));
+            if ($candNim !== '' && $mNim !== '' && $mNim === $candNim) {
+                return "NIM ({$candNim}) sudah terdaftar pada Mentor \"{$mName}\".";
+            }
+        }
+
+        foreach ($master['mentees'] ?? [] as $me) {
+            if (!is_array($me)) continue;
+            $meid = (string)($me['id'] ?? '');
+            if ($entityType === 'mentee' && $ignoreId !== null && $meid === $ignoreId) continue;
+            $meName = (string)($me['nama_lengkap'] ?? $meid);
+            if ($candWa !== '' && self::normalizeWaKey((string)($me['nomor_whatsapp'] ?? '')) === $candWa) {
+                return "Nomor WhatsApp ({$candWa}) sudah terdaftar pada Mentee \"{$meName}\".";
+            }
+            $meNim = self::normalizeNimKey((string)($me['nim'] ?? ''));
+            if ($candNim !== '' && $meNim !== '' && $meNim === $candNim) {
+                return "NIM ({$candNim}) sudah terdaftar pada Mentee \"{$meName}\".";
+            }
+        }
+
+        return null;
     }
 
     /**

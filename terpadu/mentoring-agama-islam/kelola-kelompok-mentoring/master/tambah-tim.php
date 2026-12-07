@@ -60,6 +60,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             throw new MasterDataException('Mentor pendamping tidak ditemukan atau tidak sesuai akses role Anda.', 'notfound');
         }
 
+        $conflict = MasterSchema::checkConflict($master, 'team', ['nama_tim' => $namaTim], null);
+        if ($conflict !== null) {
+            throw new MasterDataException($conflict, 'duplikat');
+        }
+
         $fotoPath = null;
         $logoSha = null;
         $logoPhash = null;
@@ -102,6 +107,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         mentoring_redirect_master_error($basePath . 'tambah-tim', $result);
     }
 
+    MasterData::syncInactivityWarnings(null, true);
     header('Location: ' . $basePath . '?msg=team_added#tab-teams', true, 303);
     exit;
 }

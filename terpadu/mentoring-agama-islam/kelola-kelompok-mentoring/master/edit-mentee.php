@@ -103,12 +103,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $mentee['alamat_orang_tua'] = MasterSchema::normalizeName((string)($_POST['alamat_orang_tua'] ?? ''));
         $mentee['amanah_organisasi'] = trim($_POST['amanah_organisasi'] ?? 'Tidak Ada');
 
-        $status = trim($_POST['status_keaktifan'] ?? 'Aktif');
-        $mentee['status_keaktifan'] = in_array($status, ['Aktif', 'Peringatan', 'Tidak Aktif'], true) ? $status : 'Aktif';
-
-        if ($mentee['status_keaktifan'] === 'Aktif') {
-            $mentee['consecutive_absent'] = 0;
-            $mentee['tidak_jelas_kabarnya'] = false;
+        $conflict = MasterSchema::checkConflict($master, 'mentee', $mentee, $menteeId);
+        if ($conflict !== null) {
+            throw new MasterDataException($conflict, 'duplikat');
         }
 
         $master['mentees'][$index] = $mentee;
@@ -187,14 +184,6 @@ $timIds = array_column($filteredMaster['teams'] ?? [], 'nama_tim', 'id');
                         <option value="">-- Pilih Tim --</option>
                         <?php foreach ($timIds as $id => $nama): ?>
                             <option value="<?= $h($id) ?>" <?= ($mentee['tim_id'] ?? '') === $id ? 'selected' : '' ?>><?= $h($nama) ?></option>
-                        <?php endforeach; ?>
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label>Status Keaktifan:</label>
-                    <select name="status_keaktifan" class="form-control">
-                        <?php foreach (['Aktif', 'Peringatan', 'Tidak Aktif'] as $status): ?>
-                            <option value="<?= $h($status) ?>" <?= ($mentee['status_keaktifan'] ?? 'Aktif') === $status ? 'selected' : '' ?>><?= $h($status) ?></option>
                         <?php endforeach; ?>
                     </select>
                 </div>

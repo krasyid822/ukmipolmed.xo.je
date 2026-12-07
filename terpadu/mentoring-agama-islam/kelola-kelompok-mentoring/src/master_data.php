@@ -16,6 +16,11 @@ namespace Mentoring;
 class MasterData {
     private const POINTER_ID = 'master_latest';
     private const DIFF_COLLECTIONS = ['mentors', 'teams', 'mentees', 'archived_mentors', 'archived_mentees', 'registrants'];
+    private static ?array $cachedSnapshot = null;
+
+    public static function clearCache(): void {
+        self::$cachedSnapshot = null;
+    }
 
     public static function historyLimit(): int {
         return max(1, (int)Config::get('app.master_history_limit', 30));
@@ -45,7 +50,11 @@ class MasterData {
      *
      * @return array{ok:bool,reason:string,data:array,revision:?string,summary:array,source:string}
      */
-    public static function loadSnapshot(): array {
+    public static function loadSnapshot(bool $fresh = false): array {
+        if (!$fresh && self::$cachedSnapshot !== null) {
+            return self::$cachedSnapshot;
+        }
+
         try {
             $pointer = Storage::findPointer('master', self::POINTER_ID);
         } catch (\Throwable $e) {
@@ -54,7 +63,7 @@ class MasterData {
 
         if ($pointer === null) {
             $data = MasterSchema::emptyDataset();
-            return [
+            $snapshot = [
                 'ok' => true,
                 'reason' => '',
                 'data' => $data,
@@ -62,6 +71,8 @@ class MasterData {
                 'summary' => self::summarize($data),
                 'source' => 'empty',
             ];
+            self::$cachedSnapshot = $snapshot;
+            return $snapshot;
         }
 
         $s3Path = (string)($pointer['s3_path'] ?? '');
@@ -96,7 +107,7 @@ class MasterData {
         $data = MasterSchema::normalize($decrypted);
         $revision = isset($pointer['revision']) ? (string)$pointer['revision'] : MasterSchema::fingerprint($data);
 
-        return [
+        $snapshot = [
             'ok' => true,
             'reason' => '',
             'data' => $data,
@@ -104,6 +115,8 @@ class MasterData {
             'summary' => self::summarize($data),
             'source' => 's3',
         ];
+        self::$cachedSnapshot = $snapshot;
+        return $snapshot;
     }
 
     /**
@@ -117,7 +130,7 @@ class MasterData {
     public static function transaction(callable $fn, string $source = 'transaction'): array {
         try {
             return JsonFile::withLock(self::getLockFile(), static function () use ($fn, $source): array {
-                $snapshot = self::loadSnapshot();
+                $snapshot = self::loadSnapshot(true);
                 if (!$snapshot['ok']) {
                     throw new MasterDataException(
                         'Data master tidak dapat dimuat sehingga penyimpanan dibatalkan: ' . $snapshot['reason'],
@@ -330,6 +343,8 @@ class MasterData {
                     error_log('Gagal menghapus versi master lama ' . $oldPath . ': ' . $e->getMessage());
                 }
             }
+
+            self::$cachedSnapshot = null;
 
             return true;
         });
@@ -599,6 +614,7 @@ class MasterData {
                 'nim' => (string)($me['nim'] ?? ''),
                 'kelas_tampil' => Academic::formatClass($me['kelas'] ?? '', $me['nim'] ?? ''),
                 'status_keaktifan' => (string)($me['status_keaktifan'] ?? 'Aktif'),
+                'tidak_jelas_kabarnya' => !empty($me['tidak_jelas_kabarnya']),
             ];
         }
 
@@ -704,30 +720,48 @@ class MasterData {
                     $tidakJelas = false;
                 }
 
-                $consecutive = (int)($mentee['consecutive_absent'] ?? 0);
+                $consecutiveAbsent = (int)($mentee['consecutive_absent'] ?? 0);
+                $consecutivePresent = (int)($mentee['consecutive_present'] ?? 0);
                 $previousStatus = (string)($mentee['status_keaktifan'] ?? 'Aktif');
-                $wasTidakJelas = !empty($mentee['tidak_jelas_kabarnya']);
 
                 if ($tidakJelas) {
                     $newStatus = 'Tidak Aktif';
                     $newFlag = true;
+                    $consecutiveAbsent++;
+                    $consecutivePresent = 0;
                 } elseif ($status === 'Absen') {
-                    $consecutive++;
-                    // Tetap Tidak Aktif bila sebelumnya ditandai tidak jelas kabarnya.
-                    $newStatus = $wasTidakJelas
-                        ? 'Tidak Aktif'
-                        : ($consecutive >= 3 ? 'Peringatan' : $previousStatus);
-                    $newFlag = $wasTidakJelas;
-                } else {
-                    // Hadir/Izin: pulihkan ke Aktif bila sebelumnya bermasalah.
-                    $consecutive = 0;
-                    $newStatus = ($wasTidakJelas || $previousStatus === 'Peringatan')
-                        ? 'Aktif'
-                        : $previousStatus;
+                    $consecutiveAbsent++;
+                    $consecutivePresent = 0;
                     $newFlag = false;
+                    // Pertahankan Tidak Aktif bila sebelumnya Tidak Aktif (jangan ditimpa ke Peringatan).
+                    if ($previousStatus === 'Tidak Aktif') {
+                        $newStatus = 'Tidak Aktif';
+                    } else {
+                        $newStatus = ($consecutiveAbsent >= 3) ? 'Peringatan' : $previousStatus;
+                    }
+                } else {
+                    // Hadir/Izin: pulih bertahap Tidak Aktif -> Peringatan -> Aktif (3x berturut-turut).
+                    $consecutiveAbsent = 0;
+                    $newFlag = false;
+                    if ($previousStatus === 'Tidak Aktif') {
+                        $newStatus = 'Peringatan';
+                        $consecutivePresent = 0;
+                    } elseif ($previousStatus === 'Peringatan') {
+                        $consecutivePresent++;
+                        if ($consecutivePresent >= 3) {
+                            $newStatus = 'Aktif';
+                            $consecutivePresent = 0;
+                        } else {
+                            $newStatus = 'Peringatan';
+                        }
+                    } else {
+                        $newStatus = 'Aktif';
+                        $consecutivePresent = 0;
+                    }
                 }
 
-                $master['mentees'][$index]['consecutive_absent'] = $consecutive;
+                $master['mentees'][$index]['consecutive_absent'] = $consecutiveAbsent;
+                $master['mentees'][$index]['consecutive_present'] = $consecutivePresent;
                 $master['mentees'][$index]['tidak_jelas_kabarnya'] = $newFlag;
                 $master['mentees'][$index]['status_keaktifan'] = $newStatus;
                 $changed = true;
@@ -751,8 +785,24 @@ class MasterData {
      *
      * @return array{ok:bool,changed:bool,teams_warned:array<int,string>,teams_restored:array<int,string>,mentors_warned:array<int,string>,mentors_restored:array<int,string>,error:?string}
      */
-    public static function syncInactivityWarnings(?\DateTimeImmutable $now = null): array {
+    public static function syncInactivityWarnings(?\DateTimeImmutable $now = null, bool $force = false): array {
         $today = ($now ?? new \DateTimeImmutable('today'))->setTime(0, 0, 0);
+        $todayStr = $today->format('Y-m-d');
+        $stampFile = Config::getSecureDir() . '/inactivity_sync.json';
+        if (!$force) {
+            $stamp = JsonFile::read($stampFile, []);
+            if (is_array($stamp) && ($stamp['last_date'] ?? '') === $todayStr) {
+                return [
+                    'ok' => true,
+                    'changed' => false,
+                    'teams_warned' => [],
+                    'teams_restored' => [],
+                    'mentors_warned' => [],
+                    'mentors_restored' => [],
+                    'error' => null,
+                ];
+            }
+        }
         $summaries = ReportRepository::summaries();
 
         $lastByTeamId = [];
@@ -805,9 +855,6 @@ class MasterData {
                     continue;
                 }
                 $currentStatus = (string)($team['status'] ?? 'Aktif');
-                if ($currentStatus === 'Tidak Aktif') {
-                    continue;
-                }
 
                 $teamId = (string)($team['id'] ?? '');
                 $teamNameKey = mb_strtolower(trim((string)($team['nama_tim'] ?? '')));
@@ -834,20 +881,32 @@ class MasterData {
                     }
                 }
 
-                if ($isOverdue && $currentStatus === 'Aktif') {
-                    $master['teams'][$i]['status'] = 'Peringatan';
-                    $changed = true;
-                    $teamsWarned[] = $teamId;
-                } elseif (!$isOverdue && $currentStatus === 'Peringatan') {
-                    $master['teams'][$i]['status'] = 'Aktif';
-                    $changed = true;
-                    $teamsRestored[] = $teamId;
+                if ($currentStatus === 'Tidak Aktif') {
+                    if ($lastDateStr !== '' && !$isOverdue) {
+                        $master['teams'][$i]['status'] = 'Peringatan';
+                        $master['teams'][$i]['recovery_report_date'] = $lastDateStr;
+                        $changed = true;
+                        $teamsRestored[] = $teamId;
+                    }
+                } elseif ($currentStatus === 'Peringatan') {
+                    if ($lastDateStr !== '' && !$isOverdue && ($team['recovery_report_date'] ?? '') !== $lastDateStr) {
+                        $master['teams'][$i]['status'] = 'Aktif';
+                        unset($master['teams'][$i]['recovery_report_date']);
+                        $changed = true;
+                        $teamsRestored[] = $teamId;
+                    }
+                } elseif ($currentStatus === 'Aktif') {
+                    if ($isOverdue) {
+                        $master['teams'][$i]['status'] = 'Peringatan';
+                        $changed = true;
+                        $teamsWarned[] = $teamId;
+                    }
                 }
             }
 
             $teamsByMentor = [];
             foreach ($master['teams'] as $team) {
-                if (!is_array($team) || ($team['status'] ?? 'Aktif') === 'Tidak Aktif') {
+                if (!is_array($team)) {
                     continue;
                 }
                 $mId = (string)($team['mentor_id'] ?? '');
@@ -861,32 +920,43 @@ class MasterData {
                     continue;
                 }
                 $currentStatus = (string)($mentor['status'] ?? 'Aktif');
-                if ($currentStatus === 'Tidak Aktif') {
-                    continue;
-                }
 
                 $mentorId = (string)($mentor['id'] ?? '');
                 $managedTeams = $teamsByMentor[$mentorId] ?? [];
                 if ($managedTeams === []) {
-                    continue;
-                }
+                    $targetStatus = 'Tidak Membina';
+                } else {
+                    $hasAktif = false;
+                    $hasPeringatan = false;
+                    $hasTidakAktif = false;
+                    foreach ($managedTeams as $t) {
+                        $tStatus = (string)($t['status'] ?? 'Aktif');
+                        if ($tStatus === 'Aktif') {
+                            $hasAktif = true;
+                        } elseif ($tStatus === 'Peringatan') {
+                            $hasPeringatan = true;
+                        } else {
+                            $hasTidakAktif = true;
+                        }
+                    }
 
-                $allWarned = true;
-                foreach ($managedTeams as $t) {
-                    if (($t['status'] ?? 'Aktif') !== 'Peringatan') {
-                        $allWarned = false;
-                        break;
+                    if ($hasAktif && !$hasPeringatan && !$hasTidakAktif) {
+                        $targetStatus = 'Aktif';
+                    } elseif (!$hasAktif) {
+                        $targetStatus = 'Tidak Aktif';
+                    } else {
+                        $targetStatus = 'Peringatan';
                     }
                 }
 
-                if ($allWarned && $currentStatus !== 'Peringatan') {
-                    $master['mentors'][$i]['status'] = 'Peringatan';
+                if ($targetStatus !== $currentStatus) {
+                    $master['mentors'][$i]['status'] = $targetStatus;
                     $changed = true;
-                    $mentorsWarned[] = $mentorId;
-                } elseif (!$allWarned && $currentStatus === 'Peringatan') {
-                    $master['mentors'][$i]['status'] = 'Aktif';
-                    $changed = true;
-                    $mentorsRestored[] = $mentorId;
+                    if ($targetStatus === 'Aktif') {
+                        $mentorsRestored[] = $mentorId;
+                    } else {
+                        $mentorsWarned[] = $mentorId;
+                    }
                 }
             }
 
@@ -895,6 +965,11 @@ class MasterData {
 
         if (!$result['ok']) {
             error_log('Gagal menyinkronkan status peringatan: ' . ($result['error'] ?? 'unknown'));
+        } else {
+            JsonFile::writeAtomic($stampFile, [
+                'last_date' => $todayStr,
+                'synced_at' => date(DATE_ATOM),
+            ]);
         }
 
         return [

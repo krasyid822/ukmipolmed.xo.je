@@ -59,11 +59,20 @@ if (!$report) {
 // Foto dokumentasi disajikan lewat media.php (signed GET; Blomp menolak GET anonim).
 // URL absolut diperlukan agar og:image valid saat halaman dibagikan langsung.
 $dokRelativePath = (string)($pointer['dokumentasi_path'] ?? '');
+$dokPosterPath = (string)($pointer['dokumentasi_poster_path'] ?? ($report['dokumentasi_poster_path'] ?? ''));
+$mediaType = (string)($pointer['media_type'] ?? ($report['media_type'] ?? ''));
+if ($mediaType === '' && preg_match('/\.(mp4|webm)$/i', $dokRelativePath)) {
+    $mediaType = 'video';
+}
 $dokVersion = (string)($pointer['updated_at'] ?? '');
 $absBase = mentoring_absolute_app_base('view');
 $dokUrl = $dokRelativePath !== ''
     ? $absBase . 'media?key=' . rawurlencode($dokRelativePath) . ($dokVersion !== '' ? '&v=' . rawurlencode($dokVersion) : '')
     : '';
+$dokPosterUrl = $dokPosterPath !== ''
+    ? $absBase . 'media?key=' . rawurlencode($dokPosterPath) . ($dokVersion !== '' ? '&v=' . rawurlencode($dokVersion) : '')
+    : '';
+$ogImageUrl = $dokPosterUrl !== '' ? $dokPosterUrl : $dokUrl;
 
 $botText = Watobot::buildMessageText($report);
 $sentStatus = isset($_GET['sent']) ? (bool)$_GET['sent'] : null;
@@ -80,7 +89,7 @@ $queuedStatus = !empty($_GET['queued']);
     <meta name="description" content="Laporan kegiatan mentoring kelompok <?= htmlspecialchars($report['nama_tim']) ?> dengan tema <?= htmlspecialchars($report['tema']) ?>.">
     <meta property="og:title" content="Laporan Mentoring - <?= htmlspecialchars($report['nama_tim']) ?>">
     <meta property="og:description" content="Tema: <?= htmlspecialchars($report['tema']) ?> | <?= htmlspecialchars($report['tempat']) ?>">
-    <meta property="og:image" content="<?= htmlspecialchars($dokUrl) ?>">
+    <meta property="og:image" content="<?= htmlspecialchars($ogImageUrl) ?>">
     <meta property="og:type" content="article">
     
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -261,15 +270,19 @@ $queuedStatus = !empty($_GET['queued']);
             Laporan berhasil disimpan dan pesan telah dikirimkan ke grup WhatsApp via bot!
         </div>
     <?php elseif ($queuedStatus): ?>
-        <div style="background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.5); color: #fbbf24; padding: 14px 18px; border-radius: 12px; margin-bottom: 20px; font-size: 0.9rem; line-height: 1.55;">
-            Laporan berhasil disimpan. Pengiriman ke grup WhatsApp sedang dalam antrean karena API bot belum tersedia, dan akan dicoba ulang otomatis saat API membaik.
+        <div id="bot-status-banner" style="background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.5); color: #fbbf24; padding: 14px 18px; border-radius: 12px; margin-bottom: 20px; font-size: 0.9rem; line-height: 1.55;">
+            Laporan berhasil disimpan dan sedang dikirimkan ke grup WhatsApp di latar belakang...
         </div>
     <?php endif; ?>
 
     <div class="card">
         <!-- 1. Foto Dokumentasi di Paling Atas Sesuai Bagian 4B -->
         <div class="dok-img-wrapper">
-            <img src="<?= htmlspecialchars($dokUrl) ?>" alt="Dokumentasi Mentoring <?= htmlspecialchars($report['nama_tim']) ?>" loading="lazy">
+            <?php if ($mediaType === 'video'): ?>
+                <video src="<?= htmlspecialchars($dokUrl) ?>" <?= $dokPosterUrl !== '' ? 'poster="' . htmlspecialchars($dokPosterUrl) . '"' : '' ?> controls playsinline preload="metadata" style="width:100%;max-height:420px;display:block;background:#020617;"></video>
+            <?php else: ?>
+                <img src="<?= htmlspecialchars($dokUrl) ?>" alt="Dokumentasi Mentoring <?= htmlspecialchars($report['nama_tim']) ?>" loading="lazy">
+            <?php endif; ?>
             <div class="dok-caption">
                 📷 Dokumentasi Kegiatan &bull; <?= htmlspecialchars($report['tempat']) ?>
             </div>
@@ -297,6 +310,39 @@ $queuedStatus = !empty($_GET['queued']);
 
 <script src="public/assets/js/modal.js?v=4"></script>
 <script src="public/assets/js/copy-report.js"></script>
+<?php if (!empty($_GET['post'])): ?>
+<script>
+window.addEventListener('load', () => {
+    fetch('api?action=post_submit_process', { method: 'POST', keepalive: true }).catch(() => {});
+});
+</script>
+<?php endif; ?>
+<?php if ($queuedStatus): ?>
+<script>
+window.addEventListener('load', () => {
+    fetch('api?action=bot_dispatch_queued', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            action: 'bot_dispatch_queued',
+            report_id: <?= json_encode((string)($report['id'] ?? $id ?? ''), JSON_UNESCAPED_UNICODE) ?>
+        })
+    })
+    .then(r => r.ok ? r.json() : null)
+    .then(res => {
+        if (res && res.success && res.data && res.data.sent > 0) {
+            const banner = document.getElementById('bot-status-banner');
+            if (banner) {
+                banner.className = 'alert-success';
+                banner.removeAttribute('style');
+                banner.innerHTML = '<svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg> Laporan berhasil disimpan dan pesan telah dikirimkan ke grup WhatsApp via bot!';
+            }
+        }
+    })
+    .catch(() => {});
+});
+</script>
+<?php endif; ?>
 
 </body>
 </html>

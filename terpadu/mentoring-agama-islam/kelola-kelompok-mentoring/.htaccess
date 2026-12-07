@@ -28,6 +28,13 @@ AddType application/manifest+json .webmanifest
     </IfModule>
 </FilesMatch>
 
+# Cache browser untuk aset gambar statis (termasuk .webp) dan font
+<FilesMatch "\.(webp|jpe?g|png|gif|svg|ico|woff2?)$">
+    <IfModule mod_headers.c>
+        Header set Cache-Control "public, max-age=2592000, immutable"
+    </IfModule>
+</FilesMatch>
+
 # 1. Jika pengguna mengakses URL yang secara eksplisit mengetikkan /index.php atau /index, redirect 301 ke direktori /
 RewriteCond %{THE_REQUEST} \s/+(.+/)?index(?:\.php)?[?\s] [NC]
 RewriteRule ^ /%1 [R=301,L]

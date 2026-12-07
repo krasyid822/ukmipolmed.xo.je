@@ -75,7 +75,7 @@
 	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
 }
 .ukmi-loading-card {
-	width: min(320px, 82vw);
+	width: min(360px, 88vw);
 	padding: 14px 16px 16px;
 	border-radius: 14px;
 	background: rgba(0, 0, 0, 0.55);
@@ -112,4 +112,73 @@
 	0% { transform: translateX(-115%) scaleX(0.9); }
 	50% { transform: translateX(85%) scaleX(1.2); }
 	100% { transform: translateX(285%) scaleX(0.9); }
+}
+.ukmi-loading-detail {
+	margin-top: 12px;
+	padding-top: 10px;
+	border-top: 1px solid rgba(255, 255, 255, 0.12);
+	text-align: left;
+	font-size: 12px;
+	font-weight: 500;
+	line-height: 1.45;
+}
+.ukmi-loading-detail[hidden] {
+	display: none;
+}
+.ukmi-loading-detail-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	margin-bottom: 6px;
+}
+.ukmi-loading-detail-title {
+	font-weight: 700;
+	color: #ffd66b;
+}
+.ukmi-loading-overlay.is-stuck .ukmi-loading-detail-title {
+	color: #ff8e8e;
+}
+.ukmi-loading-detail-elapsed {
+	font-variant-numeric: tabular-nums;
+	font-size: 11px;
+	font-weight: 700;
+	padding: 2px 7px;
+	border-radius: 999px;
+	background: rgba(255, 214, 107, 0.14);
+	color: #ffd66b;
+}
+.ukmi-loading-overlay.is-stuck .ukmi-loading-detail-elapsed {
+	background: rgba(255, 142, 142, 0.16);
+	color: #ff9c9c;
+}
+.ukmi-loading-detail-list {
+	margin: 0;
+	padding-left: 16px;
+	color: rgba(246, 248, 251, 0.84);
+	display: grid;
+	gap: 4px;
+}
+.ukmi-loading-detail-list li {
+	overflow-wrap: anywhere;
+}
+[data-theme="light"] .ukmi-loading-detail {
+	border-top-color: rgba(34, 40, 37, 0.12);
+}
+[data-theme="light"] .ukmi-loading-detail-title {
+	color: #9c6500;
+}
+[data-theme="light"] .ukmi-loading-overlay.is-stuck .ukmi-loading-detail-title {
+	color: #b42318;
+}
+[data-theme="light"] .ukmi-loading-detail-elapsed {
+	background: rgba(156, 101, 0, 0.12);
+	color: #9c6500;
+}
+[data-theme="light"] .ukmi-loading-overlay.is-stuck .ukmi-loading-detail-elapsed {
+	background: rgba(180, 35, 24, 0.12);
+	color: #b42318;
+}
+[data-theme="light"] .ukmi-loading-detail-list {
+	color: rgba(34, 40, 37, 0.82);
 }

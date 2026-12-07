@@ -186,7 +186,14 @@
 
         toggleBtn.addEventListener('click', () => {
             const willOpen = composerCard.hidden;
-            if (!willOpen && typeof resetComposerToCreateMode === 'function') {
+            if (willOpen) {
+                if (typeof resetComposerToCreateMode === 'function') {
+                    resetComposerToCreateMode();
+                }
+                if (typeof restoreKsDraft === 'function') {
+                    restoreKsDraft();
+                }
+            } else if (typeof resetComposerToCreateMode === 'function') {
                 resetComposerToCreateMode();
             }
             setComposerOpen(willOpen);
@@ -218,6 +225,108 @@
     const bodyInput = document.getElementById('ks-body');
     const selectedDocs = [];
     let activeDocId = '';
+    const KS_DRAFT_KEY = 'ukmi_ks_post_draft_v1';
+
+    function clearKsDraft() {
+        try { localStorage.removeItem(KS_DRAFT_KEY); } catch (_) {}
+    }
+
+    async function hydrateSelectedDocsFromArray(docs) {
+        selectedDocs.length = 0;
+        activeDocId = '';
+        if (Array.isArray(docs)) {
+            docs.forEach((d) => {
+                if (!d || typeof d !== 'object') return;
+                const docId = String(d.doc_id || '').trim();
+                if (!docId || selectedDocs.some((x) => x.doc_id === docId)) return;
+                const opt = docSelect ? Array.from(docSelect.options).find((o) => o.value === docId) : null;
+                selectedDocs.push({
+                    doc_id: docId,
+                    doc_title: String(d.doc_title || (opt ? opt.textContent : docId) || docId),
+                    doc_page: Math.max(1, Number(d.doc_page || 1)),
+                    section: String(d.section || ''),
+                    quote: String(d.quote || ''),
+                    highlights: Array.isArray(d.highlights) ? d.highlights : []
+                });
+            });
+        }
+        renderSelectedDocs();
+        if (selectedDocs.length > 0) {
+            await activateDoc(selectedDocs[0].doc_id);
+        } else {
+            syncModeUI();
+        }
+    }
+
+    function saveKsDraft() {
+        if (formActionInput && formActionInput.value && formActionInput.value !== 'create_post') return;
+        const isAturan = !postModeInput || postModeInput.value === 'aturan';
+        if (isAturan) {
+            saveActiveDocState();
+        }
+        const draft = {
+            author: authorInput ? authorInput.value : '',
+            title: titleInput ? titleInput.value : '',
+            body: bodyInput ? bodyInput.value : '',
+            post_mode: postModeInput ? postModeInput.value : defaultPostMode,
+            doc_section: docSection ? docSection.value : '',
+            doc_quote: docQuote ? docQuote.value : '',
+            selected_docs: selectedDocs.map((d) => ({
+                doc_id: d.doc_id,
+                doc_title: d.doc_title,
+                doc_page: d.doc_page,
+                section: d.section,
+                quote: d.quote,
+                highlights: Array.isArray(d.highlights) ? d.highlights : []
+            }))
+        };
+        const hasContent = Boolean(
+            draft.title.trim()
+            || draft.body.trim()
+            || draft.doc_section.trim()
+            || draft.doc_quote.trim()
+            || draft.selected_docs.length > 0
+        );
+        try {
+            if (hasContent) {
+                localStorage.setItem(KS_DRAFT_KEY, JSON.stringify(draft));
+            } else {
+                localStorage.removeItem(KS_DRAFT_KEY);
+            }
+        } catch (_) {}
+    }
+
+    async function restoreKsDraft() {
+        let raw = null;
+        try { raw = localStorage.getItem(KS_DRAFT_KEY); } catch (_) {}
+        if (!raw) return;
+        let draft = null;
+        try { draft = JSON.parse(raw); } catch (_) { return; }
+        if (!draft || typeof draft !== 'object') return;
+
+        if (postModeInput && (draft.post_mode === 'umum' || draft.post_mode === 'aturan')) {
+            postModeInput.value = draft.post_mode;
+        }
+        if (authorInput && typeof draft.author === 'string') authorInput.value = draft.author;
+        if (titleInput && typeof draft.title === 'string') titleInput.value = draft.title;
+        if (bodyInput && typeof draft.body === 'string') bodyInput.value = draft.body;
+        if (Array.isArray(draft.selected_docs) && draft.selected_docs.length > 0) {
+            await hydrateSelectedDocsFromArray(draft.selected_docs);
+        } else {
+            if (docSection && typeof draft.doc_section === 'string') {
+                docSection.value = draft.doc_section;
+                renderDocSectionChips();
+            }
+            if (docQuote && typeof draft.doc_quote === 'string') {
+                docQuote.value = draft.doc_quote;
+            }
+            syncModeUI();
+        }
+    }
+
+    if (window.location.hash && window.location.hash.indexOf('#post-') === 0) {
+        clearKsDraft();
+    }
 
     function resetComposerToCreateMode() {
         if (formActionInput) formActionInput.value = 'create_post';
@@ -832,6 +941,32 @@
     if (createVoterInput) {
         createVoterInput.value = initialToken;
         const createForm = createVoterInput.closest('form');
+        if (createForm) {
+            createForm.addEventListener('input', saveKsDraft);
+            createForm.addEventListener('change', saveKsDraft);
+            document.addEventListener('visibilitychange', () => {
+                if (document.visibilityState === 'hidden') saveKsDraft();
+            });
+            window.addEventListener('pagehide', saveKsDraft);
+            window.addEventListener('beforeunload', saveKsDraft);
+        }
+        if (composerCard && !composerCard.hidden) {
+            let initialDocs = [];
+            if (docRefsJsonInput && docRefsJsonInput.value.trim() !== '') {
+                try {
+                    const parsed = JSON.parse(docRefsJsonInput.value);
+                    if (Array.isArray(parsed)) initialDocs = parsed;
+                } catch (_) {}
+            }
+            if (initialDocs.length > 0) {
+                hydrateSelectedDocsFromArray(initialDocs);
+            } else if (docSelect && docSelect.value) {
+                addDocSelection(docSelect.value);
+                syncModeUI();
+            } else {
+                syncModeUI();
+            }
+        }
         createForm?.addEventListener('submit', (ev) => {
             createVoterInput.value = ensureVoterToken();
             const isAturan = !postModeInput || postModeInput.value === 'aturan';

@@ -105,6 +105,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'consecutive_absent' => 0,
             'tidak_jelas_kabarnya' => false,
         ];
+        $newMentee = $master['mentees'][array_key_last($master['mentees'])];
+        $conflict = MasterSchema::checkConflict($master, 'mentee', $newMentee, $newId);
+        if ($conflict !== null) {
+            throw new MasterDataException($conflict, 'duplikat');
+        }
 
         return $master;
     }, 'tambah-mentee');

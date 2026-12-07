@@ -83,7 +83,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         $team['nama_tim'] = $namaTim;
         $team['mentor_id'] = $mentorId;
-        $team['status'] = trim($_POST['status'] ?? 'Aktif');
+        $conflict = MasterSchema::checkConflict($master, 'team', $team, $teamId);
+        if ($conflict !== null) {
+            throw new MasterDataException($conflict, 'duplikat');
+        }
         $master['teams'][$index] = $team;
 
         // Sinkronkan referensi mentor pada mentee tim ini (mentor mengikuti tim)
@@ -100,6 +103,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         mentoring_redirect_master_error($basePath . 'edit-tim?id=' . urlencode($teamId), $result);
     }
 
+    MasterData::syncInactivityWarnings(null, true);
     header('Location: ' . $basePath . '?msg=team_updated#tab-teams', true, 303);
     exit;
 }
@@ -160,14 +164,6 @@ $mentorIds = array_column($filteredMaster['mentors'] ?? [], 'nama_lengkap', 'id'
                         <option value="">-- Pilih Mentor --</option>
                         <?php foreach ($mentorIds as $id => $nama): ?>
                             <option value="<?= $h($id) ?>" <?= ($team['mentor_id'] ?? '') === $id ? 'selected' : '' ?>><?= $h($nama) ?></option>
-                        <?php endforeach; ?>
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label>Status Tim:</label>
-                    <select name="status" class="form-control">
-                        <?php foreach (['Aktif', 'Peringatan', 'Tidak Aktif'] as $status): ?>
-                            <option value="<?= $h($status) ?>" <?= ($team['status'] ?? 'Aktif') === $status ? 'selected' : '' ?>><?= $h($status) ?></option>
                         <?php endforeach; ?>
                     </select>
                 </div>

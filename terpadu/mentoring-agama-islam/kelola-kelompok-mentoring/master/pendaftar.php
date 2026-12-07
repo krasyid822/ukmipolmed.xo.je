@@ -243,6 +243,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
             $newMenteeId = 'mte-' . substr(bin2hex(random_bytes(3)), 0, 6);
+            $newMenteeCandidate = [
+                'id' => $newMenteeId,
+                'nim' => (string)($row['nim'] ?? ''),
+                'nomor_whatsapp' => (string)($row['nomor_whatsapp'] ?? ''),
+            ];
+            $conflict = \Mentoring\MasterSchema::checkConflict($master, 'mentee', $newMenteeCandidate, null);
+            if ($conflict !== null) {
+                throw new MasterDataException($conflict, 'duplikat');
+            }
 
             $master['mentees'][] = [
                 'id' => $newMenteeId,

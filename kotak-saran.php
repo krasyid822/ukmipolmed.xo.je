@@ -48,6 +48,8 @@ $regulationDocs = ks_load_regulation_docs();
 $csrfToken = ks_csrf_token();
 $flashError = '';
 $flashSuccess = '';
+$ksOldInput = [];
+$ksKeepComposerOpen = false;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = trim((string) ($_POST['action'] ?? ''));
@@ -57,6 +59,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ks_json_response(['ok' => false, 'error' => 'Sesi kedaluwarsa. Muat ulang halaman lalu coba lagi.'], 403);
         }
         $flashError = 'Sesi kedaluwarsa. Muat ulang halaman lalu coba lagi.';
+        if ($action === 'create_post' || $action === '') {
+            $ksOldInput = $_POST;
+            $ksKeepComposerOpen = true;
+        }
     } elseif ($action === 'create_post') {
         if (function_exists('ukmi_rate_limit') && ukmi_rate_limit('ks_post', 10, 300)) {
             $msg = 'Terlalu banyak kiriman dalam waktu singkat. Coba beberapa menit lagi.';
@@ -100,6 +106,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ks_json_response(['ok' => false, 'error' => $msg], 400);
             }
             $flashError = $msg;
+            $ksOldInput = $_POST;
+            $ksKeepComposerOpen = true;
         }
     } elseif ($action === 'update_post') {
         if (function_exists('ukmi_rate_limit') && ukmi_rate_limit('ks_edit_post', 20, 300)) {
@@ -546,7 +554,7 @@ require_once __DIR__ . '/security_helper.php'; echo ks_e($flashSuccess); ?></div
             <?php
 require_once __DIR__ . '/security_helper.php'; endif; ?>
 
-            <section id="ks-composer-card" class="ks-composer" hidden>
+            <section id="ks-composer-card" class="ks-composer" <?php echo $ksKeepComposerOpen ? '' : 'hidden'; ?>>
                 <h2 id="ks-composer-title">Buat Postingan Kotak Saran</h2>
                 <div id="ks-parent-context" class="ks-parent-context" hidden></div>
                 <form id="ks-post-form" action="/faq/kotak-saran" method="post">
@@ -560,18 +568,18 @@ require_once __DIR__ . '/security_helper.php'; echo ks_e($csrfToken); ?>">
                     <input type="hidden" name="highlight_y" id="ks-hl-y" value="">
                     <input type="hidden" name="highlight_w" id="ks-hl-w" value="">
                     <input type="hidden" name="highlight_h" id="ks-hl-h" value="">
-                    <input type="hidden" name="highlights_json" id="ks-highlights-json" value="">
+                    <input type="hidden" name="highlights_json" id="ks-highlights-json" value="<?php echo ks_e($ksOldInput['highlights_json'] ?? ''); ?>">
                     <input type="hidden" name="post_mode" id="ks-post-mode" value="<?php
-require_once __DIR__ . '/security_helper.php'; echo ks_e($activeTab); ?>">
+require_once __DIR__ . '/security_helper.php'; echo ks_e($ksOldInput['post_mode'] ?? $activeTab); ?>">
 
                     <div class="ks-form-grid">
                         <div class="ks-field">
                             <label for="ks-author">Nama (opsional)</label>
-                            <input type="text" id="ks-author" name="author" maxlength="60" placeholder="Kosongkan untuk Anonim">
+                            <input type="text" id="ks-author" name="author" maxlength="60" placeholder="Kosongkan untuk Anonim" value="<?php echo ks_e($ksOldInput['author'] ?? ''); ?>">
                         </div>
                         <div class="ks-field">
                             <label for="ks-title">Judul Usulan / Saran *</label>
-                            <input type="text" id="ks-title" name="title" required minlength="3" maxlength="160" placeholder="Ringkasan singkat usulan atau saranmu">
+                            <input type="text" id="ks-title" name="title" required minlength="3" maxlength="160" placeholder="Ringkasan singkat usulan atau saranmu" value="<?php echo ks_e($ksOldInput['title'] ?? ''); ?>">
                         </div>
                     </div>
 
@@ -598,11 +606,11 @@ require_once __DIR__ . '/security_helper.php'; echo ks_e($doc['title'] . ($doc['
 require_once __DIR__ . '/security_helper.php'; endforeach; ?>
                                     </select>
                                     <div id="ks-selected-docs-list" class="ks-selected-docs-list" hidden></div>
-                                    <input type="hidden" id="ks-doc-refs-json" name="doc_refs_json" value="">
+                                    <input type="hidden" id="ks-doc-refs-json" name="doc_refs_json" value="<?php echo ks_e($ksOldInput['doc_refs_json'] ?? ''); ?>">
                                 </div>
                                 <div class="ks-field" id="ks-doc-section-field" hidden>
                                     <label for="ks-doc-section">Bagian / Pasal / Ayat *</label>
-                                    <input type="text" id="ks-doc-section" name="doc_section" maxlength="160" placeholder="Contoh: Bab III Pasal 7 Ayat 2, Pasal 8 Ayat 1 (pisahkan dengan koma atau titik koma)">
+                                    <input type="text" id="ks-doc-section" name="doc_section" maxlength="160" placeholder="Contoh: Bab III Pasal 7 Ayat 2, Pasal 8 Ayat 1 (pisahkan dengan koma atau titik koma)" value="<?php echo ks_e($ksOldInput['doc_section'] ?? ''); ?>">
                                     <div id="ks-doc-section-chips" class="ks-section-chips" hidden aria-live="polite"></div>
                                 </div>
                             </div>
@@ -641,7 +649,7 @@ require_once __DIR__ . '/security_helper.php'; endforeach; ?>
 
                             <div class="ks-field" id="ks-doc-quote-field" hidden>
                                 <label for="ks-doc-quote" id="ks-doc-quote-label">Kutipan Teks yang Dimaksud</label>
-                                <textarea id="ks-doc-quote" name="doc_quote" rows="4" maxlength="3000" placeholder="Jelaskan usulan perubahan teksnya: kalimat saat ini ingin diubah, ditambah, atau dihapus menjadi seperti apa (opsional)"></textarea>
+                                <textarea id="ks-doc-quote" name="doc_quote" rows="4" maxlength="3000" placeholder="Jelaskan usulan perubahan teksnya: kalimat saat ini ingin diubah, ditambah, atau dihapus menjadi seperti apa (opsional)"><?php echo ks_e($ksOldInput['doc_quote'] ?? ''); ?></textarea>
                             </div>
                         <?php
 require_once __DIR__ . '/security_helper.php'; endif; ?>
@@ -649,7 +657,7 @@ require_once __DIR__ . '/security_helper.php'; endif; ?>
 
                     <div class="ks-field">
                         <label for="ks-body">Isi Usulan *</label>
-                        <textarea id="ks-body" name="body" rows="7" required minlength="5" maxlength="3000" placeholder="Paragraf 1 (Pertanyaan): Apa persoalan atau hal yang ingin dipertanyakan/dibahas?&#10;&#10;Paragraf 2 (Maksud): Apa maksud dan usulan konkret yang ingin disampaikan?&#10;&#10;Paragraf 3 (Kenapa): Mengapa usulan atau perubahan ini penting untuk dilakukan?"></textarea>
+                        <textarea id="ks-body" name="body" rows="7" required minlength="5" maxlength="3000" placeholder="Paragraf 1 (Pertanyaan): Apa persoalan atau hal yang ingin dipertanyakan/dibahas?&#10;&#10;Paragraf 2 (Maksud): Apa maksud dan usulan konkret yang ingin disampaikan?&#10;&#10;Paragraf 3 (Kenapa): Mengapa usulan atau perubahan ini penting untuk dilakukan?"><?php echo ks_e($ksOldInput['body'] ?? ''); ?></textarea>
                     </div>
 
                     <div class="ks-form-actions">

@@ -381,6 +381,7 @@ input.form-control[readonly] {
 .badge-status.aktif { background: rgba(16, 185, 129, 0.2); color: #34d399; }
 .badge-status.peringatan { background: rgba(245, 158, 11, 0.2); color: #fbbf24; }
 .badge-status.tidak_aktif { background: rgba(239, 68, 68, 0.2); color: #f87171; }
+.badge-status.tidak_membina { background: rgba(148, 163, 184, 0.2); color: #94a3b8; }
 
 /* Mobile Card Attendance View */
 .attendance-mobile {
