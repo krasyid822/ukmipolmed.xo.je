@@ -249,3 +249,10 @@ Sesuai `/terpadu/AGENTS.md`, proyek di dalam `/terpadu/` terisolasi satu arah da
 1. **`src/admin_auth.php` (`mainProjectRoot()`, `readMainConfig()`, `expectedSessionVersion()`):** Menelusuri direktori induk untuk membaca `data.json` dan meng-`require_once` `store.php` dari proyek utama secara *read-only* agar sesi admin (`/admin`) dan `session_version` tetap sinkron.
 2. **`cloudflare_worker_redirector.js` (route `/blog` dan `/blog-img`):** Turut menangani *link preview* artikel blog proyek utama pada prefix S3 `ukmipolmed` dalam satu Worker yang sama.
 3. **`bootstrap.php` (injeksi widget bug report):** Menyisipkan `<script defer src="/components/bug-report-widget.js?v=1"></script>` melalui output buffer HTML untuk menyediakan pintasan bug report lintas halaman dari proyek utama.
+
+## PRINSIP PERMANEN — CACHE BUSTING & PEMERIKSAAN FILE SERVER UNTUK SETIAP UPDATE BREAKING CHANGES
+
+- Setiap perubahan yang bersifat *breaking changes* atau mengubah perilaku pada aset statis (JS, CSS, Service Worker, dll.) **WAJIB** disertai cache-busting:
+  - Naikkan/perbarui query string versi (`?v=...`) pada seluruh referensi `<script>` / `<link>` terkait.
+  - Perbarui `CACHE_VERSION` dan daftar aset di `sw.js` apabila aset tersebut di-cache oleh Service Worker.
+- Bersamaan dengan cache-busting, **WAJIB** menjalankan pemeriksaan kelengkapan file di server FTP dan memastikan seluruh file baru maupun yang diubah sudah terdaftar di skrip sinkronisasi agar tidak ada file yang tertinggal saat upload.

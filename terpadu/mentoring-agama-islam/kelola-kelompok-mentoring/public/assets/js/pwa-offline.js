@@ -256,7 +256,7 @@
                     statusBar.classList.add('is-offline');
                     statusText.textContent = 'Mode Offline — Anda tetap bisa mengisi & mengirim formulir';
                 } else {
-                    statusText.textContent = 'Online — Sinkronisasi otomatis aktif';
+                    statusText.textContent = 'Online';
                 }
             }
 

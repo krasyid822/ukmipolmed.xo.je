@@ -41,3 +41,10 @@ Sebagai pengecualian eksplisit terhadap isolasi satu arah, seluruh subproyek di 
 1. **Loading Overlay:** Wajib dipakai pada setiap proses *load* (muat/navigasi halaman maupun operasi asinkron). Bagian yang boleh dikustomisasi per subproyek hanyalah **logo**.
 2. **Bug Report Overlay:** Wajib dipasang pada setiap subproyek dengan menautkan skrip proyek utama (`/components/bug-report-widget.js`). Bagian yang boleh dikustomisasi per subproyek hanyalah **posisi** tombol/overlay.
 3. **Halaman Error Terpusat (`error.php`):** Dilarang membuat halaman error HTML sendiri. Seluruh respons error wajib memanggil `error.php` milik proyek utama (melalui `ukmi_respond_error()` dari `security_helper.php`) dengan kustomisasi melalui `$GLOBALS['UKMI_ERROR_OPTIONS']` (`status`, `headline`, `message`, `subdesc`, `brand`, `badge`, `actions`, `extra_html`).
+
+## PRINSIP PERMANEN — CACHE BUSTING & PEMERIKSAAN FILE SERVER UNTUK SETIAP UPDATE BREAKING CHANGES
+
+- Setiap perubahan yang bersifat *breaking changes* atau mengubah perilaku pada aset statis (JS, CSS, Service Worker, dll.) **WAJIB** disertai cache-busting:
+  - Naikkan/perbarui query string versi (`?v=...`) pada seluruh referensi `<script>` / `<link>` terkait.
+  - Perbarui `CACHE_VERSION` dan daftar aset di `sw.js` apabila aset tersebut di-cache oleh Service Worker.
+- Bersamaan dengan cache-busting, **WAJIB** menjalankan pemeriksaan kelengkapan file di server FTP dan memastikan seluruh file baru maupun yang diubah sudah terdaftar di skrip sinkronisasi agar tidak ada file yang tertinggal saat upload.

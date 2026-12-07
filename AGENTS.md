@@ -64,6 +64,13 @@ Prinsip ini bersifat **PERMANEN** dan tidak boleh dihapus/direset.
 - Setiap file PHP yang memanggil `ukmi_respond_error()` atau `ukmi_is_browser_document_request()` **WAJIB** memastikan `security_helper.php` sudah di-`require_once` (baik langsung di file tersebut maupun lewat bootstrap/guard-nya).
 - Untuk endpoint media/file/API JSON/maintenance: tetap kirim respons biner/kosong/JSON saat dipanggil oleh `<img>`, `fetch()`, AJAX, atau skrip/CLI, dan tampilkan `error.php` berkustom saat dibuka langsung sebagai dokumen browser (`ukmi_is_browser_document_request()`).
 
+## PRINSIP PERMANEN — CACHE BUSTING & PEMERIKSAAN FILE SERVER UNTUK SETIAP UPDATE BREAKING CHANGES
+
+- Setiap perubahan yang bersifat *breaking changes* atau mengubah perilaku pada aset statis (JS, CSS, Service Worker, dll.) **WAJIB** disertai cache-busting:
+  - Naikkan/perbarui query string versi (`?v=...`) pada seluruh referensi `<script>` / `<link>` terkait.
+  - Perbarui `CACHE_VERSION` dan daftar aset di `sw.js` apabila aset tersebut di-cache oleh Service Worker.
+- Bersamaan dengan cache-busting, **WAJIB** menjalankan pemeriksaan kelengkapan file di server FTP (`/ukmipolmed.xo.je/htdocs/`) dan memastikan seluruh file baru maupun yang diubah sudah terdaftar di skrip sinkronisasi (`syn.sh`) agar tidak ada file yang tertinggal saat upload.
+
 ## Rujukan
 - Detail audit & temuan lengkap: `TEMUAN.TXT`
 - Panduan konsep SEO (AEO, GEO, longtail, schema, E-E-A-T, content silo,

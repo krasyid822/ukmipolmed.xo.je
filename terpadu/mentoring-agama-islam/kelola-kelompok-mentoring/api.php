@@ -95,7 +95,17 @@ switch ($action) {
 
     case 'biometric_identities': {
         // Proyeksi minimal untuk modal verifikasi: tanpa data pribadi mentee/mentor.
-        $master = MasterData::loadAll();
+        $snapshot = MasterData::loadSnapshot();
+        if (empty($snapshot['ok'])) {
+            error_log('biometric_identities gagal memuat master: ' . (string)($snapshot['reason'] ?? 'unknown'));
+            http_response_code(503);
+            echo json_encode([
+                'success' => false,
+                'message' => 'Gagal memuat data identitas dari penyimpanan. Silakan muat ulang halaman.',
+            ]);
+            break;
+        }
+        $master = $snapshot['data'];
         $list = [];
         foreach ($master['mentors'] ?? [] as $m) {
             $bio = (array)($m['biometric'] ?? []);
