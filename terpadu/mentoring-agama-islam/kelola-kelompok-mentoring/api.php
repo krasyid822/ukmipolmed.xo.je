@@ -937,6 +937,228 @@ switch ($action) {
         break;
     }
 
+    case 'waiting_list': {
+        $verifiedBio = Biometric::checkVerified();
+        if ($verifiedBio === null) {
+            $deviceCookie = Biometric::getDeviceCookie();
+            if ($deviceCookie !== '') {
+                $verifiedBio = Biometric::verifyOfflineToken($deviceCookie);
+            }
+        }
+        if ($verifiedBio === null || ($verifiedBio['entity_type'] ?? '') !== 'mentor') {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'message' => 'Akses ditolak. Halaman ini khusus untuk Mentor.']);
+            break;
+        }
+
+        $mentorId = (string)($verifiedBio['entity_id'] ?? '');
+        $master = MasterData::loadAll();
+
+        $mentor = null;
+        foreach ($master['mentors'] ?? [] as $m) {
+            if (is_array($m) && (string)($m['id'] ?? '') === $mentorId && (string)($m['status'] ?? 'Aktif') !== 'Non-aktif') {
+                $mentor = $m;
+                break;
+            }
+        }
+        if ($mentor === null) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'message' => 'Data mentor tidak ditemukan atau tidak aktif.']);
+            break;
+        }
+
+        $mentorGender = trim((string)($mentor['gender'] ?? ''));
+        $mentorTeams = [];
+        foreach ($master['teams'] ?? [] as $t) {
+            if (
+                is_array($t)
+                && (string)($t['mentor_id'] ?? '') === $mentorId
+                && (string)($t['status'] ?? 'Aktif') !== 'Non-aktif'
+            ) {
+                $mentorTeams[] = [
+                    'id' => (string)($t['id'] ?? ''),
+                    'nama_tim' => (string)($t['nama_tim'] ?? ''),
+                ];
+            }
+        }
+
+        $waitingList = [];
+        foreach ($master['registrants'] ?? [] as $reg) {
+            if (!is_array($reg)) {
+                continue;
+            }
+            $status = trim((string)($reg['status_pendaftaran'] ?? 'Menunggu'));
+            if ($status !== 'Menunggu' || !empty($reg['assigned_mentee_id'])) {
+                continue;
+            }
+            $regGender = trim((string)($reg['gender'] ?? ''));
+            if ($mentorGender !== '' && $regGender !== '' && $mentorGender !== $regGender) {
+                continue;
+            }
+
+            $nim = (string)($reg['nim'] ?? '');
+            $kelas = (string)($reg['kelas'] ?? '');
+            $waitingList[] = [
+                'id' => (string)($reg['id'] ?? ''),
+                'nama_lengkap' => (string)($reg['nama_lengkap'] ?? ''),
+                'gender' => $regGender,
+                'nim' => $nim,
+                'kelas' => $kelas,
+                'kelas_tampil' => \Mentoring\Academic::formatClass($kelas, $nim),
+                'semester' => \Mentoring\Academic::semesterFromNim($nim),
+                'stambuk' => \Mentoring\Academic::entryYearFromNim($nim),
+                'jadwal_kuliah' => (string)($reg['jadwal_kuliah'] ?? ''),
+                'nomor_whatsapp' => (string)($reg['nomor_whatsapp'] ?? ''),
+                'wa_number' => \Mentoring\MasterSchema::normalizePhone((string)($reg['nomor_whatsapp'] ?? '')),
+                'pengalaman_mentoring' => (string)($reg['pengalaman_mentoring'] ?? ''),
+                'preferred_mentor_id' => (string)($reg['preferred_mentor_id'] ?? ''),
+                'preferred_mentor_nama' => (string)($reg['preferred_mentor_nama'] ?? ''),
+                'alasan_daftar' => (string)($reg['alasan_daftar'] ?? ''),
+                'kegiatan_utama' => (string)($reg['kegiatan_utama'] ?? ''),
+                'foto_url' => \Mentoring\ProfilePhoto::urlFor($reg['foto_profil'] ?? null),
+                'created_at' => (string)($reg['created_at'] ?? ''),
+            ];
+        }
+
+        usort($waitingList, static fn(array $a, array $b): int => strcmp($a['created_at'], $b['created_at']));
+
+        echo json_encode([
+            'success' => true,
+            'data' => [
+                'mentor' => [
+                    'id' => $mentorId,
+                    'nama_lengkap' => (string)($mentor['nama_lengkap'] ?? ''),
+                    'gender' => $mentorGender,
+                ],
+                'teams' => $mentorTeams,
+                'registrants' => $waitingList,
+            ],
+        ]);
+        break;
+    }
+
+    case 'waiting_claim': {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            http_response_code(405);
+            echo json_encode(['success' => false, 'message' => 'Metode tidak valid']);
+            break;
+        }
+
+        $verifiedBio = Biometric::checkVerified();
+        if ($verifiedBio === null) {
+            $deviceCookie = Biometric::getDeviceCookie();
+            if ($deviceCookie !== '') {
+                $verifiedBio = Biometric::verifyOfflineToken($deviceCookie);
+            }
+        }
+        if ($verifiedBio === null || ($verifiedBio['entity_type'] ?? '') !== 'mentor') {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'message' => 'Akses ditolak. Halaman ini khusus untuk Mentor.']);
+            break;
+        }
+
+        $input = json_decode((string)file_get_contents('php://input'), true);
+        if (!is_array($input)) {
+            $input = $_POST;
+        }
+        $regId = trim((string)($input['registrant_id'] ?? ''));
+        $timId = trim((string)($input['tim_id'] ?? ''));
+        if ($regId === '' || $timId === '') {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'message' => 'Data pendaftar dan tim tujuan wajib diisi.']);
+            break;
+        }
+
+        $mentorId = (string)($verifiedBio['entity_id'] ?? '');
+        $result = MasterData::transaction(static function (array $master) use ($mentorId, $regId, $timId): array {
+            $mentor = null;
+            foreach ($master['mentors'] ?? [] as $m) {
+                if (is_array($m) && (string)($m['id'] ?? '') === $mentorId && (string)($m['status'] ?? 'Aktif') !== 'Non-aktif') {
+                    $mentor = $m;
+                    break;
+                }
+            }
+            if ($mentor === null) {
+                throw new \Mentoring\MasterDataException('Data mentor tidak ditemukan atau tidak aktif.', 'forbidden');
+            }
+
+            $team = null;
+            foreach ($master['teams'] ?? [] as $t) {
+                if (
+                    is_array($t)
+                    && (string)($t['id'] ?? '') === $timId
+                    && (string)($t['mentor_id'] ?? '') === $mentorId
+                    && (string)($t['status'] ?? 'Aktif') !== 'Non-aktif'
+                ) {
+                    $team = $t;
+                    break;
+                }
+            }
+            if ($team === null) {
+                throw new \Mentoring\MasterDataException('Tim mentoring tidak ditemukan atau bukan tim yang Anda kelola.', 'invalid_team');
+            }
+
+            $idx = null;
+            foreach ($master['registrants'] ?? [] as $i => $r) {
+                if (is_array($r) && (string)($r['id'] ?? '') === $regId) {
+                    $idx = $i;
+                    break;
+                }
+            }
+            if ($idx === null) {
+                throw new \Mentoring\MasterDataException('Data pendaftar tidak ditemukan.', 'notfound');
+            }
+
+            $row = $master['registrants'][$idx];
+            $status = trim((string)($row['status_pendaftaran'] ?? 'Menunggu'));
+            if ($status !== 'Menunggu' || !empty($row['assigned_mentee_id'])) {
+                throw new \Mentoring\MasterDataException('Pendaftar ini sudah tidak berstatus Menunggu atau sudah diklaim.', 'already_claimed');
+            }
+
+            $mentorGender = trim((string)($mentor['gender'] ?? ''));
+            $regGender = trim((string)($row['gender'] ?? ''));
+            if ($mentorGender !== '' && $regGender !== '' && $mentorGender !== $regGender) {
+                throw new \Mentoring\MasterDataException('Gender pendaftar tidak sesuai dengan mentor.', 'forbidden');
+            }
+
+            $mentorNama = (string)($mentor['nama_lengkap'] ?? '');
+            $teamNama = (string)($team['nama_tim'] ?? '');
+            $claimNote = sprintf(
+                'Diklaim oleh Mentor %s untuk dimasukkan ke Tim %s sebagai mentee (%s).',
+                $mentorNama,
+                $teamNama,
+                date('d M Y H:i')
+            );
+
+            $existingNote = trim((string)($row['catatan_admin'] ?? ''));
+            $row['catatan_admin'] = $existingNote !== '' ? ($existingNote . "\n\n" . $claimNote) : $claimNote;
+            $row['status_pendaftaran'] = 'Direncanakan';
+            $row['alasan_penolakan'] = '';
+            $row['claimed_mentor_id'] = $mentorId;
+            $row['claimed_mentor_nama'] = $mentorNama;
+            $row['claimed_tim_id'] = $timId;
+            $row['claimed_tim_nama'] = $teamNama;
+            $row['claimed_at'] = date('c');
+            $row['updated_at'] = date('c');
+
+            $master['registrants'][$idx] = $row;
+            return $master;
+        }, 'klaim-pendaftar');
+
+        if (!$result['ok']) {
+            $code = (string)($result['code'] ?? '');
+            http_response_code($code === 'forbidden' ? 403 : 400);
+            echo json_encode(['success' => false, 'message' => (string)($result['error'] ?? 'Gagal mengklaim pendaftar.')]);
+            break;
+        }
+
+        echo json_encode([
+            'success' => true,
+            'message' => 'Pendaftar berhasil diklaim dan dipindahkan ke daftar rencana penempatan (Direncanakan).',
+        ]);
+        break;
+    }
+
     default:
         if (ukmi_is_browser_document_request()) {
             header('Content-Type: text/html; charset=utf-8');

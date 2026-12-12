@@ -105,7 +105,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             $row = $master['registrants'][$idx];
             $row['catatan_admin'] = $catatan;
-            $row['status_pendaftaran'] = 'Cadangan';
+            $row['status_pendaftaran'] = 'Direncanakan';
             $row['alasan_penolakan'] = '';
             $row['updated_at'] = date('c');
 
@@ -144,7 +144,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($alasan !== '' && (string)($row['catatan_admin'] ?? '') === $alasan) {
                 $row['catatan_admin'] = '';
             }
-            $row['status_pendaftaran'] = 'Cadangan';
+            $row['status_pendaftaran'] = 'Direncanakan';
             $row['alasan_penolakan'] = '';
             $row['updated_at'] = date('c');
 
@@ -328,14 +328,15 @@ if ($assignedMenteeId !== '') {
 }
 $isApprovedMentee = ($assignedMentee !== null && $assignedTeam !== null);
 $prefMentorId = (string)($reg['preferred_mentor_id'] ?? '');
+$claimedTimId = trim((string)($reg['claimed_tim_id'] ?? ''));
 $mediaList = is_array($reg['media_komunikasi_list'] ?? null) ? $reg['media_komunikasi_list'] : [];
 if ($mediaList === [] && !empty($reg['media_komunikasi_lain'])) {
     $mediaList = array_values(array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', (string)$reg['media_komunikasi_lain']) ?: [])));
 }
 
 $msg = match ((string)($_GET['msg'] ?? '')) {
-    'updated' => 'Rencana penempatan pendaftar berhasil disimpan dan status ditandai sebagai Cadangan.',
-    'restored' => 'Status pendaftar berhasil dipulihkan menjadi Cadangan.',
+    'updated' => 'Rencana penempatan pendaftar berhasil disimpan dan status ditandai sebagai Direncanakan.',
+    'restored' => 'Status pendaftar berhasil dipulihkan menjadi Direncanakan.',
     'rejected' => 'Pendaftar telah ditandai sebagai Ditolak beserta alasannya.',
     default => '',
 };
@@ -497,7 +498,7 @@ $err = match ((string)($_GET['error'] ?? '')) {
             <?= AdminAuth::csrfField() ?>
                         <input type="hidden" name="action" value="restore_to_cadangan">
                         <input type="hidden" name="id" value="<?= $h($regId) ?>">
-                        <button type="submit" class="btn-action" style="padding: 9px 14px; font-size: 0.83rem;">&#8634; Pulihkan ke Cadangan</button>
+                        <button type="submit" class="btn-action" style="padding: 9px 14px; font-size: 0.83rem;">&#8634; Pulihkan ke Direncanakan</button>
                     </form>
                 <?php endif; ?>
                 <form method="POST" style="margin: 0;"
@@ -657,12 +658,16 @@ $err = match ((string)($_GET['error'] ?? '')) {
                         <option value="">-- Pilih Tim Mentoring --</option>
                         <?php foreach ($teams as $t): ?>
                             <?php
+                                $tId = (string)($t['id'] ?? '');
                                 $tMentorId = (string)($t['mentor_id'] ?? '');
                                 $tMentorName = $mentorNames[$tMentorId] ?? 'Belum ditentukan';
+                                $isClaimedTeam = ($claimedTimId !== '' && $tId === $claimedTimId);
                                 $isPreferred = ($prefMentorId !== '' && $tMentorId === $prefMentorId);
+                                $isSelected = $isClaimedTeam || ($claimedTimId === '' && $isPreferred);
+                                $suffix = $isClaimedTeam ? ' ★ (Diklaim Mentor)' : ($isPreferred ? ' ★ (Sesuai Minat)' : '');
                             ?>
-                            <option value="<?= $h($t['id']) ?>" <?= $isPreferred ? 'selected' : '' ?>>
-                                <?= $h($t['nama_tim']) ?> &bull; Mentor: <?= $h($tMentorName) ?><?= $isPreferred ? ' ★ (Sesuai Minat)' : '' ?>
+                            <option value="<?= $h($t['id']) ?>" <?= $isSelected ? 'selected' : '' ?>>
+                                <?= $h($t['nama_tim']) ?> &bull; Mentor: <?= $h($tMentorName) ?><?= $suffix ?>
                             </option>
                         <?php endforeach; ?>
                     </select>
@@ -678,9 +683,9 @@ $err = match ((string)($_GET['error'] ?? '')) {
         <h3 class="card-title">Rencana Penempatan</h3>
         <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 14px;">
             <?php if (($reg['status_pendaftaran'] ?? '') === 'Ditolak'): ?>
-                Pendaftar ini berstatus <b>Ditolak</b>. Menyimpan rencana penempatan di bawah ini atau menekan tombol <b>Pulihkan ke Cadangan</b> akan mengembalikan status pendaftar menjadi <b>Cadangan</b>.
+                Pendaftar ini berstatus <b>Ditolak</b>. Menyimpan rencana penempatan di bawah ini atau menekan tombol <b>Pulihkan ke Direncanakan</b> akan mengembalikan status pendaftar menjadi <b>Direncanakan</b>.
             <?php else: ?>
-                Mengisi atau menyimpan rencana penempatan di bawah ini akan otomatis menandai status pendaftar menjadi <b>Cadangan</b>.
+                Mengisi atau menyimpan rencana penempatan di bawah ini akan otomatis menandai status pendaftar menjadi <b>Direncanakan</b>.
             <?php endif; ?>
         </p>
         <form method="POST">
@@ -693,7 +698,7 @@ $err = match ((string)($_GET['error'] ?? '')) {
             </div>
             <div class="form-actions" style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
                 <button type="submit" class="submit-btn" style="width: auto; padding: 10px 20px;">
-                    <?= ($reg['status_pendaftaran'] ?? '') === 'Ditolak' ? 'Simpan Rencana &amp; Pulihkan ke Cadangan' : 'Simpan Rencana' ?>
+                    <?= ($reg['status_pendaftaran'] ?? '') === 'Ditolak' ? 'Simpan Rencana &amp; Pulihkan ke Direncanakan' : 'Simpan Rencana' ?>
                 </button>
             </div>
         </form>
@@ -704,7 +709,7 @@ $err = match ((string)($_GET['error'] ?? '')) {
             <?= AdminAuth::csrfField() ?>
                     <input type="hidden" name="action" value="restore_to_cadangan">
                     <input type="hidden" name="id" value="<?= $h($regId) ?>">
-                    <button type="submit" class="btn-action" style="padding: 9px 16px;">&#8634; Pulihkan ke Status Cadangan</button>
+                    <button type="submit" class="btn-action" style="padding: 9px 16px;">&#8634; Pulihkan ke Status Direncanakan</button>
                 </form>
                 <button type="button" class="modal-btn danger" style="padding: 9px 16px;" onclick="openRejectModal()">&#10005; Ubah Alasan Tolak</button>
             <?php else: ?>

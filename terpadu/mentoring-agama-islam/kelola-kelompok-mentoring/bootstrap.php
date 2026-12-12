@@ -169,6 +169,7 @@ function mentoring_form_error(): string
 function mentoring_loading_overlay(): void
 {
     require __DIR__ . '/src/loading_overlay.php';
+    require_once __DIR__ . '/src/biometric_gate.php';
 }
 
 $ukmiSecurityHelper = dirname(__DIR__, 3) . '/security_helper.php';

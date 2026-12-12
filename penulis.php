@@ -111,7 +111,7 @@ $absMetaImage = (strpos($metaImage, 'http') === 0) ? $metaImage : ($base . $meta
 ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_QUOT | JSON_PRETTY_PRINT); ?></script>
 <?php endif; ?>
 <link rel="icon" type="image/png" href="/logo-ukmi.png">
-<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/style.css?v=<?php echo (int) @filemtime(__DIR__ . '/style.css'); ?>">
 </head>
 <body class="page-penulis">
 <?php require __DIR__ . '/components/loading-overlay.php'; ?>

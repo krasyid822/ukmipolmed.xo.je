@@ -57,7 +57,7 @@ $__adminBodyClass = $__adminEarlyLoad
 			}
 		})();
 	</script>
-	<link rel="stylesheet" href="/style.css">
+	<link rel="stylesheet" href="/style.css?v=<?php echo (int) @filemtime(__DIR__ . '/style.css'); ?>">
 </head>
 <body class="page-admin <?php echo $__adminBodyClass; ?>">
 	<?php

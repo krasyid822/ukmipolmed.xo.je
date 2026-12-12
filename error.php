@@ -265,7 +265,7 @@ require_once __DIR__ . '/html_helper.php';
 	<link rel="preconnect" href="https://fonts.googleapis.com">
 	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 	<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
-	<link rel="stylesheet" href="/style.css">
+	<link rel="stylesheet" href="/style.css?v=<?php echo (int) @filemtime(__DIR__ . '/style.css'); ?>">
 </head>
 <body class="page-error">
 	<div class="error-stage" id="error-stage" data-error-code="<?php echo e($themeKey); ?>">

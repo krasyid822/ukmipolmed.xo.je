@@ -1229,7 +1229,7 @@ $renderActions = function (string $entity, string $editSlug, string $id) use ($b
     $registrants = array_reverse(array_values(array_filter($master['registrants'] ?? [], 'is_array')));
     $statusPriority = [
         'Menunggu' => 1,
-        'Cadangan' => 2,
+        'Direncanakan' => 2,
         'Ditolak' => 3,
         'Disetujui' => 4,
     ];
@@ -1243,7 +1243,7 @@ $renderActions = function (string $entity, string $editSlug, string $id) use ($b
         }
         return strcmp((string)($b['created_at'] ?? ''), (string)($a['created_at'] ?? ''));
     });
-    $regStats = ['total' => 0, 'Menunggu' => 0, 'Disetujui' => 0, 'Cadangan' => 0, 'Ditolak' => 0, 'ikhwan' => 0, 'akhwat' => 0];
+    $regStats = ['total' => 0, 'Menunggu' => 0, 'Disetujui' => 0, 'Direncanakan' => 0, 'Ditolak' => 0, 'ikhwan' => 0, 'akhwat' => 0];
     foreach ($registrants as $reg) {
         $st = (string)($reg['status_pendaftaran'] ?? 'Menunggu');
         if (isset($regStats[$st])) {
@@ -2035,8 +2035,8 @@ $renderActions = function (string $entity, string $editSlug, string $id) use ($b
                     <div class="stat-value" style="color: #fbbf24;"><?= (int)$regStats['Menunggu'] ?></div>
                 </div>
                 <div class="stat-box">
-                    <div class="stat-label">Cadangan</div>
-                    <div class="stat-value" style="color: #7dd3fc;"><?= (int)$regStats['Cadangan'] ?></div>
+                    <div class="stat-label">Direncanakan</div>
+                    <div class="stat-value" style="color: #7dd3fc;"><?= (int)$regStats['Direncanakan'] ?></div>
                 </div>
                 <div class="stat-box">
                     <div class="stat-label">Disetujui</div>

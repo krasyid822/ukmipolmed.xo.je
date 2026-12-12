@@ -230,7 +230,7 @@ $isFileMode = $assessment && !empty($assessment['key_cells']);
 <link rel="icon" type="image/png" href="/logo-ukmi.png">
 <script src="/components/ui-modal.js?v=2"></script>
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js" integrity="sha384-Pqp51FUN2/qzfxZxBCtF0stpc9ONI6MYZpVqmo8m20SoaQCzf+arZvACkLkirlPz" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/style.css?v=<?php echo (int) @filemtime(__DIR__ . '/style.css'); ?>">
 </head>
 <body class="page-asesmen">
 <?php require __DIR__ . '/components/loading-overlay.php'; ?>

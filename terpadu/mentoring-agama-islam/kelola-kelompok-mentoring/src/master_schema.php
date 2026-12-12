@@ -21,7 +21,7 @@ final class MasterSchema {
         'registrants',
     ];
 
-    public const REGISTRANT_STATUS = ['Menunggu', 'Disetujui', 'Cadangan', 'Ditolak'];
+    public const REGISTRANT_STATUS = ['Menunggu', 'Disetujui', 'Direncanakan', 'Ditolak'];
     public const MENTORING_EXPERIENCE = ['Belum pernah mentoring', 'Sudah pernah mentoring', 'Alumni Pesantren'];
 
     private const GENDERS = ['Laki-laki', 'Perempuan'];
@@ -115,6 +115,8 @@ final class MasterSchema {
                 $data['registrants'][$index]['assigned_tim_id'] = '';
                 if (($reg['status_pendaftaran'] ?? '') === 'Disetujui') {
                     $data['registrants'][$index]['status_pendaftaran'] = 'Menunggu';
+                } elseif (($reg['status_pendaftaran'] ?? '') === 'Cadangan') {
+                    $data['registrants'][$index]['status_pendaftaran'] = 'Direncanakan';
                 }
             }
         }
