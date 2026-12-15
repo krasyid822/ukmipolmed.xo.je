@@ -18,6 +18,19 @@ header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 header('Pragma: no-cache');
 
+if (($_GET['action'] ?? '') === 'storage_status') {
+    if (!class_exists('\\Terpadu\\DataGateway', false)) {
+        require_once dirname(__DIR__, 2) . '/data-gateway.php';
+    }
+    $status = \Terpadu\DataGateway::getBlompStatus();
+    echo json_encode([
+        'ok' => true,
+        'address_banned' => ($status !== null && ($status['status'] ?? '') === 'address-banned'),
+        'status' => $status,
+    ]);
+    exit;
+}
+
 Biometric::startSession();
 
 $action = (string)($_GET['action'] ?? '');

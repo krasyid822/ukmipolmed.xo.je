@@ -32,9 +32,10 @@ pkill -f "php -S .*:${PORT}.*router.php" 2>/dev/null || true
 # request lambat (S3/lock) menahan semua request lain — termasuk aset CSS/JS —
 # dan terasa seperti server macet. Aktifkan beberapa worker di Linux/macOS.
 if [ -z "${PHP_CLI_SERVER_WORKERS:-}" ] && [ "$(uname -s)" != "Windows_NT" ]; then
-  PHP_CLI_SERVER_WORKERS=4
+  PHP_CLI_SERVER_WORKERS=8
 fi
 export PHP_CLI_SERVER_WORKERS
+export UKMI_LOCAL_S3="${UKMI_LOCAL_S3:-1}"
 
 if ! command -v php >/dev/null 2>&1; then
   echo "PHP tidak ditemukan di PATH. Pasang PHP 8+ dulu." >&2
@@ -72,6 +73,7 @@ if [ -d "$DIR/terpadu" ]; then
 fi
 
 echo "  Worker : ${PHP_CLI_SERVER_WORKERS:-1}"
+echo "  S3 Mode: $([ "${UKMI_LOCAL_S3}" = "1" ] && echo "Local simulation (.local-s3/)" || echo "Real S3")"
 echo "  Stop   : Ctrl+C"
 echo
 

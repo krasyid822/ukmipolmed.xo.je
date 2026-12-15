@@ -19,6 +19,12 @@ use Mentoring\Watobot;
 use Mentoring\BotQueue;
 
 AdminAuth::guard();
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
+    AdminAuth::csrfToken();
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        session_write_close();
+    }
+}
 
 $basePath = mentoring_base_path(__DIR__);
 $appBase = mentoring_base_path(dirname(__DIR__));
@@ -347,9 +353,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $pointer = Storage::findPointer('laporan', $reportId) ?? [];
 $dokRelativePath = (string)($pointer['dokumentasi_path'] ?? '');
+$dokPosterPath = (string)($pointer['dokumentasi_poster_path'] ?? ($report['dokumentasi_poster_path'] ?? ''));
+$mediaType = (string)($pointer['media_type'] ?? ($report['media_type'] ?? ''));
+if ($mediaType === '') {
+    if (preg_match('/\.(mp4|webm|mov|mkv|3gp)$/i', $dokRelativePath)) {
+        $mediaType = 'video';
+    } elseif ($dokRelativePath !== '' && !preg_match('/\.(jpe?g|png|webp|gif|avif|bmp|svg)$/i', $dokRelativePath)) {
+        $mediaType = 'file';
+    } else {
+        $mediaType = 'image';
+    }
+}
 $dokVersion = (string)($pointer['updated_at'] ?? '');
 $dokUrl = $dokRelativePath !== ''
     ? $appBase . 'media?key=' . rawurlencode($dokRelativePath) . ($dokVersion !== '' ? '&v=' . rawurlencode($dokVersion) : '')
+    : '';
+$dokPosterUrl = $dokPosterPath !== ''
+    ? $appBase . 'media?key=' . rawurlencode($dokPosterPath) . ($dokVersion !== '' ? '&v=' . rawurlencode($dokVersion) : '')
     : '';
 
 $botText = Watobot::buildMessageText($report);
@@ -492,7 +512,15 @@ $attendanceRate = ReportRepository::attendanceRate(
     <div class="card">
         <?php if ($dokUrl !== ''): ?>
             <div class="laporan-photo">
-                <img src="<?= $h($dokUrl) ?>" alt="Dokumentasi <?= $h($report['nama_tim'] ?? '') ?>" onerror="this.parentElement.innerHTML='<div class=&quot;laporan-photo-empty&quot;>Dokumentasi tidak dapat dimuat.</div>'">
+                <?php if ($mediaType === 'video'): ?>
+                    <video src="<?= $h($dokUrl) ?>" <?= $dokPosterUrl !== '' ? 'poster="' . $h($dokPosterUrl) . '"' : '' ?> controls playsinline preload="metadata" style="width:100%;max-height:420px;display:block;background:#020617;"></video>
+                <?php elseif ($mediaType !== 'image'): ?>
+                    <div class="laporan-photo-empty">
+                        Dokumentasi berupa berkas non-gambar. <a href="<?= $h($dokUrl) ?>" target="_blank" rel="noopener" style="color: #38bdf8; text-decoration: underline;">Buka / Unduh Dokumentasi</a>
+                    </div>
+                <?php else: ?>
+                    <img src="<?= $h($dokUrl) ?>" alt="Dokumentasi <?= $h($report['nama_tim'] ?? '') ?>" onerror="this.parentElement.innerHTML='<div class=&quot;laporan-photo-empty&quot;>Dokumentasi tidak dapat dimuat.</div>'">
+                <?php endif; ?>
             </div>
         <?php else: ?>
             <div class="laporan-photo"><div class="laporan-photo-empty">Belum ada dokumentasi.</div></div>

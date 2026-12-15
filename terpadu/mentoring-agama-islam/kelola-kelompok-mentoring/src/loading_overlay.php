@@ -11,5 +11,6 @@ $ukmiLoadingOverlayConfig = [
     'logoAlt' => 'Logo Mentoring MAI',
     'minVisible' => 420,
     'cssHref' => '/components/loading-overlay.css',
+    'statusCheckUrl' => $assetBase . 'api?action=storage_status',
 ];
 require_once dirname(__DIR__, 4) . '/components/loading-overlay.php';

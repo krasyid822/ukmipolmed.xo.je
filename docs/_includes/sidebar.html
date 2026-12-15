@@ -1,0 +1,19 @@
+<aside id="docs-sidebar" class="docs-sidebar" aria-label="Navigasi dokumentasi">
+  <nav class="sidebar-nav">
+    {% for group in site.data.navigation %}
+    <div class="nav-group">
+      <h2 class="nav-group-title">{{ group.group }}</h2>
+      <ul class="nav-list">
+        {% for item in group.items %}
+        <li>
+          <a href="{{ item.url | relative_url }}" class="nav-link{% if page.url == item.url %} is-active{% endif %}"{% if page.url == item.url %} aria-current="page"{% endif %}>
+            {{ item.title }}
+          </a>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endfor %}
+  </nav>
+</aside>
+<div id="sidebar-backdrop" class="sidebar-backdrop" hidden></div>

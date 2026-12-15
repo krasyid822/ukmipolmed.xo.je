@@ -1,0 +1,6 @@
+<div class="callout callout-{{ include.type | default: 'note' }}" role="note">
+  {% if include.title %}
+  <p class="callout-title">{{ include.title }}</p>
+  {% endif %}
+  <div class="callout-body">{{ include.text | markdownify }}</div>
+</div>

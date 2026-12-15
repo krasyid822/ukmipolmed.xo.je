@@ -1,0 +1,25 @@
+title: "Dokumentasi UKMI Polmed"
+description: "Pusat dokumentasi dan manual book resmi penggunaan website terpadu UKMI Politeknik Negeri Medan (ukmipolmed.my.id)."
+url: "https://docs.ukmipolmed.my.id"
+baseurl: ""
+lang: "id"
+
+plugins:
+  - jekyll-seo-tag
+  - jekyll-sitemap
+
+markdown: kramdown
+permalink: pretty
+
+exclude:
+  - AGENTS.md
+  - README.md
+  - Gemfile
+  - Gemfile.lock
+  - vendor
+
+defaults:
+  - scope:
+      path: ""
+    values:
+      layout: doc

@@ -22,6 +22,12 @@ use Mentoring\Watobot;
 use Mentoring\BotQueue;
 
 AdminAuth::guard();
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
+    AdminAuth::csrfToken();
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        session_write_close();
+    }
+}
 header('Cache-Control: no-store, no-cache, must-revalidate');
 header('Pragma: no-cache');
 
@@ -961,6 +967,7 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
             margin-bottom: 14px;
             border-bottom: 1px solid var(--card-border);
             padding-bottom: 10px;
+            overflow-x: clip;
         }
         .master-nav-row .tabs {
             flex: 1 1 auto;
@@ -1076,7 +1083,7 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
         }
         .mobile-pendaftar-indicator {
             position: absolute;
-            right: -8px;
+            right: 0;
             top: 20px;
             transform: translateY(-50%);
             height: 36px;
@@ -1107,6 +1114,26 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
         }
 
         @media (max-width: 640px) {
+            html, body {
+                overflow-x: clip;
+            }
+            #tab-pendaftar,
+            #tab-pendaftar .tab-split-desktop,
+            #tab-pendaftar .card,
+            #tab-pendaftar .card-toolbar,
+            #tab-pendaftar .table-scroll {
+                max-width: 100%;
+                min-width: 0;
+            }
+            #tab-pendaftar .card-toolbar {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 10px;
+            }
+            #tab-pendaftar .card-toolbar > * {
+                max-width: 100%;
+                min-width: 0;
+            }
             #tab-pendaftar .tab-actions {
                 display: grid;
                 grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2020,10 +2047,17 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
                                 <?php
                                     $rowTanggal = (string)($row['tanggal'] !== '' ? $row['tanggal'] : substr((string)$row['created_at'], 0, 10));
                                     $rowTanggalText = $rowTanggal !== '' ? Watobot::formatTanggalIndonesia($rowTanggal) : '-';
+                                    $rowCreatedTs = !empty($row['created_at']) ? strtotime((string)$row['created_at']) : false;
+                                    $rowJamText = $rowCreatedTs !== false ? date('H:i', $rowCreatedTs) . ' WIB' : '';
                                 ?>
                                 <tr>
                                     <td><b><?= htmlspecialchars((string)$row['nama_tim']) ?></b><br><small><?= htmlspecialchars((string)$row['id']) ?></small></td>
-                                    <td><?= htmlspecialchars($rowTanggalText) ?></td>
+                                    <td>
+                                        <?= htmlspecialchars($rowTanggalText) ?>
+                                        <?php if ($rowJamText !== ''): ?>
+                                            <br><small style="color: var(--text-muted);"><?= htmlspecialchars($rowJamText) ?></small>
+                                        <?php endif; ?>
+                                    </td>
                                     <td><?= htmlspecialchars((string)($row['tema'] !== '' ? $row['tema'] : '-')) ?></td>
                                     <td>
                                         <span class="badge-status aktif">H <?= (int)$row['hadir'] ?></span>

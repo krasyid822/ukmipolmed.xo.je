@@ -203,7 +203,87 @@ class DataGateway {
      * @param array<string,string> $headers Header tambahan (lowercase key).
      * @return array{code:int,body:?string,content_length:int,error:string}
      */
+    public static function isLocalS3Enabled(): bool {
+        $env = getenv('UKMI_LOCAL_S3');
+        if ($env === '1') {
+            return true;
+        }
+        if ($env === '0') {
+            return false;
+        }
+        return PHP_SAPI === 'cli-server';
+    }
+
+    private function localObjectPath(string $fullKey): string {
+        $bucketDir = $this->bucket !== '' ? preg_replace('/[^a-zA-Z0-9._-]/', '_', $this->bucket) : 'default';
+        return dirname(__DIR__) . '/.local-s3/' . $bucketDir . '/' . ltrim($fullKey, '/');
+    }
+
+    /**
+     * @return array{code:int,body:?string,content_length:int,error:string}
+     */
+    private function localRequest(string $method, string $fullKey, string $payload): array {
+        $path = $this->localObjectPath($fullKey);
+        $code = 405;
+        $body = null;
+        $contentLength = 0;
+        $error = '';
+
+        if ($method === 'PUT') {
+            if (str_ends_with($fullKey, '/')) {
+                $ok = is_dir($path) || @mkdir($path, 0755, true);
+            } else {
+                $dir = dirname($path);
+                $ok = (is_dir($dir) || @mkdir($dir, 0755, true)) && (@file_put_contents($path, $payload, LOCK_EX) !== false);
+            }
+            $code = $ok ? 200 : 500;
+            $body = '';
+            if (!$ok) {
+                $error = 'Local S3 write failed: ' . $path;
+            }
+        } elseif ($method === 'GET') {
+            if (is_file($path)) {
+                $raw = @file_get_contents($path);
+                if (is_string($raw)) {
+                    $code = 200;
+                    $body = $raw;
+                    $contentLength = strlen($raw);
+                } else {
+                    $code = 500;
+                    $error = 'Local S3 read failed: ' . $path;
+                }
+            } else {
+                $code = 404;
+            }
+        } elseif ($method === 'HEAD') {
+            if (is_file($path)) {
+                $code = 200;
+                $body = '';
+                $contentLength = (int)@filesize($path);
+            } else {
+                $code = 404;
+            }
+        } elseif ($method === 'DELETE') {
+            if (is_file($path)) {
+                @unlink($path);
+            }
+            $code = 204;
+            $body = '';
+        }
+
+        $this->lastError = ['code' => $code, 'error' => $error];
+        return [
+            'code' => $code,
+            'body' => $body,
+            'content_length' => $contentLength,
+            'error' => $error,
+        ];
+    }
+
     private function request(string $method, string $fullKey, array $headers, string $payload): array {
+        if (self::isLocalS3Enabled()) {
+            return $this->localRequest($method, $fullKey, $payload);
+        }
         $parsed = parse_url($this->endpoint);
         $scheme = $parsed['scheme'] ?? 'https';
         $host = $parsed['host'] ?? '';
@@ -261,12 +341,19 @@ class DataGateway {
 
         $url = $scheme . '://' . $hostHeader . $canonicalUri;
         $ch = curl_init($url);
+        $blompError = '';
         $options = [
             CURLOPT_CUSTOMREQUEST => $method,
             CURLOPT_HTTPHEADER => $curlHeaders,
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT => $method === 'PUT' ? 120 : 30,
-            CURLOPT_CONNECTTIMEOUT => 10,
+            CURLOPT_TIMEOUT => $method === 'PUT' ? 120 : 12,
+            CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_HEADERFUNCTION => static function ($ch, string $headerLine) use (&$blompError): int {
+                if (stripos($headerLine, 'x-blomp-error:') === 0) {
+                    $blompError = trim(substr($headerLine, strlen('x-blomp-error:')));
+                }
+                return strlen($headerLine);
+            },
         ];
         if ($method === 'PUT') {
             $options[CURLOPT_POSTFIELDS] = $payload;
@@ -283,6 +370,18 @@ class DataGateway {
         }
         $error = (string)curl_error($ch);
 
+        $statusFile = self::blompStatusFile();
+        if ($code === 403 && (stripos($blompError, 'address-banned') !== false || (is_string($body) && stripos($body, 'address-banned') !== false))) {
+            @file_put_contents($statusFile, json_encode([
+                'status' => 'address-banned',
+                'code' => 403,
+                'error' => $blompError !== '' ? $blompError : 'address-banned',
+                'at' => time(),
+            ]), LOCK_EX);
+        } elseif ($code > 0 && is_file($statusFile)) {
+            @unlink($statusFile);
+        }
+
         $this->lastError = ['code' => $code, 'error' => $error];
 
         return [
@@ -291,5 +390,25 @@ class DataGateway {
             'content_length' => $contentLength,
             'error' => $error,
         ];
+    }
+
+    private static function blompStatusFile(): string {
+        return sys_get_temp_dir() . '/ukmi_blomp_status.json';
+    }
+
+    public static function getBlompStatus(int $maxAgeSeconds = 300): ?array {
+        $file = self::blompStatusFile();
+        if (!is_file($file)) {
+            return null;
+        }
+        $raw = @file_get_contents($file);
+        if (!is_string($raw) || $raw === '') {
+            return null;
+        }
+        $data = json_decode($raw, true);
+        if (!is_array($data) || (time() - (int)($data['at'] ?? 0)) > $maxAgeSeconds) {
+            return null;
+        }
+        return $data;
     }
 }

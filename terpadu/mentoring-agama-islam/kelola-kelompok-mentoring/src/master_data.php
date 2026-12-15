@@ -81,27 +81,60 @@ class MasterData {
             return self::failure('Pointer master tidak lengkap (path atau kunci enkripsi hilang).');
         }
 
-        try {
-            $s3 = new S3Client();
-            $raw = $s3->getObject($s3Path);
-        } catch (\Throwable $e) {
-            return self::failure('Gagal mengunduh master: ' . $e->getMessage());
-        }
+        $cachePath = self::masterCachePath($s3Path);
+        $decrypted = null;
+        $source = 's3';
 
-        if ($raw === null) {
-            return self::failure('Objek master tidak ditemukan atau tidak dapat diunduh: ' . $s3Path);
+        if (!$fresh && is_file($cachePath)) {
+            $cachedRaw = @file_get_contents($cachePath);
+            if (is_string($cachedRaw) && $cachedRaw !== '') {
+                $candidate = Crypto::decryptData(
+                    $cachedRaw,
+                    (string)$crypto['key'],
+                    (string)$crypto['iv'],
+                    (string)$crypto['tag'],
+                    true
+                );
+                if (is_array($candidate)) {
+                    $decrypted = $candidate;
+                    $source = 'cache';
+                }
+            }
         }
-
-        $decrypted = Crypto::decryptData(
-            $raw,
-            (string)$crypto['key'],
-            (string)$crypto['iv'],
-            (string)$crypto['tag'],
-            true
-        );
 
         if (!is_array($decrypted)) {
-            return self::failure('Master gagal didekripsi (kunci atau tag tidak cocok).');
+            try {
+                $s3 = new S3Client();
+                $raw = $s3->getObject($s3Path);
+            } catch (\Throwable $e) {
+                $fail = self::failure('Gagal mengunduh master: ' . $e->getMessage());
+                self::$cachedSnapshot = $fail;
+                return $fail;
+            }
+
+            if ($raw === null) {
+                $fail = self::failure('Objek master tidak ditemukan atau tidak dapat diunduh: ' . $s3Path);
+                self::$cachedSnapshot = $fail;
+                return $fail;
+            }
+
+            $decrypted = Crypto::decryptData(
+                $raw,
+                (string)$crypto['key'],
+                (string)$crypto['iv'],
+                (string)$crypto['tag'],
+                true
+            );
+
+            if (!is_array($decrypted)) {
+                return self::failure('Master gagal didekripsi (kunci atau tag tidak cocok).');
+            }
+
+            $cacheDir = dirname($cachePath);
+            if (!is_dir($cacheDir)) {
+                @mkdir($cacheDir, 0755, true);
+            }
+            @file_put_contents($cachePath, $raw, LOCK_EX);
         }
 
         $data = MasterSchema::normalize($decrypted);
@@ -113,10 +146,15 @@ class MasterData {
             'data' => $data,
             'revision' => $revision,
             'summary' => self::summarize($data),
-            'source' => 's3',
+            'source' => $source,
         ];
         self::$cachedSnapshot = $snapshot;
         return $snapshot;
+    }
+
+    private static function masterCachePath(string $s3Path): string {
+        $safeName = preg_replace('/[^a-zA-Z0-9._-]/', '_', basename($s3Path));
+        return Config::getSecureDir() . '/cache/master/' . $safeName;
     }
 
     /**
@@ -794,9 +832,9 @@ class MasterData {
         $today = ($now ?? new \DateTimeImmutable('today'))->setTime(0, 0, 0);
         $todayStr = $today->format('Y-m-d');
         $stampFile = Config::getSecureDir() . '/inactivity_sync.json';
+        $stamp = JsonFile::read($stampFile, []);
         if (!$force) {
-            $stamp = JsonFile::read($stampFile, []);
-            if (is_array($stamp) && ($stamp['last_date'] ?? '') === $todayStr) {
+            if (is_array($stamp) && (($stamp['last_date'] ?? '') === $todayStr || (int)($stamp['last_failed_at'] ?? 0) > (time() - 300))) {
                 return [
                     'ok' => true,
                     'changed' => false,
@@ -970,6 +1008,10 @@ class MasterData {
 
         if (!$result['ok']) {
             error_log('Gagal menyinkronkan status peringatan: ' . ($result['error'] ?? 'unknown'));
+            JsonFile::writeAtomic($stampFile, [
+                'last_date' => is_array($stamp) ? (string)($stamp['last_date'] ?? '') : '',
+                'last_failed_at' => time(),
+            ]);
         } else {
             JsonFile::writeAtomic($stampFile, [
                 'last_date' => $todayStr,

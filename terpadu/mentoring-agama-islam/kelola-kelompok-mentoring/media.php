@@ -42,6 +42,9 @@ if (
 if (str_starts_with($key, 'profil/') && !AdminAuth::isAdmin()) {
     ukmi_respond_error(403, true, ['headline' => 'Akses Foto Profil Ditolak', 'message' => 'Foto profil hanya dapat diakses oleh admin yang sudah login (403)']);
 }
+if (session_status() === PHP_SESSION_ACTIVE) {
+    session_write_close();
+}
 
 $ext = strtolower(pathinfo($key, PATHINFO_EXTENSION));
 $contentTypes = [

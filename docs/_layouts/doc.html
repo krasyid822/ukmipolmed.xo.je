@@ -1,0 +1,75 @@
+---
+layout: default
+---
+<article class="doc-article">
+  {% if page.url != "/" %}
+  <nav class="breadcrumb" aria-label="Breadcrumb">
+    <ol>
+      <li><a href="{{ '/' | relative_url }}">Beranda</a></li>
+      {% if page.category %}
+      <li><span>{{ page.category }}</span></li>
+      {% endif %}
+      <li aria-current="page">{{ page.title }}</li>
+    </ol>
+  </nav>
+  {% endif %}
+
+  <header class="doc-header">
+    <h1>{{ page.title }}</h1>
+    {% if page.description %}
+    <p class="doc-description">{{ page.description }}</p>
+    {% endif %}
+    {% if page.last_modified_at %}
+    <p class="doc-meta">
+      Diperbarui: <time datetime="{{ page.last_modified_at | date_to_xmlschema }}">{{ page.last_modified_at | date: "%d %B %Y" }}</time>
+    </p>
+    {% endif %}
+  </header>
+
+  <div class="doc-content">
+    {{ content }}
+  </div>
+
+  {% assign flat_items = "" | split: "" %}
+  {% for group in site.data.navigation %}
+    {% for item in group.items %}
+      {% assign flat_items = flat_items | push: item %}
+    {% endfor %}
+  {% endfor %}
+
+  {% assign prev_item = nil %}
+  {% assign next_item = nil %}
+  {% for item in flat_items %}
+    {% if item.url == page.url %}
+      {% assign prev_index = forloop.index0 | minus: 1 %}
+      {% assign next_index = forloop.index0 | plus: 1 %}
+      {% if prev_index >= 0 %}
+        {% assign prev_item = flat_items[prev_index] %}
+      {% endif %}
+      {% if next_index < flat_items.size %}
+        {% assign next_item = flat_items[next_index] %}
+      {% endif %}
+    {% endif %}
+  {% endfor %}
+
+  {% if prev_item or next_item %}
+  <nav class="doc-pagination" aria-label="Navigasi halaman">
+    <div class="doc-pagination-prev">
+      {% if prev_item %}
+      <a href="{{ prev_item.url | relative_url }}">
+        <span class="pagination-label">&larr; Sebelumnya</span>
+        <span class="pagination-title">{{ prev_item.title }}</span>
+      </a>
+      {% endif %}
+    </div>
+    <div class="doc-pagination-next">
+      {% if next_item %}
+      <a href="{{ next_item.url | relative_url }}">
+        <span class="pagination-label">Berikutnya &rarr;</span>
+        <span class="pagination-title">{{ next_item.title }}</span>
+      </a>
+      {% endif %}
+    </div>
+  </nav>
+  {% endif %}
+</article>

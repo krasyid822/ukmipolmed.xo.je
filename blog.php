@@ -429,6 +429,9 @@ if ($filterSlug !== '' && count($posts) === 1) {
 	$metaTitle = 'Artikel Tidak Ditemukan – Blog UKMI POLMED';
 }
 
+if (!headers_sent()) {
+	header('Cache-Control: no-cache, must-revalidate');
+}
 ?>
 <!doctype html>
 <html lang="id">
@@ -445,7 +448,7 @@ if ($filterSlug !== '' && count($posts) === 1) {
 	<link rel="icon" type="image/png" sizes="16x16" href="/logo-ukmi.png">
 	<link rel="apple-touch-icon" sizes="180x180" href="/logo-ukmi.png">
 	<meta name="theme-color" content="#0f172a">
-	<script src="/components/ui-modal.js?v=2"></script>
+	<script src="/components/ui-modal.js?v=<?php echo (int) @filemtime(__DIR__ . '/components/ui-modal.js'); ?>"></script>
 	<meta name="description" content="<?php echo e($metaDesc); ?>">
 	<meta name="keywords" content="blog UKMI POLMED, kegiatan UKMI POLMED, berita dakwah kampus Medan, mentoring Islam POLMED">
 	<meta name="robots" content="<?php echo e($metaRobots); ?>">

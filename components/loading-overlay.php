@@ -7,9 +7,10 @@ if (!defined('UKMI_LOADING_OVERLAY')) {
 	$logoWebpSrc = (string) ($cfg['logoWebpSrc'] ?? '');
 	$logoAlt = (string) ($cfg['logoAlt'] ?? 'Logo UKMI POLMED');
 	$minVisible = (int) ($cfg['minVisible'] ?? 120);
+	$statusCheckUrl = (string) ($cfg['statusCheckUrl'] ?? '');
 	$cssHref = (string) ($cfg['cssHref'] ?? '/components/loading-overlay.css');
 	if (strpos($cssHref, '?') === false) {
-		$cssHref .= '?v=2';
+		$cssHref .= '?v=3';
 	}
 	?>
 <style>
@@ -59,6 +60,10 @@ if (!defined('UKMI_LOADING_OVERLAY')) {
 	var minVisible = <?= $minVisible ?>;
 	var SLOW_THRESHOLD_MS = 2500;
 	var STUCK_THRESHOLD_MS = 8000;
+	var statusCheckUrl = <?= json_encode($statusCheckUrl) ?>;
+	var storageAlert = '';
+	var lastStatusCheckAt = 0;
+	var statusCheckInFlight = false;
 	var shownAt = Date.now();
 	var done = false;
 	var activeOverride = false;
@@ -172,7 +177,30 @@ if (!defined('UKMI_LOADING_OVERLAY')) {
 		if (items.length === 0) {
 			items.push('Menunggu respons server atau aset eksternal selesai.');
 		}
+		if (storageAlert !== '') {
+			items.unshift(storageAlert);
+		}
 		return items.slice(0, 4);
+	}
+
+	function checkStorageStatus() {
+		if (!statusCheckUrl || statusCheckInFlight || typeof window.fetch !== 'function') return;
+		var now = Date.now();
+		if (now - lastStatusCheckAt < 4000) return;
+		lastStatusCheckAt = now;
+		statusCheckInFlight = true;
+		window.fetch(statusCheckUrl, { cache: 'no-store' })
+			.then(function (res) { return res.ok ? res.json() : null; })
+			.then(function (data) {
+				if (data && data.address_banned) {
+					storageAlert = 'Akses ke penyimpanan Blomp S3 diblokir (x-blomp-error: address-banned). Coba ganti jaringan/IP atau tunggu beberapa saat.';
+				} else {
+					storageAlert = '';
+				}
+				updateDiagnostics();
+			})
+			.catch(function () {})
+			.finally(function () { statusCheckInFlight = false; });
 	}
 
 	function updateDiagnostics() {
@@ -182,6 +210,7 @@ if (!defined('UKMI_LOADING_OVERLAY')) {
 			detailEl.hidden = true;
 			return;
 		}
+		checkStorageStatus();
 		detailEl.hidden = false;
 		el.classList.add('is-slow');
 		if (detailElapsedEl) {
@@ -225,6 +254,8 @@ if (!defined('UKMI_LOADING_OVERLAY')) {
 			? { kind: meta.kind || 'custom', target: meta.target || '' }
 			: { kind: 'custom', target: '' };
 		capturedErrors = [];
+		storageAlert = '';
+		lastStatusCheckAt = 0;
 		resetDiagnosticsUI();
 		if (textEl) {
 			textEl.textContent = customText || defaultText;
@@ -260,6 +291,16 @@ if (!defined('UKMI_LOADING_OVERLAY')) {
 		hide();
 	} else {
 		startDiagTimer();
+		var scheduleDomHide = function () {
+			setTimeout(function () {
+				if (!activeOverride) hide();
+			}, 1200);
+		};
+		if (document.readyState === 'interactive') {
+			scheduleDomHide();
+		} else {
+			document.addEventListener('DOMContentLoaded', scheduleDomHide);
+		}
 		window.addEventListener('load', function () {
 			if (!activeOverride) hide();
 		});
@@ -292,6 +333,15 @@ if (!defined('UKMI_LOADING_OVERLAY')) {
 		window.addEventListener('pageshow', function (event) {
 			if (event.persisted && typeof window.ukmiHideLoadingOverlay === 'function') {
 				window.ukmiHideLoadingOverlay();
+			}
+		});
+
+		window.addEventListener('beforeunload', function () {
+			if (!activeOverride && typeof window.ukmiShowLoadingOverlay === 'function') {
+				window.ukmiShowLoadingOverlay('Memuat ulang halaman, mohon tunggu...', {
+					kind: 'navigation',
+					target: window.location.pathname + window.location.search
+				});
 			}
 		});
 

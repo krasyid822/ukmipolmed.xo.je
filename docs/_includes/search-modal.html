@@ -1,0 +1,24 @@
+<div id="search-modal" class="search-modal" role="dialog" aria-modal="true" aria-labelledby="search-modal-title" hidden>
+  <div class="search-modal-backdrop" data-close-search></div>
+  <div class="search-modal-dialog">
+    <div class="search-modal-header">
+      <h2 id="search-modal-title" class="sr-only">Cari Dokumentasi UKMI Polmed</h2>
+      <div class="search-input-wrap">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <circle cx="11" cy="11" r="8"></circle>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+        <input type="search" id="search-input" class="search-input" placeholder="Ketik kata kunci panduan..." autocomplete="off" aria-controls="search-results" aria-autocomplete="list">
+        <button type="button" class="search-close-btn" data-close-search aria-label="Tutup pencarian">
+          <kbd>Esc</kbd>
+        </button>
+      </div>
+    </div>
+    <ul id="search-results" class="search-results" role="listbox" aria-label="Hasil pencarian"></ul>
+    <div class="search-modal-footer">
+      <span><kbd>&uarr;</kbd> <kbd>&darr;</kbd> Navigasi</span>
+      <span><kbd>Enter</kbd> Buka</span>
+      <span><kbd>Esc</kbd> Tutup</span>
+    </div>
+  </div>
+</div>

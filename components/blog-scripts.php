@@ -1,4 +1,4 @@
-	<script src="/components/insight-helper.js"></script>
+	<script src="/components/insight-helper.js?v=<?php echo (int) @filemtime(__DIR__ . '/insight-helper.js'); ?>"></script>
 	<script>
 		const blogSlug = <?php echo json_encode($filterSlug, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE); ?>;
 

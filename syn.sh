@@ -77,7 +77,7 @@ list_files() {
     in_list "$rel" "${DEV_SKIP[@]}" && continue
     printf '%s\n' "$rel"
   done < <(find "$REPO_DIR" -mindepth 1 \
-            \( -name .git -o -name .backups -o -name .store -o -name seo-cache -o -name .kilo -o -name .uploads -o -name tools -o -name assets -o -name scripts -o -path "$REPO_DIR/terpadu" -o -path "$REPO_DIR/.crush" -o -path "$REPO_DIR/.freebuff" \) -prune -o \
+            \( -name .git -o -name .backups -o -name .store -o -name seo-cache -o -name .kilo -o -name .uploads -o -name tools -o -name assets -o -name scripts -o -path "$REPO_DIR/terpadu" -o -path "$REPO_DIR/docs" -o -path "$REPO_DIR/.crush" -o -path "$REPO_DIR/.freebuff" \) -prune -o \
             -type f -print)
 }
 
@@ -352,7 +352,7 @@ do_ftp_fetch() {
     lftp_header
     echo "set net:timeout 300"; echo "set xfer:timeout 300"; echo "set ftp:passive-mode on"
     echo "set net:max-retries 5"; echo "set xfer:clobber yes"; echo "open $FTP_HOST"
-    echo "mirror --no-perms --only-newer --exclude-glob data.json --exclude-glob default.json --exclude-glob insights.json --exclude-glob authors.json --exclude-glob assessments.json --exclude-glob s3_config.php --exclude-glob .s3_usage.json --exclude-glob .s3_uploads.json --exclude-glob \".uploads/\" --exclude-glob \".git/\" --exclude-glob \".backups/\" --exclude-glob \".store/\" --exclude-glob \"seo-cache/\" --exclude-glob \".kilo/\" --exclude-glob \"scripts/\" --exclude-glob \"terpadu/\" --exclude-glob \".crush/\" --exclude-glob \".freebuff/\" \"$FTP_ROOT\" \"$REPO_DIR\""
+    echo "mirror --no-perms --only-newer --exclude-glob data.json --exclude-glob default.json --exclude-glob insights.json --exclude-glob authors.json --exclude-glob assessments.json --exclude-glob s3_config.php --exclude-glob .s3_usage.json --exclude-glob .s3_uploads.json --exclude-glob \".uploads/\" --exclude-glob \".git/\" --exclude-glob \".backups/\" --exclude-glob \".store/\" --exclude-glob \"seo-cache/\" --exclude-glob \".kilo/\" --exclude-glob \"scripts/\" --exclude-glob \"terpadu/\" --exclude-glob \"docs/\" --exclude-glob \".crush/\" --exclude-glob \".freebuff/\" \"$FTP_ROOT\" \"$REPO_DIR\""
     echo "bye"
   } > "$script"
   if [ "$DRY_RUN" = 1 ]; then warn "[dry-run] skrip lftp (fetch):"; sed 's/^/    /' "$script"; rm -f "$script"; return; fi

@@ -129,28 +129,56 @@ class ReportRepository {
     /**
      * Unduh & dekripsi satu laporan lengkap berdasarkan ID.
      */
+    private static function cacheFilePath(string $id): string {
+        $safeId = preg_replace('/[^a-zA-Z0-9._-]/', '_', $id);
+        return Config::getSecureDir() . '/cache/laporan/' . $safeId . '.enc';
+    }
+
     public static function load(string $id): ?array {
         $pointer = Storage::findPointer('laporan', $id);
         if (!$pointer || empty($pointer['s3_path']) || empty($pointer['crypto'])) {
             return null;
         }
 
-        $s3 = new S3Client();
-        $raw = $s3->getObject((string)$pointer['s3_path']);
-        if ($raw === null) {
-            return null;
+        $cachePath = self::cacheFilePath($id);
+        $report = null;
+        if (is_file($cachePath)) {
+            $cachedRaw = @file_get_contents($cachePath);
+            if (is_string($cachedRaw) && $cachedRaw !== '') {
+                $report = Crypto::decryptData(
+                    $cachedRaw,
+                    (string)($pointer['crypto']['key'] ?? ''),
+                    (string)($pointer['crypto']['iv'] ?? ''),
+                    (string)($pointer['crypto']['tag'] ?? ''),
+                    true
+                );
+            }
         }
 
-        $report = Crypto::decryptData(
-            $raw,
-            (string)($pointer['crypto']['key'] ?? ''),
-            (string)($pointer['crypto']['iv'] ?? ''),
-            (string)($pointer['crypto']['tag'] ?? ''),
-            true
-        );
-
         if (!is_array($report)) {
-            return null;
+            $s3 = new S3Client();
+            $raw = $s3->getObject((string)$pointer['s3_path']);
+            if ($raw === null) {
+                return null;
+            }
+
+            $report = Crypto::decryptData(
+                $raw,
+                (string)($pointer['crypto']['key'] ?? ''),
+                (string)($pointer['crypto']['iv'] ?? ''),
+                (string)($pointer['crypto']['tag'] ?? ''),
+                true
+            );
+
+            if (!is_array($report)) {
+                return null;
+            }
+
+            $cacheDir = dirname($cachePath);
+            if (!is_dir($cacheDir)) {
+                @mkdir($cacheDir, 0755, true);
+            }
+            @file_put_contents($cachePath, $raw, LOCK_EX);
         }
 
         $report['id'] = $report['id'] ?? $id;
@@ -222,6 +250,7 @@ class ReportRepository {
         $s3->putObject($ogPath, json_encode($ogMeta, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), 'application/json', true);
 
         // 3. Perbarui pointer lokal
+        @unlink(self::cacheFilePath($id));
         return Storage::savePointer('laporan', [
             'id' => $id,
             'tim_id' => (string)($report['tim_id'] ?? ($pointer['tim_id'] ?? '')),
@@ -249,6 +278,7 @@ class ReportRepository {
      * Hapus satu laporan beserta objek S3-nya.
      */
     public static function delete(string $id): bool {
+        @unlink(self::cacheFilePath($id));
         $pointer = Storage::findPointer('laporan', $id);
         if (!$pointer) {
             return false;
@@ -360,7 +390,19 @@ class ReportRepository {
             $recap['teams'][$teamKey]['absen'] += $absen;
         }
 
-        uasort($recap['teams'], static fn(array $a, array $b): int => strcmp($a['nama_tim'], $b['nama_tim']));
+        uasort($recap['teams'], static function (array $a, array $b): int {
+            $cmpCount = ($b['laporan'] <=> $a['laporan']);
+            if ($cmpCount !== 0) {
+                return $cmpCount;
+            }
+            $rateA = self::attendanceRate((int)$a['hadir'], (int)$a['izin'], (int)$a['absen']);
+            $rateB = self::attendanceRate((int)$b['hadir'], (int)$b['izin'], (int)$b['absen']);
+            $cmpRate = ($rateB <=> $rateA);
+            if ($cmpRate !== 0) {
+                return $cmpRate;
+            }
+            return strcmp($a['nama_tim'], $b['nama_tim']);
+        });
 
         return $recap;
     }

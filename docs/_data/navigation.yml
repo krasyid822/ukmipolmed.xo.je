@@ -1,0 +1,27 @@
+- group: "Mulai"
+  items:
+    - title: "Beranda Dokumentasi"
+      url: "/"
+    - title: "Arsitektur & URL Bersih"
+      url: "/panduan/arsitektur-sistem/"
+
+- group: "Panduan Pengguna"
+  items:
+    - title: "Pengguna Umum"
+      url: "/panduan/pengguna-umum/"
+    - title: "Modul Mentoring (MAI)"
+      url: "/panduan/mentoring/"
+    - title: "Lapor Bug & Masukan"
+      url: "/panduan/lapor-bug/"
+
+- group: "Panduan Pengurus & Admin"
+  items:
+    - title: "Panel Admin"
+      url: "/panduan/admin-dashboard/"
+    - title: "Mode Akses Tinggi"
+      url: "/panduan/mode-akses-tinggi/"
+
+- group: "Bantuan"
+  items:
+    - title: "Pertanyaan Umum (FAQ)"
+      url: "/panduan/faq/"

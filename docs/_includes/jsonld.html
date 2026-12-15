@@ -1,0 +1,64 @@
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": "https://ukmipolmed.my.id/#organization",
+      "name": "UKMI Politeknik Negeri Medan",
+      "url": "https://ukmipolmed.my.id",
+      "sameAs": [
+        "https://ukmipolmed.my.id",
+        "https://docs.ukmipolmed.my.id"
+      ]
+    },
+    {% if page.url == "/" or page.schema_type == "WebSite" %}
+    {
+      "@type": "WebSite",
+      "@id": "https://docs.ukmipolmed.my.id/#website",
+      "url": "https://docs.ukmipolmed.my.id/",
+      "name": {{ site.title | jsonify }},
+      "description": {{ site.description | jsonify }},
+      "inLanguage": "id",
+      "publisher": {
+        "@id": "https://ukmipolmed.my.id/#organization"
+      }
+    }
+    {% else %}
+    {
+      "@type": {{ page.schema_type | default: "TechArticle" | jsonify }},
+      "headline": {{ page.title | jsonify }},
+      "description": {{ page.description | default: site.description | jsonify }},
+      "url": {{ page.url | absolute_url | jsonify }},
+      "inLanguage": "id",
+      {% if page.last_modified_at %}
+      "dateModified": {{ page.last_modified_at | date_to_xmlschema | jsonify }},
+      {% endif %}
+      "author": {
+        "@id": "https://ukmipolmed.my.id/#organization"
+      },
+      "publisher": {
+        "@id": "https://ukmipolmed.my.id/#organization"
+      }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "Beranda",
+          "item": "https://docs.ukmipolmed.my.id/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": {{ page.title | jsonify }},
+          "item": {{ page.url | absolute_url | jsonify }}
+        }
+      ]
+    }
+    {% endif %}
+  ]
+}
+</script>

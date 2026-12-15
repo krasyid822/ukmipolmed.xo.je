@@ -1,0 +1,14 @@
+# Dokumentasi UKMI Polmed
+
+> Pusat dokumentasi dan manual book resmi penggunaan website terpadu UKMI Politeknik Negeri Medan (https://ukmipolmed.my.id).
+
+## Daftar Halaman Kanonik
+
+- [Beranda Dokumentasi](https://docs.ukmipolmed.my.id/): Ringkasan panduan, daftar topik utama, dan pintasan navigasi keyboard.
+- [Arsitektur & URL Bersih](https://docs.ukmipolmed.my.id/panduan/arsitektur-sistem/): Struktur layanan terpadu, standar URL bersih tanpa .php, dan penanganan error terpusat.
+- [Panduan Pengguna Umum](https://docs.ukmipolmed.my.id/panduan/pengguna-umum/): Cara mengakses beranda, membaca blog, dan menelusuri informasi kegiatan UKMI Polmed.
+- [Panduan Modul Mentoring (MAI)](https://docs.ukmipolmed.my.id/panduan/mentoring/): Alur penggunaan sistem Mentoring Agama Islam di jalur produksi /terpadu/mai/mentoring.
+- [Panduan Panel Admin](https://docs.ukmipolmed.my.id/panduan/admin-dashboard/): Pengelolaan konten, divisi kepengurusan, dan pemantauan insight website.
+- [Mode Akses Tinggi](https://docs.ukmipolmed.my.id/panduan/mode-akses-tinggi/): Langkah verifikasi ulang kata sandi admin untuk kredensial, divisi, dan reset insight.
+- [Lapor Bug & Masukan](https://docs.ukmipolmed.my.id/panduan/lapor-bug/): Cara melaporkan kendala teknis atau mengirim saran melalui /bug-report.
+- [Pertanyaan Umum (FAQ)](https://docs.ukmipolmed.my.id/panduan/faq/): Jawaban ringkas dan tautan rujukan ke halaman panduan kanonik.

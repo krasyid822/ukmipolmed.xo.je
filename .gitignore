@@ -23,3 +23,7 @@
 /.kilo/
 /.my-idea.txt
 terpadu/mentoring-agama-islam/kelola-kelompok-mentoring/.MY-IDEA.txt
+
+# Simulasi S3 lokal untuk localhost
+.local-s3/
+.MY-IDEA.txt
