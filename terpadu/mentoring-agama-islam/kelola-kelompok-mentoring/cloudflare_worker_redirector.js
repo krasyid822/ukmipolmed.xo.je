@@ -3,24 +3,17 @@
  * Cloudflare Worker untuk link preview WhatsApp/Telegram/sosmed dan redirect
  * pengunjung manusia ke halaman laporan di InfinityFree.
  *
- * Mengambil og_meta/<id>.json dan dokumentasi/<id>.webp (atau .jpg) langsung dari Blomp S3
- * menggunakan signed GET (AWS SigV4) agar tidak terblokir JS Bot Challenge
- * InfinityFree maupun blokir GET anonim Blomp.
+ * Mengambil og_meta/<id>.json dan dokumentasi/<id>.webp (atau .jpg) melalui Google Apps Script
+ * (GAS_URL) agar tidak terblokir JS Bot Challenge InfinityFree.
  *
  * Environment Variables / Secrets di Cloudflare Worker:
- *   S3_ACCESS_KEY (wajib)
- *   S3_SECRET_KEY (wajib)
- *   S3_ENDPOINT   (opsional, default: https://storage.blomp.com)
- *   S3_REGION     (opsional, default: us-east-1)
- *   S3_BUCKET     (opsional, default: krasyid822-at-gmail.com)
+ *   GAS_URL       (wajib)
+ *   GAS_SECRET    (wajib)
  *   S3_PREFIX     (opsional, default: ukmipolmed/terpadu/mai/mentoring/)
  *   VIEW_BASE     (opsional, default: https://ukmipolmed.my.id/terpadu/mai/mentoring/view)
  */
 
 const DEFAULTS = {
-    S3_ENDPOINT: "https://storage.blomp.com",
-    S3_REGION: "us-east-1",
-    S3_BUCKET: "krasyid822-at-gmail.com",
     S3_PREFIX: "ukmipolmed/terpadu/mai/mentoring/",
     VIEW_BASE: "https://ukmipolmed.my.id/terpadu/mai/mentoring/view",
     APP_LAPORAN_URL: "https://ukmipolmed.my.id/terpadu/mai/mentoring/?source=pwa",
@@ -473,59 +466,57 @@ async function s3Get(env, relativeKey) {
     return s3GetRaw(env, fullKey);
 }
 
-async function s3GetRaw(env, fullKey) {
-    const accessKey = String(env.S3_ACCESS_KEY || "");
-    const secretKey = String(env.S3_SECRET_KEY || "");
-    if (!accessKey || !secretKey) {
+async function gasGetRaw(env, cleanKey) {
+    const gasUrl = String(env.GAS_URL || "").trim();
+    const gasSecret = String(env.GAS_SECRET || "").trim();
+    if (!gasUrl || !gasSecret || !cleanKey) {
         return null;
     }
 
-    const endpoint = String(env.S3_ENDPOINT || DEFAULTS.S3_ENDPOINT).replace(/\/+$/, "");
-    const region = String(env.S3_REGION || DEFAULTS.S3_REGION);
-    const bucket = String(env.S3_BUCKET || DEFAULTS.S3_BUCKET);
-    const cleanKey = String(fullKey || "").replace(/^\/+/, "");
+    const res = await fetch(gasUrl, {
+        method: "POST",
+        redirect: "follow",
+        signal: typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(15000) : undefined,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+            action: "get",
+            secret: gasSecret,
+            key: cleanKey,
+        }),
+    });
 
-    const parsedEndpoint = new URL(endpoint);
-    const hostHeader = parsedEndpoint.host;
-    const segments = `${bucket}/${cleanKey}`.split("/").filter(Boolean);
-    const canonicalUri = "/" + segments.map((seg) => encodeURIComponent(seg)).join("/");
+    if (!res.ok) {
+        return new Response(null, { status: res.status });
+    }
 
-    const now = new Date();
-    const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
-    const dateStamp = amzDate.slice(0, 8);
+    let data;
+    try {
+        data = await res.json();
+    } catch (_) {
+        return new Response(null, { status: 502 });
+    }
 
-    const canonicalHeaders =
-        `host:${hostHeader}\n` +
-        `x-amz-content-sha256:${EMPTY_SHA256}\n` +
-        `x-amz-date:${amzDate}\n`;
-    const signedHeaders = "host;x-amz-content-sha256;x-amz-date";
+    if (!data || !data.ok || typeof data.content_b64 !== "string") {
+        return new Response(null, { status: 404 });
+    }
 
-    const canonicalRequest =
-        `GET\n${canonicalUri}\n\n${canonicalHeaders}\n${signedHeaders}\n${EMPTY_SHA256}`;
+    const binStr = atob(data.content_b64);
+    const bytes = new Uint8Array(binStr.length);
+    for (let i = 0; i < binStr.length; i++) {
+        bytes[i] = binStr.charCodeAt(i);
+    }
 
-    const credentialScope = `${dateStamp}/${region}/s3/aws4_request`;
-    const canonicalHash = await sha256Hex(canonicalRequest);
-    const stringToSign = `AWS4-HMAC-SHA256\n${amzDate}\n${credentialScope}\n${canonicalHash}`;
-
-    const kDate = await hmacSha256(encodeUtf8("AWS4" + secretKey), dateStamp);
-    const kRegion = await hmacSha256(kDate, region);
-    const kService = await hmacSha256(kRegion, "s3");
-    const kSigning = await hmacSha256(kService, "aws4_request");
-    const signature = toHex(await hmacSha256(kSigning, stringToSign));
-
-    const authorization =
-        `AWS4-HMAC-SHA256 Credential=${accessKey}/${credentialScope}, ` +
-        `SignedHeaders=${signedHeaders}, Signature=${signature}`;
-
-    return fetch(`${endpoint}${canonicalUri}`, {
-        method: "GET",
-        signal: typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(10000) : undefined,
+    return new Response(bytes, {
+        status: 200,
         headers: {
-            "x-amz-content-sha256": EMPTY_SHA256,
-            "x-amz-date": amzDate,
-            "Authorization": authorization,
+            "Content-Type": String(data.mime || "application/octet-stream"),
         },
     });
+}
+
+async function s3GetRaw(env, fullKey) {
+    const cleanKey = String(fullKey || "").replace(/^\/+/, "");
+    return gasGetRaw(env, cleanKey);
 }
 
 function encodeUtf8(str) {

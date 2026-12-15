@@ -171,6 +171,11 @@ ErrorDocument 504 /error?code=Server%20hulu%20kelamaan%20bales%20(504)
     Require all denied
 </Files>
 
+# storage_config.php, storage_index.json, storage_mirror_queue.json — kredensial & index storage
+<FilesMatch "^(storage_config\.php|storage_index\.json|storage_mirror_queue\.json|\.storage_mirror_last_sync)$">
+    Require all denied
+</FilesMatch>
+
 # .hosting_usage.json — cache scan pemakaian storage hosting, jangan diekspos
 <Files ".hosting_usage.json">
     Require all denied

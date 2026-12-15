@@ -1,0 +1,169 @@
+name: Hourly Site Audit
+
+on:
+  schedule:
+    - cron: '0 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: hourly-site-audit
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Playwright & Chromium
+        run: |
+          npm install --no-save playwright
+          npx playwright install chromium
+
+      - name: Run site audit
+        id: audit_run
+        continue-on-error: true
+        run: node scripts/site-audit.mjs
+
+      - name: Run auto-remediation & recheck on failure
+        id: autofix_run
+        if: steps.audit_run.outcome == 'failure'
+        continue-on-error: true
+        run: node scripts/audit-autofix.mjs
+
+      - name: Upload audit artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: audit-artifacts-${{ github.run_number }}
+          path: audit-artifacts/
+          retention-days: 14
+
+      - name: Manage GitHub Issue for audit status
+        if: always()
+        id: issue_sync
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+
+            const labelName = 'automated-audit';
+            try {
+              await github.rest.issues.getLabel({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                name: labelName,
+              });
+            } catch (err) {
+              if (err.status === 404) {
+                await github.rest.issues.createLabel({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  name: labelName,
+                  color: 'd93f0b',
+                  description: 'Issue otomatis dari Hourly Site Audit',
+                });
+              }
+            }
+
+            const summaryPath = path.resolve('audit-artifacts/audit-summary.md');
+            const reportPath = path.resolve('audit-artifacts/audit-report.json');
+            const autofixPath = path.resolve('audit-artifacts/autofix-report.json');
+
+            const summaryMd = fs.existsSync(summaryPath)
+              ? fs.readFileSync(summaryPath, 'utf8')
+              : 'Ringkasan audit tidak tersedia.';
+            const report = fs.existsSync(reportPath)
+              ? JSON.parse(fs.readFileSync(reportPath, 'utf8'))
+              : { ok: false };
+            const autofix = fs.existsSync(autofixPath)
+              ? JSON.parse(fs.readFileSync(autofixPath, 'utf8'))
+              : null;
+
+            const auditPassed =
+              '${{ steps.audit_run.outcome }}' === 'success' ||
+              ('${{ steps.autofix_run.outcome }}' === 'success' && report.ok === true);
+
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+
+            const { data: openIssues } = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: 'open',
+              labels: labelName,
+              per_page: 20,
+            });
+
+            if (!auditPassed) {
+              let autofixSection = '';
+              if (autofix) {
+                autofixSection = [
+                  '',
+                  '### Diagnostik & Auto-Remediation',
+                  ...(autofix.actions || []).map((a) => `- ${a}`),
+                  '',
+                ].join('\n');
+              }
+
+              const body = [
+                summaryMd,
+                autofixSection,
+                `**Workflow Run:** ${runUrl}`,
+              ].join('\n');
+
+              if (openIssues.length > 0) {
+                const targetIssue = openIssues[0];
+                await github.rest.issues.createComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: targetIssue.number,
+                  body: `### Update Audit Per Jam (Masih Gagal)\n\n${body}`,
+                });
+              } else {
+                await github.rest.issues.create({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  title: '[Audit Otomatis] Gangguan terdeteksi pada ukmipolmed.my.id',
+                  body,
+                  labels: [labelName, 'bug'],
+                });
+              }
+              core.setOutput('final_status', 'failed');
+            } else {
+              if (openIssues.length > 0) {
+                for (const issue of openIssues) {
+                  await github.rest.issues.createComment({
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    issue_number: issue.number,
+                    body: `✅ **Pemulihan Terdeteksi**\n\nSeluruh halaman krusial dan form kembali normal pada pemeriksaan terbaru.\n\n**Workflow Run:** ${runUrl}`,
+                  });
+                  await github.rest.issues.update({
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    issue_number: issue.number,
+                    state: 'closed',
+                  });
+                }
+              }
+              core.setOutput('final_status', 'passed');
+            }
+
+      - name: Fail workflow if site audit failed
+        if: steps.issue_sync.outputs.final_status == 'failed'
+        run: |
+          echo "Site audit gagal. Silakan periksa GitHub Issue atau artifacts."
+          exit 1

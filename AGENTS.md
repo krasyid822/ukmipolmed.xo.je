@@ -72,6 +72,15 @@ Prinsip ini bersifat **PERMANEN** dan tidak boleh dihapus/direset.
   - Perbarui `CACHE_VERSION` dan daftar aset di `sw.js` apabila aset tersebut di-cache oleh Service Worker.
 - Bersamaan dengan cache-busting, **WAJIB** menjalankan pemeriksaan kelengkapan file di server FTP (`/ukmipolmed.xo.je/htdocs/`) dan memastikan seluruh file baru maupun yang diubah sudah terdaftar di skrip sinkronisasi (`syn.sh`) agar tidak ada file yang tertinggal saat upload.
 
+## PRINSIP PERMANEN — PEMBARUAN SEGERA DOKUMENTASI (`/docs`)
+
+- Setiap perubahan pada kode, fitur, alur penggunaan, arsitektur, konfigurasi, URL/endpoint, istilah, atau perilaku sistem yang memengaruhi informasi yang disampaikan di folder `/docs` **WAJIB segera diperbarui** pada kesempatan yang sama (tidak ditunda).
+- Pembaruan dokumentasi wajib mematuhi ketentuan di `docs/AGENTS.md`:
+  - Perbarui halaman kanonik `.md` terkait di `/docs` (prinsip *Single Source of Truth*: 1 topik = 1 halaman kanonik, tanpa duplikasi).
+  - Perbarui *front matter* `last_modified_at` pada setiap halaman dokumentasi yang diubah.
+  - Jika ada penambahan, penghapusan, atau perubahan struktur/judul topik, turut perbarui navigasi (`docs/_data/navigation.yml`) dan indeks ramah-LLM (`docs/llms.txt`).
+- Pastikan folder `/docs` tetap dikecualikan dari upload FTP produksi (`syn.sh`) karena publikasi dokumentasi ditangani oleh GitHub Pages (`https://docs.ukmipolmed.my.id`).
+
 ## Rujukan
 - Detail audit & temuan lengkap: `TEMUAN.TXT`
 - Panduan konsep SEO (AEO, GEO, longtail, schema, E-E-A-T, content silo,

@@ -1,0 +1,56 @@
+<?php
+/**
+ * storage_config.php.example — Template konfigurasi Telegram Primary + Google Drive Hybrid Mirror.
+ *
+ * Salin file ini menjadi `storage_config.php` lalu isi kredensial Anda.
+ * JANGAN commit `storage_config.php` ke repository.
+ */
+
+return [
+    // Driver aktif: 'telegram' (primary Telegram + mirror GDrive)
+    'driver' => 'telegram',
+
+    'telegram' => [
+        // Token dari @BotFather
+        'bot_token' => '',
+        // ID Private Channel / Group (contoh: '-1001234567890')
+        'chat_id' => '',
+        'api_base' => 'https://api.telegram.org',
+        // Batas maksimal ukuran file untuk Bot API getFile (20 MB)
+        'max_file_bytes' => 20971520,
+        'timeout' => 20,
+    ],
+
+    'gdrive' => [
+        // Aktifkan mirror ke Google Drive via Google Apps Script Web App
+        'enabled' => true,
+        // URL Web App hasil deploy dari scripts/gdrive_mirror_gas.gs
+        'gas_url' => '',
+        // Harus sama persis dengan MIRROR_SECRET di scripts/gdrive_mirror_gas.gs
+        'gas_secret' => '',
+        'timeout' => 25,
+        // Batas batch sinkronisasi antrean media/file non-kritis
+        'mirror_batch_size' => 5,
+        'mirror_batch_max_bytes' => 4194304, // 4 MB per batch
+        // Auto-sync lazy di PHP (tanpa cron eksternal, jalan setelah respons HTTP selesai)
+        'auto_sync_enabled' => true,
+        'auto_sync_interval_sec' => 300, // minimal jeda 5 menit antar sync
+        'auto_sync_max_items' => 2,
+        'auto_sync_max_bytes' => 2097152, // 2 MB per siklus auto-sync
+        'auto_sync_state_path' => __DIR__ . '/.storage_mirror_last_sync',
+        // Pola key yang dianggap kritis (langsung diamankan ke GDrive saat write)
+        'critical_patterns' => [
+            'ukmipolmed/data/',
+            'ukmipolmed/data_json/',
+            'master_json/',
+            'laporan_json/',
+            'pointer',
+            '.json',
+            '.gz',
+            '.enc',
+        ],
+    ],
+
+    'index_path' => __DIR__ . '/storage_index.json',
+    'queue_path' => __DIR__ . '/storage_mirror_queue.json',
+];

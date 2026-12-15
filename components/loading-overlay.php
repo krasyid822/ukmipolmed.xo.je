@@ -10,7 +10,7 @@ if (!defined('UKMI_LOADING_OVERLAY')) {
 	$statusCheckUrl = (string) ($cfg['statusCheckUrl'] ?? '');
 	$cssHref = (string) ($cfg['cssHref'] ?? '/components/loading-overlay.css');
 	if (strpos($cssHref, '?') === false) {
-		$cssHref .= '?v=3';
+		$cssHref .= '?v=5';
 	}
 	?>
 <style>
@@ -268,6 +268,7 @@ if (!defined('UKMI_LOADING_OVERLAY')) {
 	}
 
 	function hide() {
+		activeOverride = false;
 		if (done) return;
 		done = true;
 		clearTimers();
@@ -333,15 +334,6 @@ if (!defined('UKMI_LOADING_OVERLAY')) {
 		window.addEventListener('pageshow', function (event) {
 			if (event.persisted && typeof window.ukmiHideLoadingOverlay === 'function') {
 				window.ukmiHideLoadingOverlay();
-			}
-		});
-
-		window.addEventListener('beforeunload', function () {
-			if (!activeOverride && typeof window.ukmiShowLoadingOverlay === 'function') {
-				window.ukmiShowLoadingOverlay('Memuat ulang halaman, mohon tunggu...', {
-					kind: 'navigation',
-					target: window.location.pathname + window.location.search
-				});
 			}
 		});
 

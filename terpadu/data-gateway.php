@@ -10,6 +10,8 @@ declare(strict_types=1);
 
 namespace Terpadu;
 
+require_once dirname(__DIR__) . '/storage_driver.php';
+
 if (PHP_SAPI !== 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === realpath(__FILE__)) {
     require_once dirname(__DIR__) . '/security_helper.php';
     ukmi_respond_error(403, false, [
@@ -97,6 +99,9 @@ class DataGateway {
      * Pastikan folder terisolasi di S3 tersedia (0-byte directory marker).
      */
     public function ensureIsolatedFolder(?string $subFolder = null): bool {
+        if (!self::isLocalS3Enabled()) {
+            return function_exists('storage_driver_mode') && storage_driver_mode() === 'telegram';
+        }
         $targetKey = $this->prefix;
         if ($subFolder !== null && trim($subFolder, "/\\ \t\n\r\0\x0B") !== '') {
             $cleanSub = self::sanitizePath($subFolder, 'subFolder');
@@ -120,6 +125,20 @@ class DataGateway {
      */
     public function putObject(string $relativeKey, string $body, string $contentType = 'application/octet-stream', bool $isPublic = false): bool {
         $fullKey = $this->getFullKey($relativeKey);
+        if (!self::isLocalS3Enabled()) {
+            if (!function_exists('storage_driver_mode') || storage_driver_mode() !== 'telegram') {
+                $this->lastError = ['code' => 0, 'error' => 'storage_unavailable'];
+                return false;
+            }
+            $debug = null;
+            $ok = storage_put($fullKey, $body, $contentType, $debug);
+            if (!$ok) {
+                $this->lastError = ['code' => 502, 'error' => is_array($debug) ? (string)($debug['error'] ?? 'telegram_put_failed') : 'telegram_put_failed'];
+            } else {
+                $this->lastError = ['code' => 200, 'error' => ''];
+            }
+            return $ok;
+        }
         $headers = ['content-type' => $contentType];
         if ($isPublic) {
             $headers['x-amz-acl'] = 'public-read';
@@ -133,7 +152,15 @@ class DataGateway {
      * Download objek dari Blomp S3 (signed GET). Null bila gagal.
      */
     public function getObject(string $relativeKey): ?string {
-        $res = $this->request('GET', $this->getFullKey($relativeKey), [], '');
+        $fullKey = $this->getFullKey($relativeKey);
+        if (!self::isLocalS3Enabled()) {
+            if (!function_exists('storage_driver_mode') || storage_driver_mode() !== 'telegram') {
+                return null;
+            }
+            $res = storage_get($fullKey);
+            return (is_array($res) && isset($res['body'])) ? (string)$res['body'] : null;
+        }
+        $res = $this->request('GET', $fullKey, [], '');
         if ($res['code'] >= 200 && $res['code'] < 300) {
             return $res['body'];
         }
@@ -144,7 +171,15 @@ class DataGateway {
      * Ambil ukuran objek (bytes) via HEAD request tanpa mengunduh isi.
      */
     public function getObjectSize(string $relativeKey): ?int {
-        $res = $this->request('HEAD', $this->getFullKey($relativeKey), [], '');
+        $fullKey = $this->getFullKey($relativeKey);
+        if (!self::isLocalS3Enabled()) {
+            if (!function_exists('storage_driver_mode') || storage_driver_mode() !== 'telegram') {
+                return null;
+            }
+            $meta = storage_head($fullKey);
+            return is_array($meta) && isset($meta['size']) ? (int)$meta['size'] : null;
+        }
+        $res = $this->request('HEAD', $fullKey, [], '');
         if ($res['code'] >= 200 && $res['code'] < 300 && ($res['content_length'] ?? -1) >= 0) {
             return (int)$res['content_length'];
         }
@@ -155,7 +190,11 @@ class DataGateway {
      * Cek apakah objek ada di S3 via HEAD request.
      */
     public function exists(string $relativeKey): bool {
-        $res = $this->request('HEAD', $this->getFullKey($relativeKey), [], '');
+        $fullKey = $this->getFullKey($relativeKey);
+        if (!self::isLocalS3Enabled()) {
+            return function_exists('storage_driver_mode') && storage_driver_mode() === 'telegram' && storage_head($fullKey) !== null;
+        }
+        $res = $this->request('HEAD', $fullKey, [], '');
         return $res['code'] >= 200 && $res['code'] < 300;
     }
 
@@ -163,7 +202,11 @@ class DataGateway {
      * Hapus objek dari Blomp S3 (signed DELETE).
      */
     public function deleteObject(string $relativeKey): bool {
-        $res = $this->request('DELETE', $this->getFullKey($relativeKey), [], '');
+        $fullKey = $this->getFullKey($relativeKey);
+        if (!self::isLocalS3Enabled()) {
+            return function_exists('storage_driver_mode') && storage_driver_mode() === 'telegram' && storage_delete($fullKey);
+        }
+        $res = $this->request('DELETE', $fullKey, [], '');
         return ($res['code'] >= 200 && $res['code'] < 300) || $res['code'] === 404;
     }
 
@@ -397,18 +440,6 @@ class DataGateway {
     }
 
     public static function getBlompStatus(int $maxAgeSeconds = 300): ?array {
-        $file = self::blompStatusFile();
-        if (!is_file($file)) {
-            return null;
-        }
-        $raw = @file_get_contents($file);
-        if (!is_string($raw) || $raw === '') {
-            return null;
-        }
-        $data = json_decode($raw, true);
-        if (!is_array($data) || (time() - (int)($data['at'] ?? 0)) > $maxAgeSeconds) {
-            return null;
-        }
-        return $data;
+        return null;
     }
 }

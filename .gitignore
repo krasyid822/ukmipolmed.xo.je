@@ -5,6 +5,10 @@
 /authors.json
 /assessments.json
 /s3_config.php
+/storage_config.php
+/storage_index.json
+/storage_mirror_queue.json
+/.storage_mirror_last_sync
 /.s3_usage.json
 /.s3_uploads.json
 /.hosting_usage.json

@@ -37,3 +37,7 @@
 ## 7. Proteksi Server FTP
 - Folder `/docs` **dilarang keras terupload ke server FTP produksi** (`/ukmipolmed.xo.je/htdocs/`).
 - Pastikan folder `/docs` dikecualikan secara eksplisit di skrip sinkronisasi (`syn.sh`) karena publikasi dokumentasi sepenuhnya ditangani oleh GitHub Pages.
+
+## 8. Sinkronisasi & Pembaruan Segera
+- Setiap perubahan pada aplikasi utama yang memengaruhi informasi yang disampaikan di `/docs` (alur penggunaan, fitur, URL/endpoint, istilah, arsitektur, atau konfigurasi) **wajib segera diikuti pembaruan dokumentasi** pada kesempatan yang sama.
+- Setiap pembaruan halaman `.md` wajib turut memperbarui `last_modified_at`, serta menyinkronkan `_data/navigation.yml` dan `llms.txt` apabila terdapat penambahan, penghapusan, atau perubahan struktur/judul halaman.

@@ -3,6 +3,7 @@
 // Fokus: PUT Object dengan ACL public-read. Tanpa SDK/Composer.
 
 require_once __DIR__ . '/seo_cache.php';
+require_once __DIR__ . '/storage_driver.php';
 
 function s3_config()
 {
@@ -15,9 +16,57 @@ function s3_config()
     return $c;
 }
 
+function s3_is_local_mode(): bool
+{
+    $env = getenv('UKMI_LOCAL_S3');
+    if ($env === '1') {
+        return true;
+    }
+    if ($env === '0') {
+        return false;
+    }
+    return PHP_SAPI === 'cli-server';
+}
+
+function s3_local_bucket_dir(): string
+{
+    $cfg = s3_config();
+    $bucket = is_array($cfg) ? (string) ($cfg['bucket'] ?? '') : '';
+    $bucketDir = $bucket !== '' ? preg_replace('/[^a-zA-Z0-9._-]/', '_', $bucket) : 'default';
+    return __DIR__ . '/.local-s3/' . $bucketDir;
+}
+
+function s3_local_object_path(string $key): ?string
+{
+    if (strpos($key, "\0") !== false) {
+        return null;
+    }
+    $clean = trim(str_replace('\\', '/', $key), '/');
+    if ($clean === '') {
+        return null;
+    }
+    $segments = [];
+    foreach (explode('/', $clean) as $seg) {
+        if ($seg === '' || $seg === '.') {
+            continue;
+        }
+        if ($seg === '..') {
+            return null;
+        }
+        $segments[] = $seg;
+    }
+    if (empty($segments)) {
+        return null;
+    }
+    return s3_local_bucket_dir() . '/' . implode('/', $segments);
+}
+
 function s3_available()
 {
-    return function_exists('curl_init') && function_exists('hash_hmac') && s3_config() !== null;
+    if (s3_is_local_mode()) {
+        return true;
+    }
+    return function_exists('storage_driver_mode') && storage_driver_mode() === 'telegram' && function_exists('curl_init');
 }
 
 function s3_prefix()
@@ -77,7 +126,25 @@ function s3_ext_for_mime($mime)
 // GET objek via SigV4 (signed). Return ['code'=>int,'body'=>string|null].
 function s3_get_object($key)
 {
-    if (!s3_available()) return ['code' => 0, 'body' => null];
+    if (s3_is_local_mode()) {
+        $path = s3_local_object_path((string) $key);
+        if ($path === null || !is_file($path)) {
+            return ['code' => 404, 'body' => null];
+        }
+        $raw = @file_get_contents($path);
+        if (!is_string($raw)) {
+            return ['code' => 500, 'body' => null];
+        }
+        return ['code' => 200, 'body' => $raw];
+    }
+    if (function_exists('storage_driver_mode') && storage_driver_mode() === 'telegram') {
+        $res = storage_get((string) $key);
+        if (is_array($res) && isset($res['body'])) {
+            return ['code' => 200, 'body' => $res['body']];
+        }
+        return ['code' => 404, 'body' => null];
+    }
+    return ['code' => 0, 'body' => null];
     $cfg = s3_config();
     $endpoint = rtrim((string) $cfg['endpoint'], '/');
     $scheme = parse_url($endpoint, PHP_URL_SCHEME) ?: 'https';
@@ -134,7 +201,24 @@ function s3_get_object($key)
 // Hapus objek (signed DELETE). Return true jika 2xx atau 404.
 function s3_delete_object($key)
 {
-    if (!s3_available()) return false;
+    if (s3_is_local_mode()) {
+        $path = s3_local_object_path((string) $key);
+        if ($path !== null && is_file($path)) {
+            @unlink($path);
+        }
+        if (strpos((string) $key, s3_prefix() . 'uploads/') === 0) {
+            s3_uploads_cache_invalidate();
+        }
+        return true;
+    }
+    if (function_exists('storage_driver_mode') && storage_driver_mode() === 'telegram') {
+        $ok = storage_delete((string) $key);
+        if ($ok && strpos((string) $key, s3_prefix() . 'uploads/') === 0) {
+            s3_uploads_cache_invalidate();
+        }
+        return $ok;
+    }
+    return false;
     $cfg = s3_config();
     $endpoint = rtrim((string) $cfg['endpoint'], '/');
     $scheme = parse_url($endpoint, PHP_URL_SCHEME) ?: 'https';
@@ -194,6 +278,18 @@ function s3_put_binary($bin, $key, $mime = 'application/octet-stream', &$debug =
     if (!s3_available()) return null;
     if ($bin === '' || $bin === null) return null;
 
+    if (!s3_is_local_mode() && function_exists('storage_driver_mode') && storage_driver_mode() === 'telegram') {
+        $tgDebug = null;
+        $ok = storage_put((string) $key, (string) $bin, (string) $mime, $tgDebug);
+        if (!$ok) {
+            $debug = ['code' => 502, 'body' => '', 'err' => 'telegram_put_failed', 'detail' => $tgDebug];
+            return null;
+        }
+        s3_usage_add(strlen($bin), 1, $key);
+        $debug = ['code' => 200, 'body' => '', 'err' => '', 'driver' => 'telegram'];
+        return s3_object_url($key);
+    }
+
     $quota = s3_quota_bytes();
     if ($quota > 0) {
         // Saat cache belum ada/basi, satu kali hitung ulang lebih aman daripada
@@ -218,6 +314,30 @@ function s3_put_binary($bin, $key, $mime = 'application/octet-stream', &$debug =
             ];
             return null;
         }
+    }
+
+    if (s3_is_local_mode()) {
+        $path = s3_local_object_path((string) $key);
+        if ($path === null) {
+            $debug = ['code' => 400, 'body' => '', 'err' => 'invalid_local_key', 'local' => true];
+            return null;
+        }
+        $dir = dirname($path);
+        $ok = (is_dir($dir) || @mkdir($dir, 0755, true)) && (@file_put_contents($path, $bin, LOCK_EX) !== false);
+        $debug = [
+            'code' => $ok ? 200 : 500,
+            'body' => '',
+            'err' => $ok ? '' : 'local_s3_write_failed',
+            'local' => true,
+        ];
+        if ($ok) {
+            s3_usage_add(strlen($bin), 1, (string) $key);
+            if (strpos((string) $key, s3_prefix() . 'uploads/') === 0) {
+                s3_uploads_cache_invalidate();
+            }
+            return s3_object_url($key) ?: ('local-s3://' . ltrim((string) $key, '/'));
+        }
+        return null;
     }
 
     $cfg = s3_config();
@@ -389,7 +509,52 @@ function s3_sanitize_svg($svg)
 // Return ['ok'=>bool,'objects'=>[['key'=>string,'size'=>int,'last_modified'=>int]],'error'=>?string].
 function s3_list_objects($prefix = null)
 {
-    if (!s3_available()) return ['ok' => false, 'error' => 's3_unavailable', 'objects' => []];
+    if (s3_is_local_mode()) {
+        $root = s3_local_bucket_dir();
+        if (!is_dir($root)) {
+            return ['ok' => true, 'objects' => [], 'error' => null];
+        }
+        $objects = [];
+        $normPrefix = ($prefix !== null && $prefix !== '') ? ltrim(str_replace('\\', '/', (string) $prefix), '/') : '';
+        $iter = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS)
+        );
+        $rootLen = strlen(rtrim($root, '/\\')) + 1;
+        foreach ($iter as $file) {
+            if (!$file->isFile()) {
+                continue;
+            }
+            $relKey = str_replace('\\', '/', substr($file->getPathname(), $rootLen));
+            if ($normPrefix !== '' && strpos($relKey, $normPrefix) !== 0) {
+                continue;
+            }
+            $objects[] = [
+                'key' => $relKey,
+                'size' => (int) $file->getSize(),
+                'last_modified' => (int) $file->getMTime(),
+            ];
+        }
+        usort($objects, static function ($a, $b) {
+            return strcmp($a['key'], $b['key']);
+        });
+        return ['ok' => true, 'objects' => $objects, 'error' => null];
+    }
+    if (function_exists('storage_driver_mode') && storage_driver_mode() === 'telegram') {
+        $items = storage_list((string) ($prefix ?? ''));
+        $objects = [];
+        foreach ($items as $it) {
+            $objects[] = [
+                'key' => (string) ($it['key'] ?? ''),
+                'size' => (int) ($it['size'] ?? 0),
+                'last_modified' => !empty($it['last_modified']) ? (int) strtotime((string) $it['last_modified']) : 0,
+            ];
+        }
+        usort($objects, static function ($a, $b) {
+            return strcmp($a['key'], $b['key']);
+        });
+        return ['ok' => true, 'objects' => $objects, 'error' => null];
+    }
+    return ['ok' => false, 'error' => 'storage_unavailable', 'objects' => []];
     $cfg = s3_config();
     $endpoint = rtrim((string) $cfg['endpoint'], '/');
     $scheme = parse_url($endpoint, PHP_URL_SCHEME) ?: 'https';
