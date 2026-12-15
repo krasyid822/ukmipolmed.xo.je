@@ -641,9 +641,17 @@ $renderAvatar = function (string $entity, string $id, ?string $path, string $nam
  * Render kolom aksi: satu tombol Pengaturan (ubah biodata, foto, hapus, arsip
  * semuanya tersedia di subhalaman pengaturan).
  */
-$renderActions = function (string $entity, string $editSlug, string $id) use ($basePath): string {
+$renderActions = function (string $entity, string $editSlug, string $id, bool $hasBiometric = false) use ($basePath): string {
     $settingsType = $entity === 'team' ? 'tim' : $entity;
     $settingsUrl = $basePath . 'pengaturan?tipe=' . urlencode($settingsType) . '&id=' . urlencode($id);
+
+    if ($entity === 'mentor' || $entity === 'mentee') {
+        $bioClass = $hasBiometric ? 'bio-on' : 'bio-off';
+        $bioLabel = $hasBiometric ? '● Biometrik' : '○ Biometrik';
+        $bioTitle = $hasBiometric ? 'Biometrik terpasang — klik untuk kelola' : 'Biometrik belum terpasang — klik untuk atur';
+        $bioBtn = '<a class="row-action bio-shortcut ' . $bioClass . '" href="' . htmlspecialchars($settingsUrl . '&open_biometric=1', ENT_QUOTES) . '" title="' . htmlspecialchars($bioTitle, ENT_QUOTES) . '">' . $bioLabel . '</a>';
+        return '<td><div class="row-actions">' . $bioBtn . '<a class="row-action settings" href="' . htmlspecialchars($settingsUrl, ENT_QUOTES) . '">&#9881; Pengaturan</a></div></td>';
+    }
 
     return '<td><a class="row-action settings" href="' . htmlspecialchars($settingsUrl, ENT_QUOTES) . '">&#9881; Pengaturan</a></td>';
 };
@@ -768,6 +776,18 @@ $renderActions = function (string $entity, string $editSlug, string $id) use ($b
         }
         .row-action.edit:hover,
         .row-action.settings:hover { border-color: #38bdf8; color: #38bdf8; }
+        .row-action.bio-shortcut.bio-on {
+            background: rgba(16, 185, 129, 0.14);
+            border-color: #065f46;
+            color: #6ee7b7;
+        }
+        .row-action.bio-shortcut.bio-on:hover { background: rgba(16, 185, 129, 0.24); border-color: #10b981; }
+        .row-action.bio-shortcut.bio-off {
+            background: rgba(148, 163, 184, 0.08);
+            border-color: #334155;
+            color: #94a3b8;
+        }
+        .row-action.bio-shortcut.bio-off:hover { border-color: #38bdf8; color: #38bdf8; }
         .row-action.delete {
             background: rgba(239, 68, 68, 0.12);
             border-color: #7f1d1d;
@@ -1281,13 +1301,20 @@ $renderActions = function (string $entity, string $editSlug, string $id) use ($b
             $mentorById[(string)$mRow['id']] = $mRow;
         }
     }
-    $buildWaUrl = static function (string $rawPhone, string $text): ?string {
+    $normalizeWaDigits = static function (string $rawPhone): ?string {
         $digits = preg_replace('/\D+/', '', $rawPhone);
         if ($digits === '' || $digits === null) {
             return null;
         }
         if (str_starts_with($digits, '0')) {
             $digits = '62' . substr($digits, 1);
+        }
+        return $digits;
+    };
+    $buildWaUrl = static function (string $rawPhone, string $text) use ($normalizeWaDigits): ?string {
+        $digits = $normalizeWaDigits($rawPhone);
+        if ($digits === null) {
+            return null;
         }
         return 'https://wa.me/' . $digits . '?text=' . rawurlencode($text);
     };
@@ -1342,7 +1369,7 @@ $renderActions = function (string $entity, string $editSlug, string $id) use ($b
             "Assalamu'alaikum {$mName}, kami dari tim mentoring ingin menindaklanjuti status Anda ({$st}: {$reason})."
         );
         if ($mWa !== null) {
-            $mActions[] = ['label' => 'Hubungi Mentor', 'url' => $mWa, 'kind' => 'wa'];
+            $mActions[] = ['label' => 'Hubungi Mentor', 'url' => $mWa, 'phone' => $normalizeWaDigits((string)($m['nomor_whatsapp'] ?? '')) ?? '', 'kind' => 'wa'];
         }
         if (in_array($st, ['Tidak Aktif', 'Non-aktif'], true) || $mActions === []) {
             $mActions[] = ['label' => 'Pengaturan', 'url' => $basePath . 'pengaturan?tipe=mentor&id=' . urlencode($mId), 'kind' => 'settings'];
@@ -1402,7 +1429,7 @@ $renderActions = function (string $entity, string $editSlug, string $id) use ($b
                 "Assalamu'alaikum " . (string)($tMentor['nama_lengkap'] ?? 'Mentor') . ", mohon konfirmasi progres laporan kelompok {$tName} ({$st}: {$reason})."
             );
             if ($tWa !== null) {
-                $tActions[] = ['label' => 'Hubungi Mentor', 'url' => $tWa, 'kind' => 'wa'];
+                $tActions[] = ['label' => 'Hubungi Mentor', 'url' => $tWa, 'phone' => $normalizeWaDigits((string)($tMentor['nomor_whatsapp'] ?? '')) ?? '', 'kind' => 'wa'];
             }
         }
         if (in_array($st, ['Tidak Aktif', 'Non-aktif'], true) || $tActions === []) {
@@ -1458,7 +1485,7 @@ $renderActions = function (string $entity, string $editSlug, string $id) use ($b
             "Assalamu'alaikum {$meName}, kami dari tim mentoring ingin menanyakan kabar dan keaktifan Anda ({$st}: {$reason})."
         );
         if ($meWa !== null) {
-            $meActions[] = ['label' => 'Hubungi Mentee', 'url' => $meWa, 'kind' => 'wa'];
+            $meActions[] = ['label' => 'Hubungi Mentee', 'url' => $meWa, 'phone' => $normalizeWaDigits((string)($me['nomor_whatsapp'] ?? '')) ?? '', 'kind' => 'wa'];
         }
         $meMentor = $mentorById[(string)($me['mentor_id'] ?? '')] ?? null;
         if (is_array($meMentor)) {
@@ -1467,7 +1494,7 @@ $renderActions = function (string $entity, string $editSlug, string $id) use ($b
                 "Assalamu'alaikum " . (string)($meMentor['nama_lengkap'] ?? 'Mentor') . ", mohon koordinasi terkait mentee {$meName} ({$st}: {$reason})."
             );
             if ($meMentorWa !== null) {
-                $meActions[] = ['label' => 'Hubungi Mentor', 'url' => $meMentorWa, 'kind' => 'wa'];
+                $meActions[] = ['label' => 'Hubungi Mentor', 'url' => $meMentorWa, 'phone' => $normalizeWaDigits((string)($meMentor['nomor_whatsapp'] ?? '')) ?? '', 'kind' => 'wa'];
             }
         }
         if ($st === 'Tidak Aktif' && !empty($me['tidak_jelas_kabarnya'])) {
@@ -1637,7 +1664,7 @@ $renderActions = function (string $entity, string $editSlug, string $id) use ($b
                         <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
                             <?php foreach ($wItem['actions'] as $act): ?>
                                 <?php if ($act['kind'] === 'wa'): ?>
-                                    <a href="<?= htmlspecialchars($act['url']) ?>" target="_blank" rel="noopener" class="row-action" style="text-decoration: none; background: rgba(16, 185, 129, 0.16); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35);"><?= htmlspecialchars($act['label']) ?></a>
+                                    <a href="<?= htmlspecialchars($act['url']) ?>" target="_blank" rel="noopener" class="row-action" data-wa-contact="<?= htmlspecialchars((string)($act['phone'] ?? '')) ?>" data-desktop-label="<?= htmlspecialchars(str_replace('Hubungi ', 'Salin WA ', $act['label'])) ?>" style="text-decoration: none; background: rgba(16, 185, 129, 0.16); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35);"><?= htmlspecialchars($act['label']) ?></a>
                                 <?php elseif ($act['kind'] === 'report'): ?>
                                     <a href="<?= htmlspecialchars($act['url']) ?>" class="row-action" style="text-decoration: none; background: rgba(99, 102, 241, 0.18); color: #a5b4fc; border: 1px solid rgba(99, 102, 241, 0.4);"><?= htmlspecialchars($act['label']) ?></a>
                                 <?php elseif ($act['kind'] === 'reset_system'): ?>
@@ -1743,7 +1770,7 @@ $renderActions = function (string $entity, string $editSlug, string $id) use ($b
                                 ?>
                                 <td><span class="badge-status <?= $mBadge ?>"><?= htmlspecialchars($mStatus) ?></span></td>
                                 <td><?= htmlspecialchars($m['status_kesibukan']) ?></td>
-                                <?= $renderActions('mentor', 'mentor', $m['id']) ?>
+                                <?= $renderActions('mentor', 'mentor', $m['id'], !empty($m['biometric']['enrolled'])) ?>
                             </tr>
                         <?php endforeach; ?>
                     </tbody>
@@ -1821,7 +1848,7 @@ $renderActions = function (string $entity, string $editSlug, string $id) use ($b
                                 <td><?= htmlspecialchars($me['tim_id'] ?? '-') ?></td>
                                 <td><span class="badge-status <?= $statusBadgeClass ?>"><?= htmlspecialchars($me['status_keaktifan'] ?? 'Aktif') ?></span></td>
                                 <td><?= (int)($me['consecutive_absent'] ?? 0) ?>x</td>
-                                <?= $renderActions('mentee', 'mentee', $me['id']) ?>
+                                <?= $renderActions('mentee', 'mentee', $me['id'], !empty($me['biometric']['enrolled'])) ?>
                             </tr>
                         <?php endforeach; ?>
                     </tbody>
@@ -2530,10 +2557,6 @@ $renderActions = function (string $entity, string $editSlug, string $id) use ($b
             </div>
             <div class="modal-actions">
                 <button type="button" class="modal-btn secondary" onclick="closeBotModal()">Tutup</button>
-                <?php if ($botPendingCount > 0): ?>
-                    <button type="button" class="modal-btn danger" id="bot-clear-btn" onclick="clearBotQueue(this)">Hapus Antrean</button>
-                    <button type="button" class="modal-btn secondary" id="bot-retry-btn" onclick="processBotQueue(this)">Kirim Sekarang</button>
-                <?php endif; ?>
                 <button type="submit" class="modal-btn primary" id="bot-save-btn">Simpan Pengaturan</button>
             </div>
         </form>
@@ -2541,11 +2564,10 @@ $renderActions = function (string $entity, string $editSlug, string $id) use ($b
 </div>
 
 <script src="<?= htmlspecialchars($appBase) ?>public/assets/js/searchable-select.js"></script>
-<script src="<?= htmlspecialchars($appBase) ?>public/assets/js/modal.js?v=4"></script>
+<script src="<?= htmlspecialchars($appBase) ?>public/assets/js/modal.js?v=6"></script>
 <script>
 const BOT_API_SAVE_URL = <?= json_encode($appBase . 'api?action=bot_save_api') ?>;
 const BOT_API_TOGGLE_URL = <?= json_encode($appBase . 'api?action=bot_toggle') ?>;
-const BOT_API_PROCESS_URL = <?= json_encode($appBase . 'api?action=bot_process_queue') ?>;
 const BOT_API_CLEAR_URL = <?= json_encode($appBase . 'api?action=bot_clear_queue') ?>;
 const BOT_CSRF_TOKEN = <?= json_encode(AdminAuth::csrfToken()) ?>;
 const BOT_CHANNELS_DATA = <?= json_encode($botChannels) ?>;
@@ -2734,101 +2756,6 @@ window.addEventListener('pageshow', function (event) {
     }
     syncBotSwitchStates();
 });
-
-async function processBotQueue(btn) {
-    if (btn) {
-        btn.disabled = true;
-        btn.textContent = 'Mengirim...';
-    }
-    showBotFormMessage('Mencoba mengirim seluruh antrean...', 'info');
-    if (typeof window.ukmiShowLoadingOverlay === 'function') {
-        window.ukmiShowLoadingOverlay('Mengirim antrean pesan WhatsApp...');
-    }
-
-    try {
-        const response = await fetch(BOT_API_PROCESS_URL, {
-            method: 'POST',
-            headers: { 'X-CSRF-Token': BOT_CSRF_TOKEN }
-        });
-        const data = await response.json();
-        if (!response.ok || !data.success) {
-            showBotFormMessage(data.message || 'Gagal memproses antrean.', 'error');
-            return;
-        }
-
-        const pending = (data.data && data.data.pending_count) || 0;
-        const sent = (data.data && data.data.sent) || 0;
-        const state = (data.data && data.data.state) || {};
-
-        if (pending === 0) {
-            if (typeof window.Modal !== 'undefined') {
-                await window.Modal.success(sent + ' pesan berhasil dikirim.', 'Antrean Selesai');
-            }
-            reloadMaster();
-            return;
-        }
-
-        if (state.api_invalid) {
-            showBotFormMessage('API masih kedaluwarsa. Masukkan API key baru di atas. ' + pending + ' pesan tetap menunggu.', 'error');
-        } else {
-            showBotFormMessage(sent + ' terkirim, ' + pending + ' masih menunggu jadwal berikutnya.', 'error');
-        }
-    } catch (error) {
-        showBotFormMessage('Tidak dapat menghubungi server. Periksa koneksi lalu coba lagi.', 'error');
-    } finally {
-        if (typeof window.ukmiHideLoadingOverlay === 'function') {
-            window.ukmiHideLoadingOverlay();
-        }
-        if (btn) {
-            btn.disabled = false;
-            btn.textContent = 'Kirim Sekarang';
-        }
-    }
-}
-
-async function clearBotQueue(btn) {
-    if (typeof window.Modal === 'undefined' || typeof window.Modal.confirm !== 'function') {
-        return;
-    }
-    const confirmed = await window.Modal.confirm('Hapus seluruh antrean pengiriman bot? Pesan yang dihapus tidak akan dikirim ulang otomatis.', 'Hapus Antrean Bot');
-    if (!confirmed) return;
-
-    if (btn) {
-        btn.disabled = true;
-        btn.textContent = 'Menghapus...';
-    }
-    showBotFormMessage('Menghapus antrean pengiriman bot...', 'info');
-    if (typeof window.ukmiShowLoadingOverlay === 'function') {
-        window.ukmiShowLoadingOverlay('Menghapus antrean pengiriman bot...');
-    }
-
-    try {
-        const response = await fetch(BOT_API_CLEAR_URL, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': BOT_CSRF_TOKEN },
-            body: JSON.stringify({ _csrf: BOT_CSRF_TOKEN })
-        });
-        const data = await response.json();
-        if (!response.ok || !data.success) {
-            showBotFormMessage(data.message || 'Gagal menghapus antrean.', 'error');
-            return;
-        }
-        if (typeof window.Modal !== 'undefined') {
-            await window.Modal.success(data.message || 'Antrean bot berhasil dihapus.', 'Antrean Dihapus');
-        }
-        reloadMaster();
-    } catch (error) {
-        showBotFormMessage('Tidak dapat menghubungi server. Periksa koneksi lalu coba lagi.', 'error');
-    } finally {
-        if (typeof window.ukmiHideLoadingOverlay === 'function') {
-            window.ukmiHideLoadingOverlay();
-        }
-        if (btn) {
-            btn.disabled = false;
-            btn.textContent = 'Hapus Antrean';
-        }
-    }
-}
 
 async function deleteBotQueueItem(itemId, btn) {
     if (typeof window.Modal === 'undefined' || typeof window.Modal.confirm !== 'function') {
@@ -3298,6 +3225,10 @@ document.addEventListener('DOMContentLoaded', () => {
             form.submit();
         });
     });
+
+    if (window.WaCopyHelper) {
+        window.WaCopyHelper.upgradeDesktopLinks();
+    }
 
 });
 <?php if ($botPendingCount > 0): ?>

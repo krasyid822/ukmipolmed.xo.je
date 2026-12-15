@@ -264,7 +264,7 @@ $h = static fn($value): string => htmlspecialchars((string)$value, ENT_QUOTES);
     </div>
 </div>
 
-<script src="<?= $h($appBase) ?>public/assets/js/modal.js?v=4"></script>
+<script src="<?= $h($appBase) ?>public/assets/js/modal.js?v=6"></script>
 <script src="<?= htmlspecialchars($appBase) ?>public/assets/js/master-form-utils.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {

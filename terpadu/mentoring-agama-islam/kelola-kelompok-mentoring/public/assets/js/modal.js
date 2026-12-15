@@ -184,4 +184,68 @@
             }
         }
     };
+    window.WaCopyHelper = {
+        isDesktop: function () {
+            return Boolean(window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches)
+                && !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+        },
+        copyText: async function (text) {
+            if (navigator.clipboard && window.isSecureContext) {
+                try {
+                    await navigator.clipboard.writeText(text);
+                    return true;
+                } catch (_) {}
+            }
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.setAttribute('readonly', '');
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            let copied = false;
+            try {
+                copied = document.execCommand('copy');
+            } catch (_) {
+                copied = false;
+            }
+            document.body.removeChild(ta);
+            return copied;
+        },
+        upgradeDesktopLinks: function (root) {
+            if (!this.isDesktop()) return;
+            const scope = root || document;
+            scope.querySelectorAll('[data-wa-copy-secondary]').forEach(function (el) {
+                el.style.display = 'none';
+            });
+            const self = this;
+            scope.querySelectorAll('a[data-wa-contact]').forEach(function (el) {
+                const phone = el.getAttribute('data-wa-contact') || '';
+                if (!phone) return;
+                const desktopLabel = el.getAttribute('data-desktop-label') || 'Salin Nomor WA';
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = el.className;
+                if (el.style.cssText) {
+                    btn.style.cssText = el.style.cssText;
+                }
+                btn.style.cursor = 'pointer';
+                btn.setAttribute('title', 'Salin Nomor WhatsApp');
+                btn.setAttribute('data-copy-wa', phone);
+                btn.textContent = desktopLabel;
+                let resetTimer = null;
+                btn.addEventListener('click', async function () {
+                    const copied = await self.copyText(phone);
+                    if (copied) {
+                        btn.textContent = 'Nomor Disalin ✓';
+                        clearTimeout(resetTimer);
+                        resetTimer = setTimeout(function () {
+                            btn.textContent = desktopLabel;
+                        }, 1800);
+                    }
+                });
+                el.replaceWith(btn);
+            });
+        }
+    };
 })();

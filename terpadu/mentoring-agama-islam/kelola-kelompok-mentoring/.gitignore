@@ -3,6 +3,7 @@ storage_secure/
 
 # Berkas pengembangan lokal yang tidak boleh ikut deploy/commit.
 .my-idea.txt
+.MY-IDEA.txt
 clear-cache.php
 run-local.sh
 router.php

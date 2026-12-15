@@ -299,7 +299,7 @@ $formError = match ((string)($_GET['error'] ?? '')) {
 
 <script src="public/assets/js/searchable-select.js?v=5"></script>
 <script src="public/assets/js/image-compressor.js?v=5"></script>
-<script src="public/assets/js/modal.js?v=4"></script>
+<script src="public/assets/js/modal.js?v=6"></script>
 <script src="public/assets/js/biometric.js?v=20261122-1"></script>
 <script src="public/assets/js/pwa-offline.js?v=2"></script>
 <script>

@@ -115,7 +115,7 @@ $h = static fn($value): string => htmlspecialchars((string)$value, ENT_QUOTES);
     </div>
 </div>
 
-<script src="<?= $h($appBase) ?>public/assets/js/modal.js?v=4"></script>
+<script src="<?= $h($appBase) ?>public/assets/js/modal.js?v=6"></script>
 <script src="<?= $h($appBase) ?>public/assets/js/biometric.js?v=20261122-1"></script>
 <script>
 if ('serviceWorker' in navigator) {

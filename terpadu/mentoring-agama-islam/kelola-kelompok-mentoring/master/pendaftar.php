@@ -553,12 +553,12 @@ $err = match ((string)($_GET['error'] ?? '')) {
                 </div>
                 <?php if ($waNumber !== ''): ?>
                     <div style="margin-top: 8px; display: flex; gap: 8px; flex-wrap: wrap;">
-                        <a href="https://wa.me/<?= $h($waNumber) ?>" target="_blank" rel="noopener noreferrer" class="btn-action" style="display:inline-flex; padding: 6px 12px; min-height: 0; font-size: 0.8rem;">
+                        <a href="https://wa.me/<?= $h($waNumber) ?>" target="_blank" rel="noopener noreferrer" data-wa-contact="<?= $h($waNumber) ?>" class="btn-action" style="display:inline-flex; padding: 6px 12px; min-height: 0; font-size: 0.8rem;">
                             Hubungi via WhatsApp &nearr;
                         </a>
-                        <a href="https://api.whatsapp.com/send?phone=<?= $h($waNumber) ?>" data-wa-business="<?= $h($waNumber) ?>" target="_blank" rel="noopener noreferrer" class="btn-action" style="display:inline-flex; padding: 6px 12px; min-height: 0; font-size: 0.8rem;">
-                            WhatsApp Business &nearr;
-                        </a>
+                        <button type="button" class="btn-action" data-copy-wa="<?= $h($waNumber) ?>" data-wa-copy-secondary="1" title="Salin Nomor WhatsApp" aria-label="Salin Nomor WhatsApp" style="display:inline-flex; align-items:center; justify-content:center; padding: 6px 10px; min-height: 0; font-size: 0.8rem;">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                        </button>
                     </div>
                 <?php endif; ?>
             </div>
@@ -744,7 +744,7 @@ $err = match ((string)($_GET['error'] ?? '')) {
 </div>
 
 <script src="<?= $h($appBase) ?>public/assets/js/searchable-select.js"></script>
-<script src="<?= $h($appBase) ?>public/assets/js/modal.js?v=4"></script>
+<script src="<?= $h($appBase) ?>public/assets/js/modal.js?v=6"></script>
 <script src="<?= htmlspecialchars($appBase) ?>public/assets/js/master-form-utils.js"></script>
 <script>
 function openRejectModal() {
@@ -775,20 +775,32 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     if (typeof initConfirmForms === 'function') initConfirmForms();
 
-    document.querySelectorAll('a[data-wa-business]').forEach((link) => {
-        link.addEventListener('click', (event) => {
-            if (!/Android/i.test(navigator.userAgent)) {
-                return;
+    document.querySelectorAll('button[data-copy-wa]').forEach((btn) => {
+        const defaultIcon = btn.innerHTML;
+        const checkIcon = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#4ade80" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+        let resetTimer = null;
+
+        btn.addEventListener('click', async () => {
+            const phone = btn.getAttribute('data-copy-wa') || '';
+            if (!phone) return;
+
+            const copied = window.WaCopyHelper ? await window.WaCopyHelper.copyText(phone) : false;
+
+            if (copied) {
+                btn.innerHTML = checkIcon;
+                btn.setAttribute('title', 'Tersalin!');
+                clearTimeout(resetTimer);
+                resetTimer = setTimeout(() => {
+                    btn.innerHTML = defaultIcon;
+                    btn.setAttribute('title', 'Salin Nomor WhatsApp');
+                }, 1800);
             }
-            const phone = link.getAttribute('data-wa-business') || '';
-            if (!phone) {
-                return;
-            }
-            event.preventDefault();
-            const fallbackUrl = 'https://api.whatsapp.com/send?phone=' + encodeURIComponent(phone);
-            window.location.href = `intent://send?phone=${encodeURIComponent(phone)}#Intent;scheme=whatsapp;package=com.whatsapp.w4b;S.browser_fallback_url=${encodeURIComponent(fallbackUrl)};end`;
         });
     });
+
+    if (window.WaCopyHelper) {
+        window.WaCopyHelper.upgradeDesktopLinks();
+    }
 
     document.querySelectorAll('select.form-control').forEach(el => {
         if (typeof initSearchableSelect === 'function') initSearchableSelect(el);

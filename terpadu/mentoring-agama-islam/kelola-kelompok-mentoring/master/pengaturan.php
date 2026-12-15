@@ -271,13 +271,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $isSingle) {
         exit;
     }
 
-    if ($action === 'reset_biometric' && in_array($tipe, ['mentor', 'mentee'], true)) {
+    if ($action === 'delete_biometric' && in_array($tipe, ['mentor', 'mentee'], true)) {
         try {
-            $result = Biometric::resetEnrolled($tipe, $focusId);
-            header('Location: ' . $settingsUrl . '&msg=biometric_reset&token=' . urlencode($result['token'])
-                . '&expires_at=' . urlencode($result['expires_at']), true, 303);
+            Biometric::removeEnrolled($tipe, $focusId);
+            header('Location: ' . $settingsUrl . '&open_biometric=1&msg=biometric_deleted', true, 303);
         } catch (\Throwable $e) {
-            header('Location: ' . $settingsUrl . '&error=biometric_reset', true, 303);
+            header('Location: ' . $settingsUrl . '&open_biometric=1&error=biometric_delete', true, 303);
+        }
+        exit;
+    }
+
+    if (in_array($action, ['create_biometric_link', 'reset_biometric'], true) && in_array($tipe, ['mentor', 'mentee'], true)) {
+        try {
+            Biometric::createSetupToken($tipe, $focusId);
+            header('Location: ' . $settingsUrl . '&open_biometric=1&msg=biometric_link_created', true, 303);
+        } catch (\Throwable $e) {
+            header('Location: ' . $settingsUrl . '&open_biometric=1&error=biometric_reset', true, 303);
         }
         exit;
     }
@@ -286,7 +295,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $isSingle) {
         // Batalkan proses pendaftaran: hapus token setup yang belum terpakai
         // agar link yang sudah dibagikan tidak dapat digunakan lagi.
         Biometric::purgeSetupTokens($tipe, $focusId);
-        header('Location: ' . $settingsUrl . '&msg=biometric_cancelled', true, 303);
+        header('Location: ' . $settingsUrl . '&open_biometric=1&msg=biometric_cancelled', true, 303);
         exit;
     }
 }
@@ -345,6 +354,8 @@ $messages = [
     'foto_updated' => 'Foto profil berhasil diperbarui.',
     'deleted' => 'Data berhasil dihapus permanen.',
     'archived' => 'Data berhasil dipindahkan ke Arsip Purna.',
+    'biometric_deleted' => 'Biometrik berhasil dihapus.',
+    'biometric_link_created' => 'Link pendaftaran biometrik berhasil dibuat.',
     'biometric_cancelled' => 'Proses pendaftaran biometrik dibatalkan. Link pendaftaran tidak dapat digunakan lagi.',
 ];
 $successMessage = $messages[(string)($_GET['msg'] ?? '')] ?? '';
@@ -356,6 +367,8 @@ $errorMessage = match ((string)($_GET['error'] ?? '')) {
         . '. Setiap tim harus memakai logo yang berbeda.',
     'relasi' => trim((string)($_GET['pesan'] ?? '')) ?: 'Data tidak dapat dihapus karena masih terhubung dengan data lain.',
     'notfound' => 'Data tidak ditemukan atau sudah dihapus.',
+    'biometric_reset' => 'Gagal membuat link pendaftaran biometrik. Coba lagi.',
+    'biometric_delete' => 'Gagal menghapus biometrik. Coba lagi.',
     default => '',
 };
 
@@ -676,6 +689,19 @@ if ($record !== null) {
         .biometric-modal .modal-title { color: var(--primary); }
         .biometric-modal .modal-message { text-align: left; }
         .biometric-modal .biometric-field { text-align: left; }
+        .biometric-wa-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0 12px;
+            min-height: 40px;
+            background: #16a34a;
+            color: #fff;
+            text-decoration: none;
+            border-radius: 8px;
+            flex-shrink: 0;
+        }
+        .biometric-wa-btn:hover { background: #15803d; }
 
         @media (max-width: 560px) {
             .summary-grid { grid-template-columns: 1fr; }
@@ -751,6 +777,27 @@ if ($record !== null) {
             </div>
         </div>
 
+        <?php
+        $isBiometricEnrolled = $cfg['is_person'] && !empty($record['biometric']['enrolled']);
+        $biometricMethod = $cfg['is_person'] ? (string)($record['biometric']['method'] ?? '') : '';
+        $activeBioToken = $cfg['is_person'] ? Biometric::getActiveSetupToken($tipe, $focusId) : null;
+        $hasActiveBioLink = $activeBioToken !== null;
+        $activeBioUrl = $hasActiveBioLink ? ($shareBase . 'setup-biometric?token=' . urlencode((string)$activeBioToken['token'])) : '';
+        $activeBioExpiresText = ($hasActiveBioLink && !empty($activeBioToken['expires_at']))
+            ? date('d M Y H:i', strtotime((string)$activeBioToken['expires_at'])) . ' WIB'
+            : '-';
+        $waNumber = preg_replace('/\D+/', '', (string)($record['nomor_whatsapp'] ?? ''));
+        if (str_starts_with($waNumber, '0')) {
+            $waNumber = '62' . substr($waNumber, 1);
+        }
+        $waShareUrl = '';
+        if ($hasActiveBioLink && $waNumber !== '') {
+            $waText = "Assalamu'alaikum {$focusName}, berikut link pendaftaran biometrik Mentoring MAI:\n{$activeBioUrl}\n\nLink berlaku hingga {$activeBioExpiresText}.";
+            $waShareUrl = 'https://wa.me/' . rawurlencode($waNumber) . '?text=' . rawurlencode($waText);
+        }
+        $autoOpenBiometricModal = ((string)($_GET['open_biometric'] ?? '') === '1')
+            || in_array((string)($_GET['msg'] ?? ''), ['biometric_reset', 'biometric_link_created', 'biometric_deleted', 'biometric_cancelled'], true);
+        ?>
         <div class="card">
             <h3 class="card-title">Ringkasan Data</h3>
             <div class="summary-grid">
@@ -764,58 +811,86 @@ if ($record !== null) {
             <div class="settings-card-actions">
                 <a class="btn-action" href="<?= $h($basePath . $cfg['edit'] . '?id=' . urlencode($focusId)) ?>">Ubah Biodata</a>
                 <?php if ($cfg['is_person']): ?>
-                <form method="post" style="display:inline;" data-confirm="Pastikan Anda hanya menekan ini karena ingin menambahkan ke daftar penginput laporan. Jika tidak, batalkan tindakan ini segera. Link harus dibagikan kepada pemilik data untuk disiapkan ulang. Lanjutkan?" data-confirm-title="Atur Ulang Biometrik">
-            <?= AdminAuth::csrfField() ?>
-                    <input type="hidden" name="action" value="reset_biometric">
-                    <input type="hidden" name="tipe" value="<?= $h($tipe) ?>">
-                    <input type="hidden" name="id" value="<?= $h($focusId) ?>">
-                    <button type="submit" class="btn-action" style="background:rgba(239,68,68,0.12);border-color:#7f1d1d;color:#fca5a5;">Biometrik</button>
-                </form>
+                <button type="button" class="btn-action" onclick="openBiometricModal()"
+                        style="<?= $isBiometricEnrolled
+                            ? 'background:rgba(16,185,129,0.14);border-color:#065f46;color:#6ee7b7;'
+                            : 'background:rgba(148,163,184,0.12);border-color:#334155;color:#cbd5e1;' ?>">
+                    <?= $isBiometricEnrolled ? '● Biometrik Terpasang' : '○ Biometrik Belum Terpasang' ?>
+                </button>
                 <?php endif; ?>
                 <a class="btn-cancel" href="<?= $h($basePath) ?>#<?= $h($cfg['tab']) ?>">Kembali</a>
             </div>
         </div>
 
-        <?php
-        $bioToken = (string)($_GET['token'] ?? '');
-        // Token divalidasi langsung ke penyimpanan: kedaluwarsa, sudah terpakai,
-        // atau bukan milik data ini tidak boleh menampilkan modal link.
-        $bioTokenData = $bioToken !== '' ? Biometric::validateSetupToken($bioToken) : null;
-        $showBiometricModal = ((string)($_GET['msg'] ?? '') === 'biometric_reset')
-            && $bioTokenData !== null
-            && (string)($bioTokenData['entity_type'] ?? '') === $tipe
-            && (string)($bioTokenData['entity_id'] ?? '') === $focusId;
-        $bioExpires = $showBiometricModal ? (string)($bioTokenData['expires_at'] ?? '') : '';
-        $bioExpiresText = $bioExpires !== '' ? date('d M Y H:i', strtotime($bioExpires)) . ' WIB' : '-';
-        ?>
-        <?php if ($showBiometricModal): ?>
-        <script>try { localStorage.removeItem('mai_bio_last_method_v1'); } catch (e) {}</script>
-        <div class="modal-overlay" id="biometric-modal" aria-hidden="true">
+        <?php if ($cfg['is_person']): ?>
+        <div class="modal-overlay" id="biometric-modal" aria-hidden="true" data-auto-open="<?= $autoOpenBiometricModal ? '1' : '0' ?>">
             <div class="modal biometric-modal" role="dialog" aria-modal="true" aria-labelledby="biometric-modal-title">
-                <div class="modal-icon info">&#128279;</div>
-                <h3 class="modal-title" id="biometric-modal-title">Link Pendaftaran Biometrik</h3>
+                <div class="modal-icon info">&#128274;</div>
+                <h3 class="modal-title" id="biometric-modal-title">Biometrik — <?= $h($focusName) ?></h3>
                 <p class="modal-message">
-                    Bagikan link sekali pakai berikut kepada <b><?= $h($focusName) ?></b> agar segera
-                    mendaftarkan data biometrik. Link akan hilang setelah setup berhasil.
+                    Status biometrik:
+                    <?php if ($isBiometricEnrolled): ?>
+                        <b style="color:#34d399;">Terpasang</b><?= $biometricMethod !== '' ? ' (' . $h($biometricMethod === 'webauthn' ? 'WebAuthn' : 'Pola 3x3') . ')' : '' ?>.
+                    <?php else: ?>
+                        <b style="color:#94a3b8;">Belum Terpasang</b>.
+                    <?php endif; ?>
                 </p>
+                <?php if ($hasActiveBioLink): ?>
                 <div class="form-group biometric-field" style="margin-bottom: 0;">
-                    <label>Link Pendaftaran</label>
-                    <div class="link-box" style="display:flex;gap:8px;">
-                        <input type="text" class="form-control" value="<?= $h($shareBase . 'setup-biometric?token=' . urlencode($bioToken)) ?>" readonly>
-                        <button type="button" class="submit-btn" onclick="copyLink(this)" style="padding:0 14px;">Salin</button>
+                    <label>Link Pendaftaran Biometrik Aktif</label>
+                    <div class="link-box" style="display:flex;gap:8px;align-items:center;">
+                        <input type="text" class="form-control" value="<?= $h($activeBioUrl) ?>" readonly>
+                        <button type="button" class="submit-btn biometric-copy-btn" onclick="copyLink(this)" aria-label="Salin ke clipboard" title="Salin ke clipboard" style="padding:0 12px;display:inline-flex;align-items:center;justify-content:center;min-height:40px;">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                            </svg>
+                        </button>
+                        <?php if ($waShareUrl !== ''): ?>
+                        <a href="<?= $h($waShareUrl) ?>" target="_blank" rel="noopener noreferrer" class="submit-btn biometric-wa-btn" aria-label="Kirim link ke WhatsApp" title="Kirim link ke WhatsApp">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M22 2L11 13"></path>
+                                <path d="M22 2L15 22l-4-9-9-4 20-7z"></path>
+                            </svg>
+                        </a>
+                        <?php endif; ?>
                     </div>
-                    <div class="photo-hint" style="margin-top:6px;">Berlaku hingga <?= $h($bioExpiresText) ?>. Setelah setup berhasil, link ini tidak dapat digunakan lagi.</div>
+                    <div class="photo-hint" style="margin-top:6px;">Berlaku hingga <?= $h($activeBioExpiresText) ?>. Link hilang otomatis setelah setup berhasil.</div>
                 </div>
-                <div class="modal-actions">
+                <?php endif; ?>
+                <div class="modal-actions" style="flex-wrap:wrap;">
+                    <?php if ($isBiometricEnrolled): ?>
                     <form method="post" style="display:inline;"
-                          data-confirm="Membatalkan proses pendaftaran akan menghapus link sekali pakai ini. Link yang sudah dibagikan tidak dapat digunakan lagi. Lanjutkan?"
-                          data-confirm-title="Hapus Link Pendaftaran">
-            <?= AdminAuth::csrfField() ?>
-                        <input type="hidden" name="action" value="cancel_biometric">
+                          data-confirm="Hapus data biometrik milik <?= $h($focusName) ?>? Pemilik data tidak lagi dapat memverifikasi laporan sampai mendaftar ulang."
+                          data-confirm-title="Hapus Biometrik">
+                        <?= AdminAuth::csrfField() ?>
+                        <input type="hidden" name="action" value="delete_biometric">
                         <input type="hidden" name="tipe" value="<?= $h($tipe) ?>">
                         <input type="hidden" name="id" value="<?= $h($focusId) ?>">
                         <button type="submit" class="modal-btn danger">Hapus</button>
                     </form>
+                    <?php endif; ?>
+                    <?php if ($hasActiveBioLink): ?>
+                    <form method="post" style="display:inline;"
+                          data-confirm="Nonaktifkan dan hapus link pendaftaran biometrik yang sedang aktif? Link yang sudah dibagikan tidak dapat digunakan lagi."
+                          data-confirm-title="Nonaktifkan Link Pendaftaran">
+                        <?= AdminAuth::csrfField() ?>
+                        <input type="hidden" name="action" value="cancel_biometric">
+                        <input type="hidden" name="tipe" value="<?= $h($tipe) ?>">
+                        <input type="hidden" name="id" value="<?= $h($focusId) ?>">
+                        <button type="submit" class="modal-btn" style="background:rgba(245,158,11,0.16);border:1px solid rgba(245,158,11,0.4);color:#fbbf24;">Link Aktif • Nonaktifkan</button>
+                    </form>
+                    <?php else: ?>
+                    <form method="post" style="display:inline;"
+                          data-confirm="Buat link pendaftaran biometrik untuk <?= $h($focusName) ?>? Link harus dibagikan kepada pemilik data untuk menyiapkan atau mereset biometrik."
+                          data-confirm-title="Buat Link/Reset Biometrik">
+                        <?= AdminAuth::csrfField() ?>
+                        <input type="hidden" name="action" value="create_biometric_link">
+                        <input type="hidden" name="tipe" value="<?= $h($tipe) ?>">
+                        <input type="hidden" name="id" value="<?= $h($focusId) ?>">
+                        <button type="submit" class="modal-btn" style="background:rgba(56,189,248,0.16);border:1px solid rgba(56,189,248,0.4);color:#38bdf8;">Buat Link/Reset</button>
+                    </form>
+                    <?php endif; ?>
                     <button type="button" class="modal-btn primary" onclick="closeBiometricModal()">Tutup</button>
                 </div>
             </div>
@@ -958,7 +1033,7 @@ if ($record !== null) {
     <?php endif; ?>
 </div>
 
-<script src="<?= $h($appBase) ?>public/assets/js/modal.js?v=4"></script>
+<script src="<?= $h($appBase) ?>public/assets/js/modal.js?v=6"></script>
 <script>
 function openDeleteModal() {
     const modal = document.getElementById('delete-modal');
@@ -1012,9 +1087,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (typeof window.ukmiShowLoadingOverlay === 'function') {
                     const actionInput = form.querySelector('input[name="action"]');
                     const actionVal = actionInput ? actionInput.value : '';
-                    const msg = actionVal === 'reset_biometric'
+                    const msg = (actionVal === 'reset_biometric' || actionVal === 'create_biometric_link')
                         ? 'Menyiapkan link biometrik, mohon tunggu...'
-                        : 'Memproses permintaan, mohon tunggu...';
+                        : (actionVal === 'delete_biometric'
+                            ? 'Menghapus data biometrik, mohon tunggu...'
+                            : (actionVal === 'cancel_biometric'
+                                ? 'Menonaktifkan link biometrik, mohon tunggu...'
+                                : 'Memproses permintaan, mohon tunggu...'));
                     window.ukmiShowLoadingOverlay(msg);
                 }
                 if (typeof form.requestSubmit === 'function') {
@@ -1041,16 +1120,26 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    // Link pendaftaran biometrik tampil sebagai modal sekali pakai,
-    // bukan kartu permanen di halaman.
     const bioModal = document.getElementById('biometric-modal');
     if (bioModal) {
-        openBiometricModal();
+        if (bioModal.dataset.autoOpen === '1') {
+            openBiometricModal();
+        }
         bioModal.addEventListener('click', (event) => {
             if (event.target === bioModal) closeBiometricModal();
         });
         document.addEventListener('keydown', (event) => {
-            if (event.key === 'Escape' && bioModal.classList.contains('active')) closeBiometricModal();
+            if (event.key === 'Escape'
+                && bioModal.classList.contains('active')
+                && !document.querySelector('.modal-overlay.active:not(#biometric-modal)')) {
+                closeBiometricModal();
+            }
+        });
+    }
+
+    if (window.WaCopyHelper && window.WaCopyHelper.isDesktop()) {
+        document.querySelectorAll('.biometric-wa-btn').forEach((el) => {
+            el.style.display = 'none';
         });
     }
 
@@ -1070,10 +1159,13 @@ document.addEventListener('DOMContentLoaded', () => {
 function copyLink(btn) {
     const input = btn.previousElementSibling;
     if (!input) return;
+    if (!btn.dataset.defaultIcon) {
+        btn.dataset.defaultIcon = btn.innerHTML;
+    }
     const done = () => {
-        const old = btn.textContent;
-        btn.textContent = 'Disalin';
-        setTimeout(() => { btn.textContent = old; }, 1500);
+        btn.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+        clearTimeout(btn._copyTimer);
+        btn._copyTimer = setTimeout(() => { btn.innerHTML = btn.dataset.defaultIcon; }, 1500);
     };
     const fallback = () => {
         input.select();

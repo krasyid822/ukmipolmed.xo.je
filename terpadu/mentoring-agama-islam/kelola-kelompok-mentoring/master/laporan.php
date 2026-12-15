@@ -705,7 +705,7 @@ $attendanceRate = ReportRepository::attendanceRate(
 
 <script src="<?= $h($appBase) ?>public/assets/js/searchable-select.js"></script>
 <script src="<?= $h($appBase) ?>public/assets/js/image-compressor.js?v=4"></script>
-<script src="<?= $h($appBase) ?>public/assets/js/modal.js?v=4"></script>
+<script src="<?= $h($appBase) ?>public/assets/js/modal.js?v=6"></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('select[data-searchable]').forEach(select => {

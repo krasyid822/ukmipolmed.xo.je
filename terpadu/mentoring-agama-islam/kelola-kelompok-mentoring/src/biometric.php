@@ -115,6 +115,39 @@ class Biometric {
     }
 
     /**
+     * Ambil token setup yang masih aktif (belum terpakai dan belum kedaluwarsa)
+     * untuk entitas tertentu, atau null jika tidak ada.
+     */
+    public static function getActiveSetupToken(string $entityType, string $entityId): ?array {
+        $tokens = self::loadSetupTokens();
+        $now = new \DateTimeImmutable();
+        foreach ($tokens as $t) {
+            if ((string)($t['entity_type'] ?? '') !== $entityType
+                || (string)($t['entity_id'] ?? '') !== $entityId
+            ) {
+                continue;
+            }
+            if (!empty($t['used'])) {
+                continue;
+            }
+            $expiresRaw = (string)($t['expires_at'] ?? '');
+            if ($expiresRaw === '') {
+                continue;
+            }
+            try {
+                $expires = new \DateTimeImmutable($expiresRaw);
+            } catch (\Throwable $e) {
+                continue;
+            }
+            if ($expires < $now) {
+                continue;
+            }
+            return $t;
+        }
+        return null;
+    }
+
+    /**
      * Hapus token setup yang belum terpakai (mis. setelah admin batal).
      */
     public static function purgeSetupTokens(string $entityType, string $entityId): bool {
@@ -224,6 +257,36 @@ class Biometric {
         }
 
         return self::createSetupToken($entityType, $entityId);
+    }
+
+    /**
+     * Hapus biometrik yang terpasang tanpa membuat token setup baru.
+     */
+    public static function removeEnrolled(string $entityType, string $entityId): bool {
+        $collection = $entityType === 'mentor' ? 'mentors' : 'mentees';
+
+        $result = MasterData::transaction(static function (array $master) use ($collection, $entityId): array {
+            $index = null;
+            foreach ($master[$collection] ?? [] as $i => $row) {
+                if ((string)($row['id'] ?? '') === $entityId) {
+                    $index = $i;
+                    break;
+                }
+            }
+
+            if ($index === null) {
+                throw new MasterDataException('Entitas tidak ditemukan.', 'notfound');
+            }
+
+            unset($master[$collection][$index]['biometric']);
+            return $master;
+        }, 'biometric-remove');
+
+        if (!$result['ok']) {
+            throw new \RuntimeException((string)($result['error'] ?? 'Gagal menghapus biometrik.'));
+        }
+
+        return true;
     }
 
     /**

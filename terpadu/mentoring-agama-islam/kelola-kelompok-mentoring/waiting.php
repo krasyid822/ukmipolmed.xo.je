@@ -292,7 +292,7 @@ session_start();
 </div>
 
 <script src="public/assets/js/searchable-select.js?v=5"></script>
-<script src="public/assets/js/modal.js?v=5"></script>
+<script src="public/assets/js/modal.js?v=6"></script>
 <script src="public/assets/js/biometric.js?v=20261212-1"></script>
 <script src="public/assets/js/biometric-gate.js?v=1"></script>
 <script>
@@ -363,6 +363,24 @@ session_start();
         }
     }
 
+    if (waitingContainer) {
+        waitingContainer.addEventListener('click', async (e) => {
+            const btn = e.target.closest('button[data-copy-wa]');
+            if (!btn) return;
+            const phone = btn.getAttribute('data-copy-wa') || '';
+            if (!phone || !window.WaCopyHelper) return;
+            const copied = await window.WaCopyHelper.copyText(phone);
+            if (copied) {
+                const defaultLabel = btn.getAttribute('data-default-label') || 'Salin Nomor WA';
+                btn.textContent = 'Nomor Disalin ✓';
+                clearTimeout(btn._waResetTimer);
+                btn._waResetTimer = setTimeout(() => {
+                    btn.textContent = defaultLabel;
+                }, 1800);
+            }
+        });
+    }
+
     function renderWaitingList() {
         const q = (waitingSearch.value || '').trim().toLowerCase();
         const filtered = allRegistrants.filter((r) => {
@@ -397,7 +415,9 @@ session_start();
                 r.stambuk ? `Stambuk ${r.stambuk}` : ''
             ].filter(Boolean).join(' • ');
             const waBtn = r.wa_number
-                ? `<a href="https://wa.me/${esc(r.wa_number)}" target="_blank" rel="noopener noreferrer" class="btn-action" style="text-decoration:none;">Hubungi WA ↗</a>`
+                ? (window.WaCopyHelper && window.WaCopyHelper.isDesktop()
+                    ? `<button type="button" class="btn-action" data-copy-wa="${esc(r.wa_number)}" data-default-label="Salin Nomor WA" title="Salin Nomor WhatsApp">Salin Nomor WA</button>`
+                    : `<a href="https://wa.me/${esc(r.wa_number)}" target="_blank" rel="noopener noreferrer" class="btn-action" style="text-decoration:none;">Hubungi WA ↗</a>`)
                 : '';
             return `
                 <article class="waiting-card" data-reg-id="${esc(r.id)}">

@@ -308,7 +308,7 @@ $queuedStatus = !empty($_GET['queued']);
 
 <div class="copy-toast" id="toast">✓ Teks laporan berhasil disalin ke clipboard!</div>
 
-<script src="public/assets/js/modal.js?v=4"></script>
+<script src="public/assets/js/modal.js?v=6"></script>
 <script src="public/assets/js/copy-report.js"></script>
 <?php if (!empty($_GET['post'])): ?>
 <script>
