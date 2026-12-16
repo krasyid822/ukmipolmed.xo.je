@@ -169,6 +169,7 @@ if (($adminComponentMode ?? '') === 'handle') {
 			];
 			$config['mentoring_accounts'] = $accounts;
 			if (!store_save_json($configPath, $config)) {
+				error_log('[kredensial-admin] Gagal menyimpan kredensial mentoring scope=' . $scope);
 				$error = 'Gagal menyimpan kredensial mentoring ' . $scope . '.';
 			} else {
 				appendLog($config, $configPath, 'mentoring-cred-updated-' . $scope, $maxLogs, $archiveLimitDays);
@@ -184,6 +185,7 @@ if (($adminComponentMode ?? '') === 'handle') {
 			unset($accounts[$scope]);
 			$config['mentoring_accounts'] = $accounts;
 			if (!store_save_json($configPath, $config)) {
+				error_log('[kredensial-admin] Gagal menghapus kredensial mentoring scope=' . $scope);
 				$error = 'Gagal menghapus kredensial mentoring ' . $scope . '.';
 			} else {
 				appendLog($config, $configPath, 'mentoring-cred-deleted-' . $scope, $maxLogs, $archiveLimitDays);

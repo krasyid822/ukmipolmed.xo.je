@@ -138,10 +138,12 @@ function s3_get_object($key)
         return ['code' => 200, 'body' => $raw];
     }
     if (function_exists('storage_driver_mode') && storage_driver_mode() === 'telegram') {
-        $res = storage_get((string) $key);
+        $tgDebug = null;
+        $res = storage_get((string) $key, $tgDebug);
         if (is_array($res) && isset($res['body'])) {
             return ['code' => 200, 'body' => $res['body']];
         }
+        error_log('[storage_get] FAIL key=' . (string) $key . ' detail=' . (json_encode($tgDebug) ?: 'unknown'));
         return ['code' => 404, 'body' => null];
     }
     return ['code' => 0, 'body' => null];
@@ -282,12 +284,14 @@ function s3_put_binary($bin, $key, $mime = 'application/octet-stream', &$debug =
         $tgDebug = null;
         $ok = storage_put((string) $key, (string) $bin, (string) $mime, $tgDebug);
         if (!$ok) {
+            error_log('[storage_put] FAIL key=' . (string) $key . ' detail=' . (json_encode($tgDebug) ?: 'unknown'));
             $debug = ['code' => 502, 'body' => '', 'err' => 'telegram_put_failed', 'detail' => $tgDebug];
             return null;
         }
         s3_usage_add(strlen($bin), 1, $key);
         $debug = ['code' => 200, 'body' => '', 'err' => '', 'driver' => 'telegram'];
-        return s3_object_url($key);
+        $url = s3_object_url($key);
+        return $url !== '' ? $url : ('storage://' . ltrim((string) $key, '/'));
     }
 
     $quota = s3_quota_bytes();
