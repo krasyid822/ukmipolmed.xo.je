@@ -15,6 +15,8 @@ return [
         'bot_token' => '',
         // ID Private Channel / Group (contoh: '-1001234567890')
         'chat_id' => '',
+        // Untuk hosting yang memblokir DNS api.telegram.org (mis. InfinityFree),
+        // isi dengan proxy Worker: 'https://<domain-worker-anda>/tg-proxy'
         'api_base' => 'https://api.telegram.org',
         // Batas maksimal ukuran file untuk Bot API getFile (20 MB)
         'max_file_bytes' => 20971520,

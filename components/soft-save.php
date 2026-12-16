@@ -67,6 +67,13 @@ if (!defined('UKMI_SOFT_SAVE')) {
 
 	window.ukmiNotify = function (text, kind, duration) {
 		if (!text) return;
+		if (kind === 'danger') {
+			var errText = String(text).slice(0, 1200);
+			var fromPath = (window.location.pathname || '/') + (window.location.search || '');
+			var errUrl = '/error?code=500&source=soft-save&diag=' + encodeURIComponent(errText) + '&from=' + encodeURIComponent(fromPath);
+			window.location.replace(errUrl);
+			return;
+		}
 		if (notifyTimer) {
 			clearTimeout(notifyTimer);
 			notifyTimer = null;

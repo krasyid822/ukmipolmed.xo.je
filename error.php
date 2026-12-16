@@ -257,6 +257,35 @@ if (($_GET['source'] ?? '') === 'loading-timeout') {
 			['label' => 'Ke Beranda', 'href' => '/', 'primary' => false],
 		];
 	}
+} elseif (($_GET['source'] ?? '') === 'soft-save') {
+	if ($statusCode < 400) {
+		$statusCode = 500;
+	}
+	if (empty($customError['headline'])) {
+		$errorHeadline = 'Gagal Menyimpan Perubahan';
+	}
+	if (empty($customError['subdesc'])) {
+		$errorSubdesc = 'Terjadi kesalahan saat menyimpan data. Salin log error di bawah ini untuk pemeriksaan:';
+	}
+	$rawLog = trim((string) ($_GET['diag'] ?? ''));
+	if ($rawLog !== '') {
+		$rawLog = mb_substr($rawLog, 0, 1500, 'UTF-8');
+		$escapedLog = htmlspecialchars($rawLog, ENT_QUOTES, 'UTF-8');
+		$errorExtraHtml .= '<div style="position:relative;margin:14px auto 0;max-width:560px;text-align:left;background:rgba(15,23,42,0.85);border:1px solid rgba(248,113,113,0.45);border-radius:10px;padding:12px 44px 12px 14px;">'
+			. '<pre id="ukmi-error-log" style="margin:0;white-space:pre-wrap;word-break:break-word;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:0.82rem;line-height:1.45;color:#fecaca;">' . $escapedLog . '</pre>'
+			. '<button type="button" id="ukmi-copy-error-btn" title="Salin log error" aria-label="Salin log error" style="position:absolute;top:8px;right:8px;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:7px;border:1px solid rgba(255,255,255,0.2);background:rgba(255,255,255,0.08);color:#f8fafc;cursor:pointer;">'
+			. '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>'
+			. '</button>'
+			. '</div>'
+			. '<script>(function(){var b=document.getElementById("ukmi-copy-error-btn"),p=document.getElementById("ukmi-error-log");if(!b||!p)return;b.addEventListener("click",function(){var t=p.textContent||"";function done(){b.style.borderColor="#4ade80";b.style.color="#4ade80";b.title="Tersalin!";setTimeout(function(){b.style.borderColor="rgba(255,255,255,0.2)";b.style.color="#f8fafc";b.title="Salin log error";},1800);}if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(done).catch(function(){});}else{var ta=document.createElement("textarea");ta.value=t;document.body.appendChild(ta);ta.select();try{document.execCommand("copy");done();}catch(e){}document.body.removeChild(ta);}});})();</script>';
+	}
+	$fromRaw = trim((string) ($_GET['from'] ?? ''));
+	if ($fromRaw !== '' && strpos($fromRaw, '/') === 0 && strpos($fromRaw, '//') !== 0 && $errorActions === null) {
+		$errorActions = [
+			['label' => 'Kembali', 'href' => $fromRaw, 'primary' => true],
+			['label' => 'Ke Beranda', 'href' => '/', 'primary' => false],
+		];
+	}
 }
 
 if (isset($customError['message']) && is_string($customError['message']) && $customError['message'] !== '') {

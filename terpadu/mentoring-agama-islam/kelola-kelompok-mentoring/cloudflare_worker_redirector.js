@@ -177,6 +177,23 @@ export default {
     async fetch(request, env, ctx) {
         const url = new URL(request.url);
 
+        // Proxy ringan ke Telegram Bot API (untuk hosting yang memblokir DNS api.telegram.org)
+        if (url.pathname.startsWith("/tg-proxy/")) {
+            const tgPath = url.pathname.slice("/tg-proxy".length);
+            if (!/^\/(?:file\/)?bot[0-9]+:[A-Za-z0-9_-]+\//.test(tgPath)) {
+                return new Response("Forbidden", { status: 403 });
+            }
+            const targetUrl = "https://api.telegram.org" + tgPath + url.search;
+            const fwdHeaders = new Headers();
+            const ct = request.headers.get("Content-Type");
+            if (ct) fwdHeaders.set("Content-Type", ct);
+            return fetch(targetUrl, {
+                method: request.method,
+                headers: fwdHeaders,
+                body: (request.method !== "GET" && request.method !== "HEAD") ? request.body : undefined,
+            });
+        }
+
         // Service Worker ringan pada origin worker agar PWABuilder mendeteksi SW valid
         if (url.pathname === "/pwa/sw.js" || url.pathname === "/sw.js") {
             return new Response(WORKER_SW_SCRIPT, {
