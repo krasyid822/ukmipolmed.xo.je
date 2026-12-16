@@ -60,6 +60,8 @@ if (!defined('UKMI_LOADING_OVERLAY')) {
 	var minVisible = <?= $minVisible ?>;
 	var SLOW_THRESHOLD_MS = 2500;
 	var STUCK_THRESHOLD_MS = 8000;
+	var TIMEOUT_ERROR_MS = 60000;
+	var timeoutTriggered = false;
 	var statusCheckUrl = <?= json_encode($statusCheckUrl) ?>;
 	var storageAlert = '';
 	var lastStatusCheckAt = 0;
@@ -110,6 +112,7 @@ if (!defined('UKMI_LOADING_OVERLAY')) {
 	}
 
 	function resetDiagnosticsUI() {
+		timeoutTriggered = false;
 		el.classList.remove('is-slow', 'is-stuck');
 		if (detailEl) detailEl.hidden = true;
 		if (detailListEl) detailListEl.textContent = '';
@@ -215,6 +218,16 @@ if (!defined('UKMI_LOADING_OVERLAY')) {
 		el.classList.add('is-slow');
 		if (detailElapsedEl) {
 			detailElapsedEl.textContent = Math.floor(elapsedMs / 1000) + ' dtk';
+		}
+		if (elapsedMs >= TIMEOUT_ERROR_MS && !timeoutTriggered) {
+			timeoutTriggered = true;
+			clearTimers();
+			if (detailTitleEl) detailTitleEl.textContent = 'Waktu tunggu habis (>60 dtk) — mengalihkan ke halaman error...';
+			var diagSummary = collectDiagnostics().join(' | ').slice(0, 350);
+			var fromPath = (window.location.pathname || '/') + (window.location.search || '');
+			var errUrl = '/error?code=504&source=loading-timeout&diag=' + encodeURIComponent(diagSummary) + '&from=' + encodeURIComponent(fromPath);
+			window.location.replace(errUrl);
+			return;
 		}
 		if (elapsedMs >= STUCK_THRESHOLD_MS) {
 			el.classList.add('is-stuck');

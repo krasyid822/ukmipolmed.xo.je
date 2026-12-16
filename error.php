@@ -226,6 +226,39 @@ $errorExtraHtml = (isset($customError['extra_html']) && is_string($customError['
 	? $customError['extra_html']
 	: '';
 
+if (($_GET['source'] ?? '') === 'loading-timeout') {
+	if ($statusCode < 400) {
+		$statusCode = 504;
+	}
+	if (empty($customError['headline'])) {
+		$errorHeadline = 'Halaman Terlalu Lama Dimuat';
+	}
+	if (empty($customError['subdesc'])) {
+		$errorSubdesc = 'Proses pemuatan melebihi 60 detik. Hasil troubleshooting otomatis:';
+	}
+	$rawDiag = trim((string) ($_GET['diag'] ?? ''));
+	if ($rawDiag !== '') {
+		$rawDiag = mb_substr($rawDiag, 0, 400, 'UTF-8');
+		$diagItems = array_values(array_filter(array_map('trim', explode('|', $rawDiag)), static function ($v) {
+			return $v !== '';
+		}));
+		if (!empty($diagItems)) {
+			$liHtml = '';
+			foreach ($diagItems as $dItem) {
+				$liHtml .= '<li>' . htmlspecialchars($dItem, ENT_QUOTES, 'UTF-8') . '</li>';
+			}
+			$errorExtraHtml .= '<ul style="text-align:left;margin:12px auto 0;max-width:520px;padding-left:20px;font-size:0.92rem;line-height:1.5;">' . $liHtml . '</ul>';
+		}
+	}
+	$fromRaw = trim((string) ($_GET['from'] ?? ''));
+	if ($fromRaw !== '' && strpos($fromRaw, '/') === 0 && strpos($fromRaw, '//') !== 0 && $errorActions === null) {
+		$errorActions = [
+			['label' => 'Coba Muat Ulang', 'href' => $fromRaw, 'primary' => true],
+			['label' => 'Ke Beranda', 'href' => '/', 'primary' => false],
+		];
+	}
+}
+
 if (isset($customError['message']) && is_string($customError['message']) && $customError['message'] !== '') {
 	$errorText = htmlspecialchars($customError['message'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 } else {

@@ -413,15 +413,34 @@ function storage_gdrive_call(string $action, array $payload, &$debug = null): ?a
         CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
-        CURLOPT_FOLLOWLOCATION => true,
-        CURLOPT_MAXREDIRS => 5,
+        CURLOPT_FOLLOWLOCATION => false,
         CURLOPT_TIMEOUT => $timeout,
-        CURLOPT_CONNECTTIMEOUT => 10,
+        CURLOPT_CONNECTTIMEOUT => 15,
     ]);
     $resp = curl_exec($ch);
     $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $redir = (string) curl_getinfo($ch, CURLINFO_REDIRECT_URL);
     $err = curl_error($ch);
     curl_close($ch);
+
+    // Tangani redirect 301/302/303 GAS secara manual (aman di hosting dengan open_basedir)
+    $hops = 0;
+    while ($code >= 300 && $code < 400 && $redir !== '' && $hops < 5) {
+        $hops++;
+        $chR = curl_init($redir);
+        curl_setopt_array($chR, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_TIMEOUT => $timeout,
+            CURLOPT_CONNECTTIMEOUT => 15,
+        ]);
+        $resp = curl_exec($chR);
+        $code = (int) curl_getinfo($chR, CURLINFO_HTTP_CODE);
+        $redir = (string) curl_getinfo($chR, CURLINFO_REDIRECT_URL);
+        $err = curl_error($chR);
+        curl_close($chR);
+    }
 
     if (!is_string($resp) || $resp === '') {
         $debug = ['error' => 'gdrive_curl_failed', 'code' => $code, 'curl_error' => $err];
@@ -520,9 +539,10 @@ function storage_get(string $key, &$debug = null): ?array
 
     storage_mirror_maybe_schedule_auto_sync();
 
+    $tgDebug = null;
     $fileId = (string) ($meta['tg_file_id'] ?? '');
     if ($fileId !== '') {
-        $bin = storage_tg_get($fileId, $debug);
+        $bin = storage_tg_get($fileId, $tgDebug);
         if (is_string($bin)) {
             return [
                 'body' => $bin,
@@ -534,10 +554,11 @@ function storage_get(string $key, &$debug = null): ?array
     }
 
     // Failover ke Google Drive jika Telegram gagal/terblokir
+    $gdDebug = null;
     $gdriveId = (string) ($meta['gdrive_id'] ?? '');
     if (storage_gdrive_enabled() && ($gdriveId !== '' || !empty($meta['gdrive_synced']))) {
         $payload = $gdriveId !== '' ? ['file_id' => $gdriveId] : ['key' => $normKey];
-        $gdRes = storage_gdrive_call('get', $payload, $debug);
+        $gdRes = storage_gdrive_call('get', $payload, $gdDebug);
         if (is_array($gdRes) && isset($gdRes['content_b64'])) {
             $decoded = base64_decode((string) $gdRes['content_b64'], true);
             if (is_string($decoded)) {
@@ -551,6 +572,7 @@ function storage_get(string $key, &$debug = null): ?array
         }
     }
 
+    $debug = ['telegram' => $tgDebug, 'gdrive' => $gdDebug];
     return null;
 }
 

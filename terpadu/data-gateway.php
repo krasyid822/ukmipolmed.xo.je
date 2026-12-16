@@ -157,8 +157,14 @@ class DataGateway {
             if (!function_exists('storage_driver_mode') || storage_driver_mode() !== 'telegram') {
                 return null;
             }
-            $res = storage_get($fullKey);
-            return (is_array($res) && isset($res['body'])) ? (string)$res['body'] : null;
+            $debug = null;
+            $res = storage_get($fullKey, $debug);
+            if (is_array($res) && isset($res['body'])) {
+                $this->lastError = ['code' => 200, 'error' => ''];
+                return (string)$res['body'];
+            }
+            $this->lastError = ['code' => 404, 'error' => is_array($debug) ? (json_encode($debug) ?: 'not_found') : 'not_found'];
+            return null;
         }
         $res = $this->request('GET', $fullKey, [], '');
         if ($res['code'] >= 200 && $res['code'] < 300) {
