@@ -465,6 +465,7 @@ function storage_put(string $key, string $bin, string $mime = 'application/octet
 
     $tgRes = storage_tg_put($normKey, $bin, $mime, $debug);
     if ($tgRes === null) {
+        $GLOBALS['UKMI_LAST_STORAGE_ERROR'] = ['op' => 'put', 'key' => $normKey, 'detail' => $debug];
         return false;
     }
 
@@ -556,7 +557,7 @@ function storage_get(string $key, &$debug = null): ?array
     // Failover ke Google Drive jika Telegram gagal/terblokir
     $gdDebug = null;
     $gdriveId = (string) ($meta['gdrive_id'] ?? '');
-    if (storage_gdrive_enabled() && ($gdriveId !== '' || !empty($meta['gdrive_synced']))) {
+    if (storage_gdrive_enabled()) {
         $payload = $gdriveId !== '' ? ['file_id' => $gdriveId] : ['key' => $normKey];
         $gdRes = storage_gdrive_call('get', $payload, $gdDebug);
         if (is_array($gdRes) && isset($gdRes['content_b64'])) {
@@ -573,6 +574,7 @@ function storage_get(string $key, &$debug = null): ?array
     }
 
     $debug = ['telegram' => $tgDebug, 'gdrive' => $gdDebug];
+    $GLOBALS['UKMI_LAST_STORAGE_ERROR'] = ['op' => 'get', 'key' => $normKey, 'detail' => $debug];
     return null;
 }
 

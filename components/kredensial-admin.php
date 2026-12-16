@@ -170,7 +170,15 @@ if (($adminComponentMode ?? '') === 'handle') {
 			$config['mentoring_accounts'] = $accounts;
 			if (!store_save_json($configPath, $config)) {
 				error_log('[kredensial-admin] Gagal menyimpan kredensial mentoring scope=' . $scope);
-				$error = 'Gagal menyimpan kredensial mentoring ' . $scope . '.';
+				$diagParts = [
+					'driver=' . (function_exists('storage_driver_mode') ? storage_driver_mode() : 'unknown'),
+					'read_complete=' . (function_exists('store_read_status_complete') ? (store_read_status_complete($configPath) ? '1' : '0') : '?'),
+					'index_count=' . (function_exists('storage_index_load') ? count(storage_index_load()['objects'] ?? []) : '?'),
+				];
+				if (!empty($GLOBALS['UKMI_LAST_STORAGE_ERROR'])) {
+					$diagParts[] = 'last_err=' . json_encode($GLOBALS['UKMI_LAST_STORAGE_ERROR'], JSON_UNESCAPED_SLASHES);
+				}
+				$error = 'Gagal menyimpan kredensial mentoring ' . $scope . '. [diag: ' . implode('; ', $diagParts) . ']';
 			} else {
 				appendLog($config, $configPath, 'mentoring-cred-updated-' . $scope, $maxLogs, $archiveLimitDays);
 				$message = 'Kredensial akses mentoring ' . ucfirst($scope) . ' disimpan.';
