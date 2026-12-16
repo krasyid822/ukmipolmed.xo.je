@@ -23,6 +23,17 @@ final class MasterSchema {
 
     public const REGISTRANT_STATUS = ['Menunggu', 'Disetujui', 'Direncanakan', 'Ditolak'];
     public const MENTORING_EXPERIENCE = ['Belum pernah mentoring', 'Sudah pernah mentoring', 'Alumni Pesantren'];
+    public const TEAM_LEVELS = ['L1', 'L2'];
+    public const TEAM_LEVEL_META = [
+        'L1' => [
+            'label' => 'L1 — Mentoring Awal',
+            'desc' => 'Tahap mentoring awal yang juga aktif di kepengurusan',
+        ],
+        'L2' => [
+            'label' => 'L2 — Liqo',
+            'desc' => 'Tahap liqo (sudah mengikuti semua tahap kaderisasi dimulai dari PPI, SIID, dan SIIL)',
+        ],
+    ];
 
     private const GENDERS = ['Laki-laki', 'Perempuan'];
     private const MENTOR_STATUS = ['Aktif', 'Peringatan', 'Tidak Aktif', 'Tidak Membina'];
@@ -75,6 +86,9 @@ final class MasterSchema {
                 }
                 if (in_array($collection, ['mentors', 'archived_mentors', 'teams'], true) && ($row['status'] ?? '') === 'Non-aktif') {
                     $data[$collection][$index]['status'] = 'Tidak Aktif';
+                }
+                if ($collection === 'teams' && isset($row['level']) && is_string($row['level'])) {
+                    $data[$collection][$index]['level'] = strtoupper(trim($row['level']));
                 }
                 if (in_array($collection, ['registrants', 'mentees', 'archived_mentees', 'mentors', 'archived_mentors'], true)) {
                     foreach (['tempat_lahir', 'alamat_sekarang', 'alamat_orang_tua'] as $textField) {
@@ -174,6 +188,7 @@ final class MasterSchema {
 
                 if ($collection === 'teams') {
                     self::checkEnum($errors, $label, $row, 'status', self::TEAM_STATUS);
+                    self::checkEnum($errors, $label, $row, 'level', self::TEAM_LEVELS);
                     $nama = $row['nama_tim'] ?? '';
                     if (!is_string($nama) || trim($nama) === '') {
                         $errors[] = "{$label} tidak memiliki nama_tim.";
@@ -419,11 +434,12 @@ final class MasterSchema {
     }
 
     /**
-     * Validasi input form Tambah Tim Mentoring.
+     * Validasi input form Tambah/Ubah Tim Mentoring.
      */
-    public static function validateTeamInput(string $namaTim, string $mentorId): ?string {
+    public static function validateTeamInput(string $namaTim, string $mentorId, string $level = '', bool $requireLevel = false): ?string {
         $namaTim = trim($namaTim);
         $mentorId = trim($mentorId);
+        $level = strtoupper(trim($level));
 
         if ($namaTim === '' || $mentorId === '') {
             return 'Nama tim dan mentor pendamping wajib diisi.';
@@ -432,6 +448,13 @@ final class MasterSchema {
         $len = mb_strlen($namaTim, 'UTF-8');
         if ($len < 2 || $len > 80 || !preg_match('/\p{L}/u', $namaTim)) {
             return 'Nama tim harus 2–80 karakter dan mengandung huruf.';
+        }
+
+        if ($requireLevel && $level === '') {
+            return 'Level kelompok wajib dipilih (L1 atau L2).';
+        }
+        if ($level !== '' && !in_array($level, self::TEAM_LEVELS, true)) {
+            return 'Level kelompok wajib dipilih (L1 atau L2).';
         }
 
         return null;

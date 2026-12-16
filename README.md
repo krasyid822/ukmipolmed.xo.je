@@ -228,3 +228,8 @@ https://dash.cloudflare.com/3de0b671809fb85f3f3715028d168fb4/workers/services/vi
   
 - Verifikasi faktual E-E-A-T (keaslian foto dokumentasi, kutipan narasumber/pengurus, dan start_date agenda nyata). 
 - Sinyal off-page/eksternal seperti backlink organik, kelengkapan bio & sameAs penulis, serta pemantauan Google Search Console & CrUX.
+
+
+## Nameserver
+
+Rumahweb telah dihubungkan ke Cloudflare, jadi untuk mengatur domain kini bukan melalui infinityfree ataupun rumahweb.

@@ -615,6 +615,7 @@ class MasterData {
             $result[] = [
                 'id' => $t['id'],
                 'nama_tim' => $t['nama_tim'],
+                'level' => (string)($t['level'] ?? ''),
                 'mentor_id' => $mId,
                 'mentor_nama' => $mentor['nama_lengkap'] ?? 'Belum ditentukan',
                 'mentor_wa' => $mentor['nomor_whatsapp'] ?? '',
@@ -666,6 +667,7 @@ class MasterData {
             $result[] = [
                 'id' => $teamId,
                 'nama_tim' => (string)($t['nama_tim'] ?? ''),
+                'level' => (string)($t['level'] ?? ''),
                 'mentor_nama' => $mentorsById[$mentorId] ?? 'Belum ditentukan',
                 'mentees' => $menteesByTeam[$teamId] ?? [],
             ];

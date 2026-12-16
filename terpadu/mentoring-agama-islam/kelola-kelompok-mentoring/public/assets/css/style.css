@@ -383,6 +383,18 @@ input.form-control[readonly] {
 .badge-status.tidak_aktif { background: rgba(239, 68, 68, 0.2); color: #f87171; }
 .badge-status.tidak_membina { background: rgba(148, 163, 184, 0.2); color: #94a3b8; }
 
+.badge-level {
+    display: inline-block;
+    padding: 3px 8px;
+    border-radius: 6px;
+    font-size: 0.74rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+}
+.badge-level.level-l1 { background: rgba(56, 189, 248, 0.18); color: #38bdf8; }
+.badge-level.level-l2 { background: rgba(168, 85, 247, 0.2); color: #c084fc; }
+.badge-level.level-unset { background: rgba(148, 163, 184, 0.16); color: #94a3b8; font-weight: 600; }
+
 /* Mobile Card Attendance View */
 .attendance-mobile {
     display: none;
@@ -1172,6 +1184,32 @@ input.form-control[readonly] {
     border: 1px solid rgba(245, 158, 11, 0.45);
     color: #fde68a;
     white-space: nowrap;
+}
+
+.birthday-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.birthday-download-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    background: rgba(16, 185, 129, 0.16);
+    border: 1px solid rgba(16, 185, 129, 0.4);
+    color: #6ee7b7;
+    text-decoration: none;
+    transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease;
+}
+
+.birthday-download-btn:hover {
+    background: rgba(16, 185, 129, 0.3);
+    color: #ffffff;
+    transform: translateY(-1px);
 }
 
 .birthday-banner-link {

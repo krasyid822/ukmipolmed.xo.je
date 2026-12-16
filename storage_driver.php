@@ -221,6 +221,25 @@ function storage_tg_put(string $key, string $bin, string $mime = 'application/oc
         return null;
     }
 
+    if (strtolower($apiBase) === 'gas' && storage_gdrive_enabled()) {
+        $gdRes = storage_gdrive_call('tg_put', [
+            'bot_token' => $token,
+            'chat_id' => $chatId,
+            'key' => $key,
+            'mime' => $mime,
+            'content_b64' => base64_encode($bin),
+        ], $debug);
+        if (is_array($gdRes) && !empty($gdRes['ok']) && !empty($gdRes['file_id'])) {
+            return [
+                'file_id' => (string) $gdRes['file_id'],
+                'message_id' => (int) ($gdRes['message_id'] ?? 0),
+                'size' => (int) ($gdRes['size'] ?? strlen($bin)),
+                'mime' => (string) ($gdRes['mime'] ?? $mime),
+            ];
+        }
+        return null;
+    }
+
     $filename = basename($key);
     if ($filename === '' || $filename === '.' || $filename === '..') {
         $filename = 'object.bin';
@@ -249,7 +268,6 @@ function storage_tg_put(string $key, string $bin, string $mime = 'application/oc
             'document' => $docField,
         ],
         CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
         CURLOPT_TIMEOUT => $timeout,
         CURLOPT_CONNECTTIMEOUT => 20,
     ]);
@@ -263,6 +281,24 @@ function storage_tg_put(string $key, string $bin, string $mime = 'application/oc
     }
 
     if (!is_string($resp) || $resp === '') {
+        if ($code === 0 && storage_gdrive_enabled()) {
+            $gdRes = storage_gdrive_call('tg_put', [
+                'bot_token' => $token,
+                'chat_id' => $chatId,
+                'key' => $key,
+                'mime' => $mime,
+                'content_b64' => base64_encode($bin),
+            ], $debug);
+            if (is_array($gdRes) && !empty($gdRes['ok']) && !empty($gdRes['file_id'])) {
+                return [
+                    'file_id' => (string) $gdRes['file_id'],
+                    'message_id' => (int) ($gdRes['message_id'] ?? 0),
+                    'size' => (int) ($gdRes['size'] ?? strlen($bin)),
+                    'mime' => (string) ($gdRes['mime'] ?? $mime),
+                ];
+            }
+            return null;
+        }
         $debug = ['error' => 'telegram_curl_failed', 'code' => $code, 'curl_error' => $err];
         return null;
     }
@@ -302,10 +338,23 @@ function storage_tg_get(string $fileId, &$debug = null): ?string
     $apiBase = rtrim((string) ($tg['api_base'] ?? 'https://api.telegram.org'), '/');
     $timeout = (int) ($tg['timeout'] ?? 20);
 
+    if (strtolower($apiBase) === 'gas' && storage_gdrive_enabled()) {
+        $gdRes = storage_gdrive_call('tg_get', [
+            'bot_token' => $token,
+            'file_id' => $fileId,
+        ], $debug);
+        if (is_array($gdRes) && isset($gdRes['content_b64'])) {
+            $decoded = base64_decode((string) $gdRes['content_b64'], true);
+            if (is_string($decoded)) {
+                return $decoded;
+            }
+        }
+        return null;
+    }
+
     $ch = curl_init($apiBase . '/bot' . $token . '/getFile?file_id=' . rawurlencode($fileId));
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
         CURLOPT_TIMEOUT => $timeout,
         CURLOPT_CONNECTTIMEOUT => 20,
     ]);
@@ -317,6 +366,19 @@ function storage_tg_get(string $fileId, &$debug = null): ?string
     $json = is_string($resp) ? json_decode($resp, true) : null;
     $filePath = $json['result']['file_path'] ?? '';
     if (!is_array($json) || empty($json['ok']) || $filePath === '') {
+        if ($code === 0 && storage_gdrive_enabled()) {
+            $gdRes = storage_gdrive_call('tg_get', [
+                'bot_token' => $token,
+                'file_id' => $fileId,
+            ], $debug);
+            if (is_array($gdRes) && isset($gdRes['content_b64'])) {
+                $decoded = base64_decode((string) $gdRes['content_b64'], true);
+                if (is_string($decoded)) {
+                    return $decoded;
+                }
+            }
+            return null;
+        }
         $debug = ['error' => 'telegram_getfile_failed', 'code' => $code, 'curl_error' => $err];
         return null;
     }
@@ -325,7 +387,6 @@ function storage_tg_get(string $fileId, &$debug = null): ?string
     $ch2 = curl_init($dlUrl);
     curl_setopt_array($ch2, [
         CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
         CURLOPT_TIMEOUT => $timeout,
         CURLOPT_CONNECTTIMEOUT => 20,
     ]);
@@ -354,6 +415,15 @@ function storage_tg_delete(int $messageId): bool
     $token = trim((string) ($tg['bot_token'] ?? ''));
     $chatId = trim((string) ($tg['chat_id'] ?? ''));
     $apiBase = rtrim((string) ($tg['api_base'] ?? 'https://api.telegram.org'), '/');
+
+    if (strtolower($apiBase) === 'gas' && storage_gdrive_enabled()) {
+        $gdRes = storage_gdrive_call('tg_delete', [
+            'bot_token' => $token,
+            'chat_id' => $chatId,
+            'message_id' => $messageId,
+        ]);
+        return is_array($gdRes) && !empty($gdRes['ok']);
+    }
 
     $ch = curl_init($apiBase . '/bot' . $token . '/deleteMessage');
     curl_setopt_array($ch, [
@@ -412,7 +482,6 @@ function storage_gdrive_call(string $action, array $payload, &$debug = null): ?a
         CURLOPT_POSTFIELDS => $body,
         CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
         CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
         CURLOPT_FOLLOWLOCATION => false,
         CURLOPT_TIMEOUT => $timeout,
         CURLOPT_CONNECTTIMEOUT => 15,
@@ -430,8 +499,7 @@ function storage_gdrive_call(string $action, array $payload, &$debug = null): ?a
         $chR = curl_init($redir);
         curl_setopt_array($chR, [
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
-            CURLOPT_FOLLOWLOCATION => false,
+                CURLOPT_FOLLOWLOCATION => false,
             CURLOPT_TIMEOUT => $timeout,
             CURLOPT_CONNECTTIMEOUT => 15,
         ]);
@@ -465,6 +533,43 @@ function storage_put(string $key, string $bin, string $mime = 'application/octet
 
     $tgRes = storage_tg_put($normKey, $bin, $mime, $debug);
     if ($tgRes === null) {
+        if (storage_gdrive_enabled()) {
+            $gdDebug = null;
+            $gdRes = storage_gdrive_call('put_batch', [
+                'items' => [
+                    [
+                        'key' => $normKey,
+                        'mime' => $mime,
+                        'content_b64' => base64_encode($bin),
+                    ],
+                ],
+            ], $gdDebug);
+            if (is_array($gdRes) && !empty($gdRes['results'][0]['ok'])) {
+                $idx = storage_index_load();
+                $idx['objects'][$normKey] = [
+                    'tg_file_id' => '',
+                    'tg_message_id' => 0,
+                    'size' => strlen($bin),
+                    'mime' => $mime,
+                    'sha256' => hash('sha256', $bin),
+                    'updated_at' => gmdate('c'),
+                    'gdrive_id' => (string) ($gdRes['results'][0]['file_id'] ?? ''),
+                    'gdrive_synced' => true,
+                    'critical' => storage_is_critical_key($normKey),
+                ];
+                storage_index_save($idx);
+                $indexJson = @file_get_contents(storage_index_path());
+                if (is_string($indexJson) && $indexJson !== '') {
+                    storage_gdrive_call('put', [
+                        'key' => '_meta/storage_index.json',
+                        'mime' => 'application/json',
+                        'content_b64' => base64_encode($indexJson),
+                    ]);
+                }
+                return true;
+            }
+            $debug = ['telegram' => $debug, 'gdrive' => $gdDebug];
+        }
         $GLOBALS['UKMI_LAST_STORAGE_ERROR'] = ['op' => 'put', 'key' => $normKey, 'detail' => $debug];
         return false;
     }

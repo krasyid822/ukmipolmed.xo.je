@@ -670,7 +670,7 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
     <title>Kelola Data Master Mentoring MAI</title>
     <link rel="icon" type="image/jpeg" href="../public/assets/img/favicon.jpeg">
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="<?= htmlspecialchars(mentoring_base_path(dirname(__DIR__))) ?>public/assets/css/style.css">
+    <link rel="stylesheet" href="<?= htmlspecialchars(mentoring_base_path(dirname(__DIR__))) ?>public/assets/css/style.css?v=12">
     <style>
         .tabs { display: flex; gap: 8px; margin-bottom: 20px; border-bottom: 1px solid var(--card-border); padding-bottom: 12px; overflow-x: auto; -webkit-overflow-scrolling: touch; flex-wrap: nowrap; scrollbar-width: thin; }
         .tab-btn { background: none; border: none; color: var(--text-muted); font-size: 1rem; font-weight: 600; padding: 8px 16px; border-radius: 8px; cursor: pointer; white-space: nowrap; flex: 0 0 auto; }
@@ -1812,7 +1812,7 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
             <div class="card-toolbar">
                 <h3 class="card-title">Daftar Tim Mentoring</h3>
                 <div class="table-search-bar">
-                    <input type="text" class="table-search-input" placeholder="🔍 Cari nama tim, ID mentor...">
+                    <input type="text" class="table-search-input" placeholder="🔍 Cari nama tim, level (L1/L2), nama mentor...">
                 </div>
                 <div class="tab-actions">
                     <a href="<?= htmlspecialchars($basePath) ?>tambah-tim" class="btn-action">+ Tambah Tim</a>
@@ -1821,14 +1821,32 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
             <div class="table-scroll">
                 <table class="attendance-table">
                     <thead>
-                        <tr><th>Foto</th><th>Nama Tim</th><th>Mentor ID</th><th>Status</th><th>Aksi</th></tr>
+                        <tr><th>Foto</th><th>Nama Tim</th><th>Level</th><th>Mentor</th><th>Status</th><th>Aksi</th></tr>
                     </thead>
                     <tbody class="paginated-tbody">
-                        <?php foreach ($sortByStatusPriority($master['teams'], 'status') as $t): ?>
+                        <?php
+                        $mentorNameById = [];
+                        foreach (array_merge($master['archived_mentors'] ?? [], $master['mentors'] ?? []) as $mRow) {
+                            if (!empty($mRow['id'])) {
+                                $mentorNameById[(string)$mRow['id']] = (string)($mRow['nama_lengkap'] ?? $mRow['id']);
+                            }
+                        }
+                        foreach ($sortByStatusPriority($master['teams'], 'status') as $t): ?>
+                            <?php
+                            $tLevel = strtoupper(trim((string)($t['level'] ?? '')));
+                            $tLevelClass = $tLevel === 'L1' ? 'level-l1' : ($tLevel === 'L2' ? 'level-l2' : 'level-unset');
+                            $tLevelTitle = $tLevel === 'L1'
+                                ? 'L1: Tahap mentoring awal yang juga aktif di kepengurusan'
+                                : ($tLevel === 'L2'
+                                    ? 'L2: Tahap liqo (sudah mengikuti semua tahap kaderisasi dimulai dari PPI, SIID, dan SIIL)'
+                                    : 'Level kelompok belum diatur');
+                            $tLevelLabel = $tLevel !== '' ? $tLevel : 'Belum diatur';
+                            ?>
                             <tr>
                                 <?= $renderAvatar('team', $t['id'], $t['foto_profil'] ?? null, $t['nama_tim']) ?>
                                 <td><b><?= htmlspecialchars($t['nama_tim']) ?></b></td>
-                                <td><?= htmlspecialchars($t['mentor_id']) ?></td>
+                                <td><span class="badge-level <?= $tLevelClass ?>" title="<?= htmlspecialchars($tLevelTitle) ?>"><?= htmlspecialchars($tLevelLabel) ?></span></td>
+                                <td><?= htmlspecialchars($mentorNameById[(string)($t['mentor_id'] ?? '')] ?? ($t['mentor_id'] ?? '-')) ?></td>
                                 <?php
                                 $tStatus = (string)($t['status'] ?? 'Aktif');
                                 $tBadge = $tStatus === 'Peringatan' ? 'peringatan' : ($tStatus === 'Tidak Aktif' ? 'tidak_aktif' : 'aktif');
@@ -1858,10 +1876,16 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
             <div class="table-scroll">
                 <table class="attendance-table">
                     <thead>
-                        <tr><th>Foto</th><th>Nama Mentee</th><th>NIM & Kelas</th><th>Tim ID</th><th>Status Keaktifan</th><th>Absen Beruntun</th><th>Aksi</th></tr>
+                        <tr><th>Foto</th><th>Nama Mentee</th><th>NIM & Kelas</th><th>Tim</th><th>Status Keaktifan</th><th>Absen Beruntun</th><th>Aksi</th></tr>
                     </thead>
                     <tbody class="paginated-tbody">
                         <?php
+                        $teamNameById = [];
+                        foreach ($master['teams'] ?? [] as $tRow) {
+                            if (!empty($tRow['id'])) {
+                                $teamNameById[(string)$tRow['id']] = (string)($tRow['nama_tim'] ?? $tRow['id']);
+                            }
+                        }
                         $sortedMentees = $sortByStatusPriority($master['mentees'], 'status_keaktifan');
                         foreach ($sortedMentees as $me): ?>
                             <?php 
@@ -1872,7 +1896,7 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
                                 <td><b><?= htmlspecialchars($me['nama_lengkap']) ?></b></td>
                                 <?php $kelasTampil = Academic::formatClass($me['kelas'] ?? '', $me['nim'] ?? ''); ?>
                                 <td><?= htmlspecialchars($me['nim'] ?? '-') ?><?= $kelasTampil !== '' ? ' • ' . htmlspecialchars($kelasTampil) : '' ?></td>
-                                <td><?= htmlspecialchars($me['tim_id'] ?? '-') ?></td>
+                                <td><?= htmlspecialchars($teamNameById[(string)($me['tim_id'] ?? '')] ?? ($me['tim_id'] ?? '-')) ?></td>
                                 <td><span class="badge-status <?= $statusBadgeClass ?>"><?= htmlspecialchars($me['status_keaktifan'] ?? 'Aktif') ?></span></td>
                                 <td><?= (int)($me['consecutive_absent'] ?? 0) ?>x</td>
                                 <?= $renderActions('mentee', 'mentee', $me['id'], !empty($me['biometric']['enrolled'])) ?>
@@ -2183,13 +2207,13 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
             </p>
             <div class="export-actions">
                 <?php if ($isSuperAdmin || $allowedExportScope === 'ikhwan'): ?>
-                    <a href="<?= htmlspecialchars($basePath) ?>export?scope=ikhwan" class="btn-action secondary">Ekspor Ikhwan</a>
+                    <a href="<?= htmlspecialchars($basePath) ?>export?scope=ikhwan" class="btn-action secondary" download data-no-loading>Ekspor Ikhwan</a>
                 <?php endif; ?>
                 <?php if ($isSuperAdmin || $allowedExportScope === 'akhwat'): ?>
-                    <a href="<?= htmlspecialchars($basePath) ?>export?scope=akhwat" class="btn-action secondary">Ekspor Akhwat</a>
+                    <a href="<?= htmlspecialchars($basePath) ?>export?scope=akhwat" class="btn-action secondary" download data-no-loading>Ekspor Akhwat</a>
                 <?php endif; ?>
                 <?php if ($isSuperAdmin): ?>
-                    <a href="<?= htmlspecialchars($basePath) ?>export?scope=semua" class="btn-action secondary">Ekspor Gabungan</a>
+                    <a href="<?= htmlspecialchars($basePath) ?>export?scope=semua" class="btn-action secondary" download data-no-loading>Ekspor Gabungan</a>
                 <?php endif; ?>
             </div>
         </div>

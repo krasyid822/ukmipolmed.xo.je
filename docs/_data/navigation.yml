@@ -4,6 +4,8 @@
       url: "/"
     - title: "Arsitektur & URL Bersih"
       url: "/panduan/arsitektur-sistem/"
+    - title: "Panduan Kontributor"
+      url: "/panduan/kontribusi/"
 
 - group: "Panduan Pengguna"
   items:

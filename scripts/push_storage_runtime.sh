@@ -10,6 +10,8 @@ REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 if [ -f "$REPO_DIR/.netrc" ]; then
   export HOME="$REPO_DIR"
+  export XDG_DATA_HOME="/tmp"
+  export XDG_CACHE_HOME="/tmp"
 fi
 
 for f in storage_config.php storage_index.json storage_driver.php terpadu/data-gateway.php; do

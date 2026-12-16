@@ -74,6 +74,33 @@ $bulanIndo = [
     7 => 'Juli', 8 => 'Agustus', 9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember',
 ];
 $tanggalLabel = (int)$today->format('j') . ' ' . ($bulanIndo[(int)$today->format('n')] ?? $today->format('F')) . ' ' . $today->format('Y');
+
+if (($_GET['action'] ?? '') === 'poster') {
+    $targetId = trim((string)($_GET['id'] ?? ''));
+    $matched = null;
+    foreach ($todayBirthdays as $person) {
+        if ((string)($person['id'] ?? '') === $targetId) {
+            $matched = $person;
+            break;
+        }
+    }
+    if ($matched === null) {
+        ukmi_respond_error(404, false, [
+            'headline' => 'Data Ulang Tahun Tidak Ditemukan',
+            'message' => 'Poster ucapan ulang tahun tidak tersedia untuk data yang diminta (404)',
+            'subdesc' => 'Pastikan orang tersebut termasuk dalam daftar ulang tahun hari ini.',
+            'actions' => [['label' => '← Kembali ke Daftar Ulang Tahun', 'href' => 'ultah', 'style' => 'primary']],
+        ]);
+    }
+    $svg = BirthdayReminder::buildPosterSvg($matched, $tanggalLabel);
+    $fileName = BirthdayReminder::posterFileName($matched['nama_lengkap']);
+    header('Content-Type: image/svg+xml; charset=utf-8');
+    header('Content-Disposition: attachment; filename="' . $fileName . '"; filename*=UTF-8\'\'' . rawurlencode($fileName));
+    header('Content-Length: ' . strlen($svg));
+    header('Cache-Control: no-store, no-cache, must-revalidate');
+    echo $svg;
+    exit;
+}
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -85,7 +112,7 @@ $tanggalLabel = (int)$today->format('j') . ' ' . ($bulanIndo[(int)$today->format
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="public/assets/css/style.css?v=7">
+    <link rel="stylesheet" href="public/assets/css/style.css?v=12">
 </head>
 <body>
 <div class="container" style="max-width: 720px;">
@@ -128,7 +155,20 @@ $tanggalLabel = (int)$today->format('j') . ' ' . ($bulanIndo[(int)$today->format
                                 <?php endif; ?>
                             </span>
                         </div>
-                        <span class="birthday-age">Usia <?= (int)$person['usia'] ?> tahun</span>
+                        <div class="birthday-actions">
+                            <span class="birthday-age">Usia <?= (int)$person['usia'] ?> tahun</span>
+                            <a class="birthday-download-btn"
+                               href="ultah?action=poster&amp;id=<?= urlencode((string)$person['id']) ?>"
+                               download data-no-loading
+                               title="Unduh Poster Ucapan (SVG A4)"
+                               aria-label="Unduh poster ucapan untuk <?= htmlspecialchars($person['nama_lengkap']) ?>">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                                    <polyline points="7 10 12 15 17 10"/>
+                                    <line x1="12" y1="15" x2="12" y2="3"/>
+                                </svg>
+                            </a>
+                        </div>
                     </div>
                 <?php endforeach; ?>
             </div>

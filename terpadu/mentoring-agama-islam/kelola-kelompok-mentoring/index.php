@@ -64,7 +64,7 @@ $formError = match ((string)($_GET['error'] ?? '')) {
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="public/assets/css/style.css?v=9">
+    <link rel="stylesheet" href="public/assets/css/style.css?v=12">
     <link rel="stylesheet" href="public/assets/css/biometric.css?v=8">
     <link rel="stylesheet" href="public/assets/css/pwa.css?v=1">
 </head>
@@ -152,8 +152,9 @@ $formError = match ((string)($_GET['error'] ?? '')) {
                     <select name="tim_id" id="tim_id" class="form-control searchable" required>
                         <option value="">-- Pilih Kelompok Mentoring --</option>
                         <?php foreach ($teams as $t): ?>
+                            <?php $tLevel = strtoupper(trim((string)($t['level'] ?? ''))); ?>
                             <option value="<?= htmlspecialchars($t['id']) ?>">
-                                <?= htmlspecialchars($t['nama_tim']) ?> &bull; Mentor: <?= htmlspecialchars($t['mentor_nama']) ?>
+                                <?= htmlspecialchars($t['nama_tim']) ?><?= $tLevel !== '' ? ' [' . htmlspecialchars($tLevel) . ']' : '' ?> &bull; Mentor: <?= htmlspecialchars($t['mentor_nama']) ?>
                             </option>
                         <?php endforeach; ?>
                     </select>

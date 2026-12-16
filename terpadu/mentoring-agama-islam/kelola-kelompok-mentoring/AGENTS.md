@@ -114,6 +114,7 @@ Menampung profil lengkap pendamping/mentor (mengakomodasi mentor yang masih berk
 
 * `id`: String/UUID unik tim (contoh: `"tim-001"`).
 * `nama_tim`: Nama kelompok mentoring (contoh: `"Tim Al-Fatih"`).
+* `level`: Level kelompok mentoring (`"L1"` untuk tahap mentoring awal yang juga aktif di kepengurusan, `"L2"` untuk tahap liqo yang sudah mengikuti semua tahap kaderisasi dimulai dari PPI, SIID, dan SIIL).
 * `mentor_id`: Referensi ke `id` Mentor yang mendampingi.
 * `status`: `"Aktif"` | `"Non-aktif"`.
 

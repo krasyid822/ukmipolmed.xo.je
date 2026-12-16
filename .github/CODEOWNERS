@@ -1,0 +1,84 @@
+# CODEOWNERS — Pembagian Slot Kerja & Kepemilikan Kode
+# Dokumentasi: https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
+#
+# Aturan:
+# - Maintainer utama (@krasyid822) menjadi pemilik default (*) dan pemilik eksklusif Core & Infrastruktur.
+# - Slot kerja bertanda `# [OPEN SLOT]` masih kosong dan terbuka untuk diisi `@username` kontributor.
+#   Selama masih kosong, review otomatis jatuh ke @krasyid822.
+
+# Default maintainer untuk seluruh repo
+* @krasyid822
+
+# ==============================================================================
+# CORE & INFRASTRUKTUR (Eksklusif Maintainer — jangan diubah tanpa koordinasi)
+# ==============================================================================
+/security_helper.php @krasyid822
+/storage_driver.php @krasyid822
+/s3_helper.php @krasyid822
+/hosting_storage_helper.php @krasyid822
+/.htaccess @krasyid822
+/router.php @krasyid822
+/syn.sh @krasyid822
+/header.php @krasyid822
+/AGENTS.md @krasyid822
+/.github/ @krasyid822
+/terpadu/data-gateway.php @krasyid822
+/terpadu/terpadu-syn.sh @krasyid822
+/terpadu/AGENTS.md @krasyid822
+/terpadu/mentoring-agama-islam/AGENTS.md @krasyid822
+
+# ==============================================================================
+# SLOT KERJA TERBUKA (Ganti @krasyid822 dengan @username kontributor saat diklaim)
+# ==============================================================================
+
+# [OPEN SLOT 1] Publik & SEO
+/index.php @krasyid822
+/blog.php @krasyid822
+/faq.php @krasyid822
+/penulis.php @krasyid822
+/sitemap.php @krasyid822
+/seo_cache.php @krasyid822
+/seo_corrector_helper.php @krasyid822
+/components/beranda-*.php @krasyid822
+/components/blog-*.php @krasyid822
+/components/faq-*.php @krasyid822
+
+# [OPEN SLOT 2] Panel Admin & Penulis
+/admin.php @krasyid822
+/penulis-panel.php @krasyid822
+/components/pengelola-*.php @krasyid822
+/components/korektor-seo.php @krasyid822
+/components/kredensial-admin.php @krasyid822
+/components/divisi-kepengurusan.php @krasyid822
+/components/penulis-panel-scripts.php @krasyid822
+
+# [OPEN SLOT 3] Layanan & Interaksi
+/kotak-saran.php @krasyid822
+/kotak_saran_store.php @krasyid822
+/asesmen.php @krasyid822
+/assessments_helper.php @krasyid822
+/assessments_store.php @krasyid822
+/bug-report.php @krasyid822
+/status.php @krasyid822
+/components/kotak-saran-scripts.php @krasyid822
+/components/kelola-kotak-saran.php @krasyid822
+/components/status-scripts.php @krasyid822
+/components/bug-report-* @krasyid822
+
+# [OPEN SLOT 4A] Terpadu — Kelola Kelompok Mentoring
+/terpadu/mentoring-agama-islam/kelola-kelompok-mentoring/ @krasyid822
+
+# [OPEN SLOT 4B] Terpadu — Kelola Pembentukan Mentor (Mangkrak — butuh dilanjutkan)
+/terpadu/mentoring-agama-islam/kelola-pembentukan-mentor/ @krasyid822
+
+# [OPEN SLOT 4C] Terpadu — Tools Operasional
+/terpadu/tools/ @krasyid822
+
+# [OPEN SLOT 5] Dokumentasi
+/docs/ @krasyid822
+
+# [OPEN SLOT 6] UI & Styling
+/style.css @krasyid822
+/components/ui-modal.js @krasyid822
+/components/loading-overlay.css @krasyid822
+/components/loading-overlay.php @krasyid822

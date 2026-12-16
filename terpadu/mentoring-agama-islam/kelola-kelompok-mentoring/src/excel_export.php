@@ -64,11 +64,13 @@ class ExcelExport {
         $teamColors = [];
         $styleByTeam = [];
         $teamName = [];
+        $teamLevel = [];
         foreach ($teams as $i => $team) {
             $teamId = (string)($team['id'] ?? '');
             $teamColors[$i] = self::teamColor($i);
             $styleByTeam[$teamId] = 3 + $i;
             $teamName[$teamId] = (string)($team['nama_tim'] ?? '');
+            $teamLevel[$teamId] = strtoupper(trim((string)($team['level'] ?? '')));
         }
 
         $mentees = array_values(array_filter(
@@ -85,12 +87,33 @@ class ExcelExport {
             }
         ));
 
-        usort($mentees, static function (array $a, array $b): int {
-            $teamCmp = strcmp((string)($a['tim_id'] ?? ''), (string)($b['tim_id'] ?? ''));
+        usort($mentees, static function (array $a, array $b) use ($teamLevel): int {
+            $aTim = (string)($a['tim_id'] ?? '');
+            $bTim = (string)($b['tim_id'] ?? '');
+            $lvlCmp = self::levelOrder($teamLevel[$aTim] ?? '') <=> self::levelOrder($teamLevel[$bTim] ?? '');
+            if ($lvlCmp !== 0) {
+                return $lvlCmp;
+            }
+            $teamCmp = strcmp($aTim, $bTim);
             return $teamCmp !== 0
                 ? $teamCmp
                 : strcmp((string)($a['nama_lengkap'] ?? ''), (string)($b['nama_lengkap'] ?? ''));
         });
+
+        $levelCounts = [
+            'L1' => ['teams' => [], 'mentees' => 0],
+            'L2' => ['teams' => [], 'mentees' => 0],
+            'UNSET' => ['teams' => [], 'mentees' => 0],
+        ];
+        foreach ($mentees as $mentee) {
+            $tId = (string)($mentee['tim_id'] ?? '');
+            $lvl = $teamLevel[$tId] ?? '';
+            $bucket = ($lvl === 'L1' || $lvl === 'L2') ? $lvl : 'UNSET';
+            if ($tId !== '') {
+                $levelCounts[$bucket]['teams'][$tId] = true;
+            }
+            $levelCounts[$bucket]['mentees']++;
+        }
 
         $rowsXml = '';
         $rowNumber = 2;
@@ -138,7 +161,9 @@ class ExcelExport {
             . '<pageSetup orientation="landscape" paperSize="9" fitToWidth="1" fitToHeight="0" scale="70"/>'
             . '</worksheet>';
 
-        return self::zipWorkbook($sheetXml, $teamColors);
+        $summarySheetXml = self::buildLevelSummarySheet($levelCounts);
+
+        return self::zipWorkbook($sheetXml, $summarySheetXml, $teamColors);
     }
 
     /**
@@ -258,12 +283,60 @@ class ExcelExport {
         return htmlspecialchars($value, ENT_QUOTES | ENT_XML1, 'UTF-8');
     }
 
+    private static function levelOrder(string $level): int {
+        return match ($level) {
+            'L1' => 0,
+            'L2' => 1,
+            default => 2,
+        };
+    }
+
+    private static function buildLevelSummarySheet(array $levelCounts): string {
+        $headers = ['LEVEL', 'KETERANGAN', 'JUMLAH KELOMPOK', 'JUMLAH MENTEE'];
+        $widths = [14, 56, 20, 18];
+
+        $l1Teams = count($levelCounts['L1']['teams']);
+        $l1Mentees = (int)$levelCounts['L1']['mentees'];
+        $l2Teams = count($levelCounts['L2']['teams']);
+        $l2Mentees = (int)$levelCounts['L2']['mentees'];
+        $unsetTeams = count($levelCounts['UNSET']['teams']);
+        $unsetMentees = (int)$levelCounts['UNSET']['mentees'];
+
+        $rows = [
+            ['L1', 'Tahap mentoring awal yang juga aktif di kepengurusan', (string)$l1Teams, (string)$l1Mentees],
+            ['L2', 'Tahap liqo (sudah mengikuti semua tahap kaderisasi dimulai dari PPI, SIID, dan SIIL)', (string)$l2Teams, (string)$l2Mentees],
+        ];
+        if ($unsetTeams > 0 || $unsetMentees > 0) {
+            $rows[] = ['Belum Diatur', 'Kelompok yang belum ditetapkan levelnya', (string)$unsetTeams, (string)$unsetMentees];
+        }
+
+        $totalTeams = $l1Teams + $l2Teams + $unsetTeams;
+        $totalMentees = $l1Mentees + $l2Mentees + $unsetMentees;
+
+        $rowsXml = self::rowXml(1, $headers, 1);
+        $rowNum = 2;
+        foreach ($rows as $row) {
+            $rowsXml .= self::rowXml($rowNum++, $row, 2);
+        }
+        $rowsXml .= self::rowXml($rowNum, ['TOTAL', 'Seluruh kelompok dan mentee pada ekspor ini', (string)$totalTeams, (string)$totalMentees], 1);
+
+        return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            . '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            . '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
+            . '<sheetFormatPr defaultRowHeight="19"/>'
+            . self::colsXml($widths)
+            . '<sheetData>' . $rowsXml . '</sheetData>'
+            . '<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/>'
+            . '<pageSetup orientation="landscape" paperSize="9" fitToWidth="1" fitToHeight="0" scale="85"/>'
+            . '</worksheet>';
+    }
+
     /**
      * Rakit seluruh bagian XLSX ke dalam satu arsip ZIP.
      *
      * @param string[] $teamColors Warna baris (RRGGBB) sesuai urutan tim
      */
-    private static function zipWorkbook(string $sheetXml, array $teamColors): string {
+    private static function zipWorkbook(string $sheet1Xml, string $sheet2Xml, array $teamColors): string {
         $fills = '<fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
             . '<fill><patternFill patternType="solid"><fgColor rgb="FF' . self::HEADER_COLOR . '"/><bgColor indexed="64"/></patternFill></fill>';
 
@@ -307,6 +380,7 @@ class ExcelExport {
             . '<Default Extension="xml" ContentType="application/xml"/>'
             . '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
             . '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+            . '<Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
             . '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
             . '</Types>';
 
@@ -318,13 +392,14 @@ class ExcelExport {
         $workbook = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             . '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
             . 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-            . '<sheets><sheet name="Data Mentee" sheetId="1" r:id="rId1"/></sheets>'
+            . '<sheets><sheet name="Data Mentee" sheetId="1" r:id="rId1"/><sheet name="Jumlah L1 &amp; L2" sheetId="2" r:id="rId2"/></sheets>'
             . '</workbook>';
 
         $workbookRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
             . '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
-            . '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
+            . '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>'
+            . '<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
             . '</Relationships>';
 
         $tmp = tempnam(sys_get_temp_dir(), 'xlsx_');
@@ -343,7 +418,8 @@ class ExcelExport {
         $zip->addFromString('xl/workbook.xml', $workbook);
         $zip->addFromString('xl/_rels/workbook.xml.rels', $workbookRels);
         $zip->addFromString('xl/styles.xml', $stylesXml);
-        $zip->addFromString('xl/worksheets/sheet1.xml', $sheetXml);
+        $zip->addFromString('xl/worksheets/sheet1.xml', $sheet1Xml);
+        $zip->addFromString('xl/worksheets/sheet2.xml', $sheet2Xml);
         $zip->close();
 
         $binary = (string)file_get_contents($tmp);

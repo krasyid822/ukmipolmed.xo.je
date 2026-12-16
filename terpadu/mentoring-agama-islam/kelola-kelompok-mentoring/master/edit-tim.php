@@ -10,6 +10,7 @@ require_once __DIR__ . '/../bootstrap.php';
 use Mentoring\AdminAuth;
 use Mentoring\MasterData;
 use Mentoring\MasterDataException;
+use Mentoring\MasterSchema;
 
 AdminAuth::guard();
 
@@ -48,13 +49,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     $namaTim = trim($_POST['nama_tim'] ?? '');
     $mentorId = trim($_POST['mentor_id'] ?? '');
+    $level = strtoupper(trim((string)($_POST['level'] ?? '')));
 
-    if ($namaTim === '' || $mentorId === '') {
-        header('Location: ' . $basePath . 'edit-tim?id=' . urlencode($teamId) . '&error=wajib', true, 303);
+    $validationError = MasterSchema::validateTeamInput($namaTim, $mentorId, $level, true);
+    if ($validationError !== null) {
+        header('Location: ' . $basePath . 'edit-tim?id=' . urlencode($teamId) . '&error=validasi&pesan=' . rawurlencode($validationError), true, 303);
         exit;
     }
 
-    $result = MasterData::transaction(static function (array $master) use ($teamId, $namaTim, $mentorId): array {
+    $result = MasterData::transaction(static function (array $master) use ($teamId, $namaTim, $mentorId, $level): array {
         $index = null;
         foreach ($master['teams'] ?? [] as $i => $team) {
             if (($team['id'] ?? '') === $teamId) {
@@ -82,6 +85,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             throw new MasterDataException('Mentor pendamping tidak ditemukan atau tidak sesuai akses role Anda.', 'notfound');
         }
         $team['nama_tim'] = $namaTim;
+        $team['level'] = $level;
         $team['mentor_id'] = $mentorId;
         $conflict = MasterSchema::checkConflict($master, 'team', $team, $teamId);
         if ($conflict !== null) {
@@ -122,7 +126,7 @@ $mentorIds = array_column($filteredMaster['mentors'] ?? [], 'nama_lengkap', 'id'
     <title>Ubah Tim — Kelola Data Master Mentoring</title>
     <link rel="icon" type="image/jpeg" href="../public/assets/img/favicon.jpeg">
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/style.css">
+    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/style.css?v=12">
 </head>
 <body>
 <?php mentoring_loading_overlay(); ?>
@@ -166,6 +170,18 @@ $mentorIds = array_column($filteredMaster['mentors'] ?? [], 'nama_lengkap', 'id'
                             <option value="<?= $h($id) ?>" <?= ($team['mentor_id'] ?? '') === $id ? 'selected' : '' ?>><?= $h($nama) ?></option>
                         <?php endforeach; ?>
                     </select>
+                </div>
+                <div class="form-group">
+                    <label>Level Kelompok: <span style="color:#f87171">*</span></label>
+                    <?php $currentLevel = strtoupper(trim((string)($team['level'] ?? ''))); ?>
+                    <select name="level" class="form-control" required>
+                        <option value="">-- Pilih Level Kelompok --</option>
+                        <option value="L1" <?= $currentLevel === 'L1' ? 'selected' : '' ?>>L1 — Mentoring Awal (Aktif di Kepengurusan)</option>
+                        <option value="L2" <?= $currentLevel === 'L2' ? 'selected' : '' ?>>L2 — Liqo (Lulus Kaderisasi PPI, SIID, &amp; SIIL)</option>
+                    </select>
+                    <small style="color: var(--text-muted); font-size: 0.78rem; margin-top: 6px; display: block;">
+                        <b>L1</b>: Tahap mentoring awal yang juga aktif di kepengurusan. <b>L2</b>: Tahap liqo (sudah mengikuti semua tahap kaderisasi dimulai dari PPI, SIID, dan SIIL).
+                    </small>
                 </div>
             </div>
 

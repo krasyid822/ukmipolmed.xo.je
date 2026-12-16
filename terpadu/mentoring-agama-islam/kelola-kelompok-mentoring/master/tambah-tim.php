@@ -29,8 +29,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     $namaTim = trim($_POST['nama_tim'] ?? '');
     $mentorId = trim($_POST['mentor_id'] ?? '');
+    $level = strtoupper(trim((string)($_POST['level'] ?? '')));
 
-    $validationError = MasterSchema::validateTeamInput($namaTim, $mentorId);
+    $validationError = MasterSchema::validateTeamInput($namaTim, $mentorId, $level, true);
     if ($validationError !== null) {
         header('Location: ' . $basePath . 'tambah-tim?error=validasi&pesan=' . rawurlencode($validationError), true, 303);
         exit;
@@ -48,7 +49,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    $result = MasterData::transaction(static function (array $master) use ($newId, $namaTim, $mentorId, $preparedLogo): array {
+    $result = MasterData::transaction(static function (array $master) use ($newId, $namaTim, $mentorId, $level, $preparedLogo): array {
         $selectedMentor = null;
         foreach ($master['mentors'] ?? [] as $mRow) {
             if ((string)($mRow['id'] ?? '') === $mentorId) {
@@ -95,6 +96,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'logo_sha256' => $logoSha,
             'logo_phash' => $logoPhash,
             'nama_tim' => $namaTim,
+            'level' => $level,
             'mentor_id' => $mentorId,
             'status' => 'Aktif',
             'created_at' => date('c'),
@@ -127,7 +129,7 @@ $formError = mentoring_form_error();
     <title>Tambah Tim — Kelola Data Master Mentoring</title>
     <link rel="icon" type="image/jpeg" href="../public/assets/img/favicon.jpeg">
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="<?= htmlspecialchars($appBase) ?>public/assets/css/style.css">
+    <link rel="stylesheet" href="<?= htmlspecialchars($appBase) ?>public/assets/css/style.css?v=12">
 </head>
 <body>
 <?php mentoring_loading_overlay(); ?>
@@ -213,6 +215,17 @@ $formError = mentoring_form_error();
                             <option value="<?= htmlspecialchars($m['id']) ?>"><?= htmlspecialchars($m['nama_lengkap']) ?></option>
                         <?php endforeach; ?>
                     </select>
+                </div>
+                <div class="form-group">
+                    <label>Level Kelompok: <span style="color:#f87171">*</span></label>
+                    <select name="level" class="form-control" required>
+                        <option value="">-- Pilih Level Kelompok --</option>
+                        <option value="L1">L1 — Mentoring Awal (Aktif di Kepengurusan)</option>
+                        <option value="L2">L2 — Liqo (Lulus Kaderisasi PPI, SIID, &amp; SIIL)</option>
+                    </select>
+                    <small style="color: var(--text-muted); font-size: 0.78rem; margin-top: 6px; display: block;">
+                        <b>L1</b>: Tahap mentoring awal yang juga aktif di kepengurusan. <b>L2</b>: Tahap liqo (sudah mengikuti semua tahap kaderisasi dimulai dari PPI, SIID, dan SIIL).
+                    </small>
                 </div>
             </div>
 

@@ -76,6 +76,18 @@ function doPost(e) {
       return jsonOut({ ok: true, deleted: true, file_id: file.getId() });
     }
 
+    if (action === 'tg_put') {
+      return jsonOut(tgProxyPut(data));
+    }
+
+    if (action === 'tg_get') {
+      return jsonOut(tgProxyGet(data));
+    }
+
+    if (action === 'tg_delete') {
+      return jsonOut(tgProxyDelete(data));
+    }
+
     return jsonOut({ ok: false, error: 'unknown_action' });
   } catch (err) {
     return jsonOut({ ok: false, error: String(err) });
@@ -157,4 +169,97 @@ function jsonOut(obj) {
   return ContentService
     .createTextOutput(JSON.stringify(obj))
     .setMimeType(ContentService.MimeType.JSON);
+}
+
+function tgProxyPut(data) {
+  const token = String(data.bot_token || '').trim();
+  const chatId = String(data.chat_id || '').trim();
+  const key = String(data.key || '').replace(/^\/+/, '');
+  const mime = String(data.mime || 'application/octet-stream');
+  if (!token || !chatId || !key) {
+    return { ok: false, error: 'tg_proxy_missing_params' };
+  }
+  const bytes = Utilities.base64Decode(String(data.content_b64 || ''));
+  const fileName = key.split('/').pop() || 'object.bin';
+  const blob = Utilities.newBlob(bytes, mime, fileName);
+
+  const resp = UrlFetchApp.fetch('https://api.telegram.org/bot' + token + '/sendDocument', {
+    method: 'post',
+    muteHttpExceptions: true,
+    payload: {
+      chat_id: chatId,
+      caption: key,
+      disable_content_type_detection: 'true',
+      document: blob
+    }
+  });
+  const code = resp.getResponseCode();
+  const json = JSON.parse(resp.getContentText() || '{}');
+  const res = json && json.result ? json.result : null;
+  const media = res
+    ? (res.document || res.sticker || res.animation || res.video || res.audio || res.voice || null)
+    : null;
+  if (!json || !json.ok || !media || !media.file_id) {
+    return {
+      ok: false,
+      error: 'telegram_api_error',
+      code: code,
+      retry_after: (json && json.parameters && json.parameters.retry_after) ? Number(json.parameters.retry_after) : 0,
+      response: json
+    };
+  }
+  return {
+    ok: true,
+    file_id: String(media.file_id),
+    message_id: Number(res.message_id || 0),
+    size: Number(media.file_size || bytes.length),
+    mime: String(media.mime_type || mime)
+  };
+}
+
+function tgProxyGet(data) {
+  const token = String(data.bot_token || '').trim();
+  const fileId = String(data.file_id || '').trim();
+  if (!token || !fileId) {
+    return { ok: false, error: 'tg_proxy_missing_params' };
+  }
+  const resp = UrlFetchApp.fetch('https://api.telegram.org/bot' + token + '/getFile?file_id=' + encodeURIComponent(fileId), {
+    method: 'get',
+    muteHttpExceptions: true
+  });
+  const json = JSON.parse(resp.getContentText() || '{}');
+  const filePath = (json && json.ok && json.result && json.result.file_path) ? String(json.result.file_path) : '';
+  if (!filePath) {
+    return { ok: false, error: 'telegram_getfile_failed', response: json };
+  }
+  const dlResp = UrlFetchApp.fetch('https://api.telegram.org/file/bot' + token + '/' + filePath.replace(/^\/+/, ''), {
+    method: 'get',
+    muteHttpExceptions: true
+  });
+  if (dlResp.getResponseCode() < 200 || dlResp.getResponseCode() >= 300) {
+    return { ok: false, error: 'telegram_download_failed', code: dlResp.getResponseCode() };
+  }
+  return {
+    ok: true,
+    content_b64: Utilities.base64Encode(dlResp.getBlob().getBytes())
+  };
+}
+
+function tgProxyDelete(data) {
+  const token = String(data.bot_token || '').trim();
+  const chatId = String(data.chat_id || '').trim();
+  const messageId = Number(data.message_id || 0);
+  if (!token || !chatId || messageId <= 0) {
+    return { ok: false, error: 'tg_proxy_missing_params' };
+  }
+  const resp = UrlFetchApp.fetch('https://api.telegram.org/bot' + token + '/deleteMessage', {
+    method: 'post',
+    muteHttpExceptions: true,
+    payload: {
+      chat_id: chatId,
+      message_id: String(messageId)
+    }
+  });
+  const json = JSON.parse(resp.getContentText() || '{}');
+  return { ok: Boolean(json && json.ok) };
 }

@@ -413,8 +413,15 @@ if ($record !== null) {
                 $menteeCount++;
             }
         }
+        $teamLevel = strtoupper(trim((string)($record['level'] ?? '')));
+        $teamLevelText = $teamLevel === 'L1'
+            ? 'L1 — Mentoring Awal (aktif di kepengurusan)'
+            : ($teamLevel === 'L2'
+                ? 'L2 — Liqo (lulus kaderisasi PPI, SIID, dan SIIL)'
+                : 'Belum diatur');
         $summaryFields = [
             'Nama Tim' => $record['nama_tim'] ?? '-',
+            'Level Kelompok' => $teamLevelText,
             'Mentor Pendamping' => $mentorNames[$record['mentor_id'] ?? ''] ?? ($record['mentor_id'] ?? '-'),
             'Jumlah Mentee' => $menteeCount . ' mentee',
             'Status' => $record['status'] ?? 'Aktif',
@@ -448,7 +455,7 @@ if ($record !== null) {
     <title><?= $isSingle ? 'Pengaturan ' . $h($focusName !== '' ? $focusName : $focusId) : 'Pengaturan Data ' . $h($cfg['label']) ?> — Kelola Data Master Mentoring</title>
     <link rel="icon" type="image/jpeg" href="../public/assets/img/favicon.jpeg">
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/style.css">
+    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/style.css?v=12">
     <style>
         .settings-head {
             display: flex;
@@ -999,8 +1006,13 @@ if ($record !== null) {
                                         ?>
                                         <td><span class="badge-status <?= $mBadge ?>"><?= $h($mStatus) ?></span></td>
                                     <?php elseif ($tipe === 'tim'): ?>
+                                        <?php
+                                        $tLevel = strtoupper(trim((string)($row['level'] ?? '')));
+                                        $tLevelClass = $tLevel === 'L1' ? 'level-l1' : ($tLevel === 'L2' ? 'level-l2' : 'level-unset');
+                                        $tLevelLabel = $tLevel !== '' ? $tLevel : 'Belum diatur';
+                                        ?>
                                         <?= $renderAvatar($row['foto_profil'] ?? null, $row['nama_tim'] ?? '') ?>
-                                        <td><b><?= $h($row['nama_tim'] ?? '-') ?></b><br><small><?= $h($id) ?></small></td>
+                                        <td><b><?= $h($row['nama_tim'] ?? '-') ?></b> <span class="badge-level <?= $tLevelClass ?>"><?= $h($tLevelLabel) ?></span><br><small><?= $h($id) ?></small></td>
                                         <td><?= $h($mentorNames[$row['mentor_id'] ?? ''] ?? ($row['mentor_id'] ?? '-')) ?></td>
                                         <?php
                                         $tStatus = (string)($row['status'] ?? 'Aktif');
@@ -1017,7 +1029,7 @@ if ($record !== null) {
                                         <td><b><?= $h($row['nama_lengkap'] ?? '-') ?></b><br><small><?= $h($id) ?></small></td>
                                         <?php $kelasArsip = Academic::formatClass($row['kelas'] ?? '', $row['nim'] ?? ''); ?>
                                         <td><?= $h($row['nim'] ?? '-') ?><?= $kelasArsip !== '' ? ' • ' . $h($kelasArsip) : '' ?></td>
-                                        <td><?= $h($row['tim_id'] ?? '-') ?></td>
+                                        <td><?= $h(($teamNames[$row['tim_id'] ?? ''] ?? '') !== '' ? $teamNames[$row['tim_id'] ?? ''] : ($row['tim_id'] ?? '-')) ?></td>
                                         <td><span class="badge-status <?= $statusBadgeClass ?>"><?= $h($row['status_keaktifan'] ?? 'Aktif') ?></span></td>
                                     <?php endif; ?>
                                     <td>

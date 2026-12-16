@@ -57,7 +57,7 @@ die()  { printf '\033[1;31m ✗ %s\033[0m\n' "$*" >&2; exit 1; }
 cd "$REPO_DIR"
 
 RUNTIME_SKIP=( "data.json" "insights.json" "authors.json" "assessments.json" "s3_config.php" "storage_config.php" "storage_index.json" "storage_mirror_queue.json" ".storage_mirror_last_sync" ".s3_usage.json" ".s3_uploads.json" ".hosting_usage.json" )
-DEV_SKIP=( ".gitignore" ".github" "syn.sh" "find-syn-scr.sh" "router.php" "localhost.sh" ".my-idea.txt" "AGENTS.md" "TEMUAN.TXT" "COLORS.md" "default.json.example" "readme.md" "LICENSE" ".syn_manifest" "slimrepo.sh" ".netrc" ".env" "scripts" "s3_gc.php" "migrate_store.php" "migrate_s3.php" "migrate_optimize.php" "cleanup_inodes.php" "migrate_data_shards.php" "migrate_assessments_shards.php" )
+DEV_SKIP=( ".gitignore" ".github" "syn.sh" "find-syn-scr.sh" "router.php" "localhost.sh" ".my-idea.txt" "AGENTS.md" "TEMUAN.TXT" "COLORS.md" "CONTRIBUTING.md" "default.json.example" "readme.md" "LICENSE" ".syn_manifest" "slimrepo.sh" ".local" ".netrc" ".env" "scripts" "s3_gc.php" "migrate_store.php" "migrate_s3.php" "migrate_optimize.php" "cleanup_inodes.php" "migrate_data_shards.php" "migrate_assessments_shards.php" )
 in_list() { local n="$1"; shift; local x; for x in "$@"; do [ "$x" = "$n" ] && return 0; done; return 1; }
 
 lftp_header() {
@@ -352,7 +352,7 @@ do_ftp_fetch() {
     lftp_header
     echo "set net:timeout 300"; echo "set xfer:timeout 300"; echo "set ftp:passive-mode on"
     echo "set net:max-retries 5"; echo "set xfer:clobber yes"; echo "open $FTP_HOST"
-    echo "mirror --no-perms --only-newer --exclude-glob data.json --exclude-glob default.json --exclude-glob insights.json --exclude-glob authors.json --exclude-glob assessments.json --exclude-glob s3_config.php --exclude-glob storage_config.php --exclude-glob storage_index.json --exclude-glob storage_mirror_queue.json --exclude-glob .storage_mirror_last_sync --exclude-glob .s3_usage.json --exclude-glob .s3_uploads.json --exclude-glob \".uploads/\" --exclude-glob \".git/\" --exclude-glob \".github/\" --exclude-glob \".backups/\" --exclude-glob \".store/\" --exclude-glob \".local-s3/\" --exclude-glob \"seo-cache/\" --exclude-glob \".kilo/\" --exclude-glob \"scripts/\" --exclude-glob \"terpadu/\" --exclude-glob \"docs/\" --exclude-glob \".crush/\" --exclude-glob \".freebuff/\" \"$FTP_ROOT\" \"$REPO_DIR\""
+    echo "mirror --no-perms --only-newer --exclude-glob data.json --exclude-glob default.json --exclude-glob insights.json --exclude-glob authors.json --exclude-glob assessments.json --exclude-glob s3_config.php --exclude-glob storage_config.php --exclude-glob storage_index.json --exclude-glob storage_mirror_queue.json --exclude-glob .storage_mirror_last_sync --exclude-glob .s3_usage.json --exclude-glob .s3_uploads.json --exclude-glob \".uploads/\" --exclude-glob \".git/\" --exclude-glob \".github/\" --exclude-glob \".backups/\" --exclude-glob \".store/\" --exclude-glob \".local-s3/\" --exclude-glob \".local/\" --exclude-glob \"seo-cache/\" --exclude-glob \".kilo/\" --exclude-glob \"scripts/\" --exclude-glob \"terpadu/\" --exclude-glob \"docs/\" --exclude-glob \".crush/\" --exclude-glob \".freebuff/\" \"$FTP_ROOT\" \"$REPO_DIR\""
     echo "bye"
   } > "$script"
   if [ "$DRY_RUN" = 1 ]; then warn "[dry-run] skrip lftp (fetch):"; sed 's/^/    /' "$script"; rm -f "$script"; return; fi
