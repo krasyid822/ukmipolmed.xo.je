@@ -307,18 +307,6 @@ th { background: var(--surface-alt); font-weight: 600; }
 .site-footer { border-top: 1px solid var(--border); background: var(--surface); padding: 20px 0; color: var(--muted); font-size: 0.88rem; }
 .site-footer__inner { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 
-/* Loading Overlay */
-.loading-overlay[hidden] { display: none; }
-.loading-overlay {
-    position: fixed; inset: 0; background: rgba(17, 24, 39, 0.55);
-    display: flex; align-items: center; justify-content: center; z-index: 9999;
-}
-.loading-overlay__card {
-    background: var(--surface); padding: 24px 32px; border-radius: 14px;
-    text-align: center; box-shadow: 0 12px 32px rgba(0,0,0,0.2);
-}
-.loading-overlay__card p { margin: 10px 0 0; font-weight: 600; }
-
 /* Modal UI */
 .modal-overlay[hidden] { display: none; }
 .modal-overlay {

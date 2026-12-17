@@ -111,20 +111,16 @@
         }
     }
 
-    const loadingEl = document.getElementById('appstore-loading-overlay');
-    const loadingText = document.getElementById('appstore-loading-text');
-
     window.AppLoading = {
         show(text = 'Memproses...') {
-            if (!loadingEl) return;
-            if (loadingText) loadingText.textContent = text;
-            loadingEl.hidden = false;
-            loadingEl.setAttribute('aria-hidden', 'false');
+            if (typeof window.ukmiShowLoadingOverlay === 'function') {
+                window.ukmiShowLoadingOverlay(text);
+            }
         },
         hide() {
-            if (!loadingEl) return;
-            loadingEl.hidden = true;
-            loadingEl.setAttribute('aria-hidden', 'true');
+            if (typeof window.ukmiHideLoadingOverlay === 'function') {
+                window.ukmiHideLoadingOverlay();
+            }
         }
     };
 

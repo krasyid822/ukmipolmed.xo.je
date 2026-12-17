@@ -19,7 +19,7 @@ require_once dirname(__DIR__, 2) . '/data-gateway.php';
 
 define('APPSTORE_ROOT_DIR', __DIR__);
 define('APPSTORE_BASE_URL', '/terpadu/tools/appstore');
-define('APPSTORE_ASSET_VER', '1.0.6');
+define('APPSTORE_ASSET_VER', '1.0.7');
 define('APPSTORE_MAX_IMAGE_BYTES', 5242880);    // 5 MB per image
 define('APPSTORE_FUP_DAILY_BYTES', 20971520);   // 20 MB / day
 
@@ -179,7 +179,7 @@ function appstore_require_owner(): array {
         if (appstore_is_api_request()) {
             appstore_json(['ok' => false, 'error' => 'Unauthorized', 'message' => 'Silakan login sebagai pemilik toko terlebih dahulu.'], 401);
         }
-        header('Location: ' . APPSTORE_BASE_URL . '/login');
+        header('Location: /login');
         exit;
     }
     return $owner;

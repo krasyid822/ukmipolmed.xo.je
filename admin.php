@@ -82,47 +82,7 @@ $__adminBodyClass = $__adminEarlyLoad
 				<span class="admin-topbar-brand-title">UKMI POLMED &middot; Admin</span>
 			</div>
 			<div class="admin-header-actions">
-				<?php if ($loggedIn && !empty($isLoginPortalRoute)): ?>
-			<?php
-			$portalCards = [];
-			if ($currentRole === 'admin') {
-				$portalCards[] = ['title' => 'Panel Admin Utama', 'desc' => 'Kelola seluruh konten, akun, SEO, dan pengaturan situs.', 'url' => '/admin', 'badge' => 'Admin'];
-				$portalCards[] = ['title' => 'UKMI AppStore', 'desc' => 'Unggah, perbarui, dan kelola aplikasi lintas platform OS.', 'url' => '/upload-aplikasi', 'badge' => 'AppStore'];
-				$portalCards[] = ['title' => 'Panel Mentoring', 'desc' => 'Kelola data master mentor, tim, mentee, dan laporan.', 'url' => admin_mentoring_master_url($projectRoot), 'badge' => 'Mentoring'];
-			} elseif ($currentRole === 'writer') {
-				$wAcc = authors_find_by_id($currentAuthorId);
-				if (is_array($wAcc)) {
-					if (author_can_write($wAcc)) {
-						$portalCards[] = ['title' => 'Panel Penulis', 'desc' => 'Tulis dan kelola artikel blog serta asesmen.', 'url' => '/menulis', 'badge' => 'Menulis'];
-					}
-					if (author_can_appstore($wAcc)) {
-						$portalCards[] = ['title' => 'UKMI AppStore', 'desc' => 'Unggah, perbarui, dan kelola aplikasi Anda.', 'url' => '/upload-aplikasi', 'badge' => 'AppStore'];
-					}
-				}
-			} elseif (in_array($currentRole, ['mentoring_ikhwan', 'mentoring_akhwat'], true)) {
-				$portalCards[] = ['title' => 'Panel Mentoring', 'desc' => 'Kelola data master mentoring sesuai cakupan akun Anda.', 'url' => admin_mentoring_master_url($projectRoot), 'badge' => 'Mentoring'];
-			}
-			?>
-			<h1>Portal Proyek</h1>
-			<p>Pilih proyek yang dapat diakses oleh akun Anda.</p>
-			<?php if (empty($portalCards)): ?>
-				<div class="section">
-					<p class="muted-text" style="margin:0;">Akun Anda belum memiliki izin akses ke proyek mana pun. Hubungi admin untuk mengaktifkan izin.</p>
-				</div>
-			<?php else: ?>
-				<div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap:14px; margin-top:14px;">
-					<?php foreach ($portalCards as $pc): ?>
-					<a href="<?php echo htmlspecialchars($pc['url'], ENT_QUOTES, 'UTF-8'); ?>" class="section" style="display:block; text-decoration:none; color:inherit; border:1px solid rgba(148,163,184,0.25); transition:transform 0.15s ease;">
-						<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
-							<strong style="font-size:16px;"><?php echo htmlspecialchars($pc['title'], ENT_QUOTES, 'UTF-8'); ?></strong>
-							<span style="font-size:11px; padding:2px 8px; border-radius:999px; background:rgba(56,189,248,0.16); color:#38bdf8;"><?php echo htmlspecialchars($pc['badge'], ENT_QUOTES, 'UTF-8'); ?></span>
-						</div>
-						<p class="muted-text" style="margin:0; font-size:13px;"><?php echo htmlspecialchars($pc['desc'], ENT_QUOTES, 'UTF-8'); ?></p>
-					</a>
-					<?php endforeach; ?>
-				</div>
-			<?php endif; ?>
-		<?php elseif ($loggedIn): ?>
+				<?php if ($loggedIn): ?>
 				<div class="admin-topbar-group">
 					<span class="admin-user-badge" title="Akun aktif"><?php echo htmlspecialchars((string) ($_SESSION['admin_user'] ?? $config['user'] ?? 'Admin'), ENT_QUOTES, 'UTF-8'); ?></span>
 					<a class="admin-topbar-icon-btn" href="/" target="_blank" rel="noopener" aria-label="Lihat Situs" title="Lihat Situs">

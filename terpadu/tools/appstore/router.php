@@ -36,7 +36,7 @@ if (str_starts_with($rel, '/assets/')) {
 }
 
 // Redirect 301 untuk GET *.php
-if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && preg_match('#^/(index|detail|login|dashboard|api|asset)\.php$#', $rel, $m)) {
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && preg_match('#^/(index|detail|dashboard|api|asset)\.php$#', $rel, $m)) {
     $target = $m[1] === 'index' ? $base . '/' : $base . '/' . $m[1];
     header('Location: ' . $target, true, 301);
     exit;
@@ -46,9 +46,9 @@ if ($rel === '/' || $rel === '') {
     require __DIR__ . '/index.php';
     return true;
 }
-if ($rel === '/login' || $rel === '/login/') {
-    require __DIR__ . '/login.php';
-    return true;
+if ($rel === '/login' || $rel === '/login/' || $rel === '/login.php') {
+    header('Location: /login', true, 301);
+    exit;
 }
 if ($rel === '/dashboard' || $rel === '/dashboard/') {
     require __DIR__ . '/dashboard.php';

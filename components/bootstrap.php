@@ -589,7 +589,9 @@ if ($csrfOk && isset($_POST['user'], $_POST['key'])) {
 		$_SESSION['admin_logged_in'] = true;
 		$_SESSION['session_version'] = $sessionVersion;
 		$_SESSION['role'] = 'admin';
-		unset($_SESSION['author_id']);
+		$_SESSION['admin_username'] = $user;
+		$_SESSION['admin_user'] = $user;
+		unset($_SESSION['author_id'], $_SESSION['appstore_owner']);
 		header('Location: /admin');
 		exit;
 	}
@@ -601,8 +603,19 @@ if ($csrfOk && isset($_POST['user'], $_POST['key'])) {
 		$_SESSION['session_version'] = $sessionVersion;
 		$_SESSION['role'] = 'writer';
 		$_SESSION['author_id'] = $writer['id'] ?? '';
+		$_SESSION['admin_user'] = (string) ($writer['username'] ?? $user);
 		$canWrite = author_can_write($writer);
 		$canAppstore = author_can_appstore($writer);
+		if ($canAppstore) {
+			$_SESSION['appstore_owner'] = [
+				'id' => (string) ($writer['id'] ?? ''),
+				'username' => (string) ($writer['username'] ?? $user),
+				'store_name' => (string) (($writer['pen_name'] ?? '') !== '' ? $writer['pen_name'] : ($writer['username'] ?? $user)),
+				'status' => (string) ($writer['status'] ?? 'active'),
+			];
+		} else {
+			unset($_SESSION['appstore_owner']);
+		}
 		if ($canWrite && !$canAppstore) {
 			header('Location: /menulis');
 		} elseif (!$canWrite && $canAppstore) {
@@ -626,7 +639,8 @@ if ($csrfOk && isset($_POST['user'], $_POST['key'])) {
 			$_SESSION['admin_logged_in'] = true;
 			$_SESSION['session_version'] = $sessionVersion;
 			$_SESSION['role'] = 'mentoring_' . $__mScope;
-			unset($_SESSION['author_id']);
+			$_SESSION['admin_user'] = (string) ($__mAcc['username'] ?? $user);
+			unset($_SESSION['author_id'], $_SESSION['appstore_owner']);
 			header('Location: ' . admin_mentoring_master_url($projectRoot));
 			exit;
 		}
@@ -640,6 +654,20 @@ $loggedIn = !empty($_SESSION['admin_logged_in']) && (($_SESSION['session_version
 $currentRole = $loggedIn ? ($_SESSION['role'] ?? 'admin') : '';
 $currentAuthorId = $loggedIn && $currentRole === 'writer' ? ($_SESSION['author_id'] ?? '') : '';
 $isLoginPortalRoute = (bool) preg_match('#^/login/?$#', (string) (parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/'));
+
+if ($loggedIn && $currentRole === 'writer') {
+	$wAcc = authors_find_by_id($currentAuthorId);
+	if (is_array($wAcc) && author_can_appstore($wAcc)) {
+		$_SESSION['appstore_owner'] = [
+			'id' => (string) ($wAcc['id'] ?? ''),
+			'username' => (string) ($wAcc['username'] ?? ''),
+			'store_name' => (string) (($wAcc['pen_name'] ?? '') !== '' ? $wAcc['pen_name'] : ($wAcc['username'] ?? '')),
+			'status' => (string) ($wAcc['status'] ?? 'active'),
+		];
+	} else {
+		unset($_SESSION['appstore_owner']);
+	}
+}
 
 if ($loggedIn && !$isLoginPortalRoute && $currentRole === 'writer') {
 	$wAcc = authors_find_by_id($currentAuthorId);

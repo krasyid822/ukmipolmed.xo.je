@@ -57,12 +57,16 @@ class Layout {
     <?php endif; ?>
 </head>
 <body data-base-url="<?= appstore_e($base) ?>">
-    <div id="appstore-loading-overlay" class="loading-overlay" hidden aria-hidden="true">
-        <div class="loading-overlay__card">
-            <img src="/terpadu/tools/loading-overlay-logo.svg" alt="Memuat AppStore UKMI Polmed" width="64" height="64">
-            <p id="appstore-loading-text">Memproses...</p>
-        </div>
-    </div>
+    <?php
+    $ukmiLoadingOverlayConfig = [
+        'logoSrc' => '/terpadu/tools/loading-overlay-logo.svg',
+        'logoAlt' => 'Logo AppStore UKMI Polmed',
+    ];
+    $sharedLoadingOverlay = dirname(__DIR__, 4) . '/components/loading-overlay.php';
+    if (is_file($sharedLoadingOverlay)) {
+        require_once $sharedLoadingOverlay;
+    }
+    ?>
 
     <header class="topbar" id="appstore-topbar">
         <div class="container topbar__inner">
@@ -87,7 +91,7 @@ class Layout {
                     <a href="<?= appstore_e($base) ?>/dashboard" class="nav-link nav-link--primary">Dashboard (<?= appstore_e($owner['store_name']) ?>)</a>
                     <button type="button" id="btn-logout" class="btn btn--ghost btn--sm">Keluar</button>
                 <?php else: ?>
-                    <a href="<?= appstore_e($base) ?>/login" class="nav-link nav-link--primary">Masuk Pemilik Toko</a>
+                    <a href="/login" class="nav-link nav-link--primary">Masuk Pemilik Toko</a>
                 <?php endif; ?>
             </nav>
         </div>

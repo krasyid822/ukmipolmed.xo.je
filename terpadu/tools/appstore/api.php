@@ -72,35 +72,6 @@ if ($action === 'app' && $method === 'GET') {
     appstore_json(['ok' => true, 'app' => $app, 'reviews' => $reviews]);
 }
 
-if ($action === 'login' && $method === 'POST') {
-    if (!appstore_verify_csrf($_POST['csrf_token'] ?? null)) {
-        appstore_json(['ok' => false, 'error' => 'CSRF', 'message' => 'Token keamanan tidak valid. Muat ulang halaman.'], 403);
-    }
-    $username = strtolower(trim((string)($_POST['username'] ?? '')));
-    $password = (string)($_POST['password'] ?? '');
-    if ($username === '' || $password === '') {
-        appstore_json(['ok' => false, 'error' => 'Validation', 'message' => 'Username dan kata sandi wajib diisi.'], 400);
-    }
-
-    $account = $storage->findAccountByUsername($username);
-    if ($account === null || !password_verify($password, (string)($account['password_hash'] ?? ''))) {
-        appstore_json(['ok' => false, 'error' => 'AuthFailed', 'message' => 'Username atau kata sandi salah.'], 401);
-    }
-    if (($account['status'] ?? 'suspended') !== 'active') {
-        appstore_json(['ok' => false, 'error' => 'Suspended', 'message' => 'Akun toko Anda sedang dinonaktifkan oleh admin.'], 403);
-    }
-
-    session_regenerate_id(true);
-    $_SESSION['appstore_owner'] = [
-        'id'         => (string)$account['id'],
-        'username'   => (string)$account['username'],
-        'store_name' => (string)($account['store_name'] ?? $account['username']),
-        'status'     => (string)$account['status'],
-    ];
-
-    appstore_json(['ok' => true, 'message' => 'Login berhasil.', 'redirect' => APPSTORE_BASE_URL . '/dashboard']);
-}
-
 if ($action === 'logout' && $method === 'POST') {
     if (!appstore_verify_csrf($_POST['csrf_token'] ?? null)) {
         appstore_json(['ok' => false, 'error' => 'CSRF', 'message' => 'Token keamanan tidak valid.'], 403);

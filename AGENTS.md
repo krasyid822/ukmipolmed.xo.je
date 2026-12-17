@@ -85,3 +85,8 @@ Prinsip ini bersifat **PERMANEN** dan tidak boleh dihapus/direset.
 - Detail audit & temuan lengkap: `TEMUAN.TXT`
 - Panduan konsep SEO (AEO, GEO, longtail, schema, E-E-A-T, content silo,
   TOFU/MOFU/BOFU, alt/anchor text) tersedia di `TEMUAN.TXT` Bagian 3.
+
+## PRINSIP PERMANEN — LOADING OVERLAY BERSAMA UNTUK SEMUA SUBPROYEK
+
+- Seluruh halaman pada proyek utama maupun semua subproyek di bawah `/terpadu/` **WAJIB** menggunakan komponen loading overlay bersama `components/loading-overlay.php` (dilarang membuat markup/CSS/JS loading overlay sendiri).
+- Bagian yang boleh dikustomisasi per subproyek hanyalah **logo** (`logoSrc`, `logoWebpSrc`, `logoAlt` pada `$ukmiLoadingOverlayConfig`); struktur, animasi, CSS (`/components/loading-overlay.css`), dan skrip tetap mengikuti komponen bersama.

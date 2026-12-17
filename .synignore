@@ -14,6 +14,8 @@
 *.part
 *.tmp
 *.synup
+__pycache__/*
+*.pyc
 
 [ukmipolmed.xo.je]
 # Direktori yang di-prune
@@ -50,6 +52,7 @@ storage_mirror_queue.json
 # File dev & skrip internal
 syn.sh
 find-syn-scr.sh
+ftp-audit.py
 router.php
 localhost.sh
 AGENTS.md
