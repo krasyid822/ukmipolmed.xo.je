@@ -19,11 +19,10 @@ layout: default
     {% if page.description %}
     <p class="doc-description">{{ page.description }}</p>
     {% endif %}
-    {% if page.last_modified_at %}
     <p class="doc-meta">
-      Diperbarui: <time datetime="{{ page.last_modified_at | date_to_xmlschema }}">{{ page.last_modified_at | date: "%d %B %Y" }}</time>
+      {% if page.last_modified_at %}Diperbarui: <time datetime="{{ page.last_modified_at | date_to_xmlschema }}">{{ page.last_modified_at | date: "%d %B %Y" }}</time>{% endif %}
+      <span id="docs-page-views" hidden></span>
     </p>
-    {% endif %}
   </header>
 
   <div class="doc-content">

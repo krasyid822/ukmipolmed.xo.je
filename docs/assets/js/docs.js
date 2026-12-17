@@ -209,10 +209,32 @@
       ? "beranda"
       : rawPath.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 80);
     if (!pageSlug) pageSlug = "beranda";
-    fetch("https://ukmipolmed.xo.je/status?event=" + encodeURIComponent("docs_view_" + pageSlug), {
-      method: "POST",
-      mode: "no-cors",
-      keepalive: true
-    }).catch(function () {});
+
+    var renderDocsViews = function (views) {
+      var viewsEl = document.getElementById("docs-page-views");
+      if (!viewsEl || typeof views !== "number" || !isFinite(views)) return;
+      var hasPrev = viewsEl.parentElement && viewsEl.parentElement.textContent.trim() !== "";
+      viewsEl.textContent = (hasPrev ? " · " : "") + views.toLocaleString("id-ID") + " kali dilihat";
+      viewsEl.hidden = false;
+    };
+
+    var cacheKey = "docs_views_" + pageSlug;
+    var cachedViews = null;
+    try { cachedViews = sessionStorage.getItem(cacheKey); } catch (_) {}
+    if (cachedViews !== null && /^\d+$/.test(cachedViews)) {
+      renderDocsViews(parseInt(cachedViews, 10));
+    } else {
+      fetch("https://docs-bi.ukmipolmed.my.id/hit?page=" + encodeURIComponent(pageSlug), {
+        method: "POST",
+        keepalive: true
+      })
+        .then(function (res) { return res.ok ? res.json() : null; })
+        .then(function (data) {
+          if (!data || typeof data.views !== "number") return;
+          try { sessionStorage.setItem(cacheKey, String(data.views)); } catch (_) {}
+          renderDocsViews(data.views);
+        })
+        .catch(function () {});
+    }
   } catch (_) {}
 })();

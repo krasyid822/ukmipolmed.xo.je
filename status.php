@@ -219,6 +219,49 @@ function buildDataFolderTree(): array
 	];
 }
 
+function fetchDocsBiSummary(): ?array
+{
+	$cacheFile = function_exists('seo_cache_path') ? seo_cache_path('docs-bi-summary.json') : '';
+	if ($cacheFile !== '' && is_readable($cacheFile) && (time() - (int) @filemtime($cacheFile)) < 300) {
+		$cached = json_decode((string) @file_get_contents($cacheFile), true);
+		if (is_array($cached) && isset($cached['total'], $cached['pages']) && is_array($cached['pages'])) {
+			return $cached;
+		}
+	}
+
+	$ctx = stream_context_create([
+		'http' => [
+			'method' => 'GET',
+			'timeout' => 2.0,
+			'ignore_errors' => true,
+		],
+	]);
+	$raw = @file_get_contents('https://docs-bi.ukmipolmed.my.id/summary', false, $ctx);
+	if (!is_string($raw) || $raw === '') {
+		return null;
+	}
+	$decoded = json_decode($raw, true);
+	if (!is_array($decoded) || empty($decoded['ok']) || !is_array($decoded['pages'] ?? null)) {
+		return null;
+	}
+	$pages = [];
+	foreach ($decoded['pages'] as $slug => $cnt) {
+		$clean = preg_replace('/[^a-z0-9_-]/', '', strtolower((string) $slug));
+		if ($clean !== '') {
+			$pages[$clean] = max(0, (int) $cnt);
+		}
+	}
+	arsort($pages);
+	$result = [
+		'total' => max(0, (int) ($decoded['total'] ?? array_sum($pages))),
+		'pages' => $pages,
+	];
+	if ($cacheFile !== '') {
+		@file_put_contents($cacheFile, json_encode($result, JSON_UNESCAPED_SLASHES), LOCK_EX);
+	}
+	return $result;
+}
+
 function buildSummary(array $insights, string $todayKey, string $storeFile, float $start, bool $forceHostingScan = false): array
 {
 	$top = $insights['events'];
@@ -490,6 +533,12 @@ function buildSummary(array $insights, string $todayKey, string $storeFile, floa
 	$technical['data_tree'] = $treeAndFairUse['tree'];
 	$technical['fair_use'] = $treeAndFairUse['fair_use'];
 
+	$docsBi = fetchDocsBiSummary();
+	$docsViewsTotal = $docsBi !== null ? $docsBi['total'] : sumPrefixes($insights['events'], ['docs_view']);
+	if ($docsBi !== null) {
+		$docsViewsByPage = $docsBi['pages'];
+	}
+
 	$orgSpecific = [
 		'agenda_updates' => ($insights['events']['agenda_admin_update'] ?? 0) + ($insights['events']['blog_admin_update'] ?? 0),
 		'blog_posts_published' => $blogPublished,
@@ -499,7 +548,7 @@ function buildSummary(array $insights, string $todayKey, string $storeFile, floa
 		'home_views' => $homeViews,
 		'faq_views' => sumPrefixes($insights['events'], ['faq_view']),
 		'mentoring_views' => sumPrefixes($insights['events'], ['mentoring_view']),
-		'docs_views' => sumPrefixes($insights['events'], ['docs_view']),
+		'docs_views' => $docsViewsTotal,
 		'docs_views_by_page' => $docsViewsByPage,
 	];
 
