@@ -74,12 +74,12 @@ Mengukur efektivitas funnel pendaftaran anggota UKMI Polmed.
 Menampilkan kondisi teknis, kapasitas penyimpanan, dan kesiapan SEO:
 
 - **`insights.json`**: ukuran payload data insight yang tersimpan.
-- **`Uploads`**: jumlah file dan total ukuran unggahan media di penyimpanan S3/Telegram.
+- **`Uploads`**: jumlah file dan total ukuran unggahan media di penyimpanan.
 - **`Assessments`**: jumlah asesmen dan respons yang tersimpan.
 - **`Kotak Saran`**: jumlah postingan aspirasi dan tanggapan di Kotak Saran.
 - **`data_json` & pointer**: ukuran payload utama data situs beserta ukuran file pointer lokal.
 - **`Komentar terpakai`**: total ukuran data komentar pada seluruh artikel blog.
-- **`Status Penggunaan Wajar`**, **`Total tersimpan`**, **`File terbesar`**, **`File > 20 MB`**, **`Batas Bot API`**: indikator kepatuhan penyimpanan terhadap batas Telegram Bot API (upload ≤50 MB, download ≤20 MB, ≤20 pesan/menit/chat).
+- **`Status Penggunaan Wajar`**, **`Total tersimpan`**, **`File terbesar`**, **`File > 20 MB`**, **`Batas Bot API`**: indikator kepatuhan penyimpanan terhadap batas API (upload ≤50 MB, download ≤20 MB, ≤20 pesan/menit/chat).
 - **`Hosting terpakai`**, **`Inode hosting`**, **`Cache seo-cache`**, **`Scan hosting`**: informasi kuota disk/inode hosting dan cache lokal (khusus tampil saat login sebagai admin).
 - **`Modul Mentoring`**: status ketersediaan modul mentoring dan mode path yang aktif (`mai/mentoring` di produksi atau path lokal).
 - **`Sitemap`**: status `sitemap.xml` dinamis, jumlah URL, jumlah artikel blog, tanggal `lastmod` terbaru, dan deklarasi di `robots.txt`.
