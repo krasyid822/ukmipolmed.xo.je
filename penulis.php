@@ -73,7 +73,7 @@ if ($author !== null && is_file(__DIR__ . '/terpadu/data-gateway.php') && is_dir
                 $appOwnerId = (string) ($appItem['owner_id'] ?? '');
                 $appOwnerUser = (string) ($appItem['owner_username'] ?? '');
                 $matches = $isAdmin
-                    ? (strcasecmp($appOwnerUser, 'admin') === 0 || $appOwnerId === 'admin')
+                    ? ($appOwnerId === 'ukmi-admin' || $appOwnerId === 'admin' || strcasecmp($appOwnerUser, 'admin') === 0)
                     : (($uid !== '' && $appOwnerId === $uid) || ($u !== '' && strcasecmp($appOwnerUser, $u) === 0));
                 if ($matches) {
                     $appstoreApps[] = $appItem;
