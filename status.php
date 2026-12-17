@@ -229,14 +229,35 @@ function fetchDocsBiSummary(): ?array
 		}
 	}
 
-	$ctx = stream_context_create([
-		'http' => [
-			'method' => 'GET',
-			'timeout' => 2.0,
-			'ignore_errors' => true,
-		],
-	]);
-	$raw = @file_get_contents('https://docs-bi.ukmipolmed.my.id/summary', false, $ctx);
+	$url = 'https://docs-bi.ukmipolmed.my.id/summary';
+	$raw = false;
+	if (function_exists('curl_init')) {
+		$ch = @curl_init($url);
+		if ($ch) {
+			@curl_setopt_array($ch, [
+				CURLOPT_RETURNTRANSFER => true,
+				CURLOPT_TIMEOUT => 3,
+				CURLOPT_CONNECTTIMEOUT => 2,
+				CURLOPT_FOLLOWLOCATION => true,
+			]);
+			$res = @curl_exec($ch);
+			$code = (int) @curl_getinfo($ch, CURLINFO_HTTP_CODE);
+			@curl_close($ch);
+			if (is_string($res) && $res !== '' && $code >= 200 && $code < 300) {
+				$raw = $res;
+			}
+		}
+	}
+	if (!is_string($raw) || $raw === '') {
+		$ctx = stream_context_create([
+			'http' => [
+				'method' => 'GET',
+				'timeout' => 2.0,
+				'ignore_errors' => true,
+			],
+		]);
+		$raw = @file_get_contents($url, false, $ctx);
+	}
 	if (!is_string($raw) || $raw === '') {
 		return null;
 	}
@@ -692,9 +713,9 @@ if ($view === 'ui') {
 						<div class="metric-block">
 							<h3><span class="pill">Docs</span> Ringkasan</h3>
 							<div class="kv">
-								<div><span>Total Kunjungan Docs</span><strong><?php echo number_format($docsTotal, 0, ',', '.'); ?></strong></div>
-								<div><span>Halaman Terpantau</span><strong><?php echo number_format(count($docsPages), 0, ',', '.'); ?></strong></div>
-								<div><span>Halaman Terpopuler</span><strong><?php echo htmlspecialchars($topDocPage, ENT_QUOTES, 'UTF-8'); ?> (<?php echo number_format($topDocCount, 0, ',', '.'); ?>)</strong></div>
+								<div><span>Total Kunjungan Docs</span><strong id="docs-sub-total"><?php echo number_format($docsTotal, 0, ',', '.'); ?></strong></div>
+								<div><span>Halaman Terpantau</span><strong id="docs-sub-count"><?php echo number_format(count($docsPages), 0, ',', '.'); ?></strong></div>
+								<div><span>Halaman Terpopuler</span><strong id="docs-sub-top"><?php echo htmlspecialchars($topDocPage, ENT_QUOTES, 'UTF-8'); ?> (<?php echo number_format($topDocCount, 0, ',', '.'); ?>)</strong></div>
 							</div>
 						</div>
 					</div>
@@ -705,8 +726,9 @@ if ($view === 'ui') {
 						<h2>Daftar Halaman Subdomain Docs</h2>
 						<small>Diurutkan dari jumlah kunjungan tertinggi.</small>
 					</div>
+					<div id="docs-sub-list">
 					<?php if (empty($docsPages)): ?>
-						<p style="color:var(--muted);font-size:14px;">Belum ada data kunjungan per halaman yang tercatat. Data akan muncul otomatis setelah pembaruan <code>/docs</code> dipush ke GitHub Pages dan <code>status.php</code> aktif di produksi.</p>
+						<p style="color:var(--muted);font-size:14px;">Memuat data kunjungan dari Worker Docs...</p>
 					<?php else: ?>
 						<div class="treeview">
 							<?php
@@ -729,8 +751,50 @@ if ($view === 'ui') {
 							<?php endforeach; ?>
 						</div>
 					<?php endif; ?>
+					</div>
 				</section>
 			</main>
+			<script>
+			(() => {
+				const fmt = (n) => Number(n || 0).toLocaleString('id-ID');
+				const esc = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+				fetch('https://docs-bi.ukmipolmed.my.id/summary')
+					.then((r) => r.ok ? r.json() : null)
+					.then((d) => {
+						if (!d || !d.ok || !d.pages) return;
+						const entries = Object.entries(d.pages).sort((a, b) => Number(b[1]) - Number(a[1]));
+						const totalEl = document.getElementById('docs-sub-total');
+						const countEl = document.getElementById('docs-sub-count');
+						const topEl = document.getElementById('docs-sub-top');
+						const listEl = document.getElementById('docs-sub-list');
+						if (totalEl) totalEl.textContent = fmt(d.total);
+						if (countEl) countEl.textContent = fmt(entries.length);
+						if (topEl) {
+							if (entries.length > 0) {
+								const [k, v] = entries[0];
+								const p = k === 'beranda' ? '/' : '/' + k.replace(/_/g, '/') + '/';
+								topEl.textContent = p + ' (' + fmt(v) + ')';
+							} else {
+								topEl.textContent = '- (0)';
+							}
+						}
+						if (listEl) {
+							if (entries.length === 0) {
+								listEl.innerHTML = '<p style="color:var(--muted);font-size:14px;">Belum ada data kunjungan per halaman yang tercatat.</p>';
+							} else {
+								const maxVal = Math.max(1, Number(entries[0][1]) || 1);
+								listEl.innerHTML = '<div class="treeview">' + entries.map(([slug, cnt]) => {
+									const pathUrl = slug === 'beranda' ? '/' : '/' + String(slug).replace(/_/g, '/') + '/';
+									const fullUrl = 'https://docs.ukmipolmed.my.id' + pathUrl;
+									const pct = Math.round((Number(cnt) / maxVal) * 100);
+									return `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-bottom:1px solid rgba(148,163,184,0.16);"><div style="min-width:0;"><a href="${esc(fullUrl)}" target="_blank" rel="noopener" style="color:inherit;text-decoration:none;font-weight:600;">${esc(pathUrl)}</a><div style="font-size:12px;color:var(--muted);">docs_view_${esc(slug)}</div></div><div style="display:flex;align-items:center;gap:10px;min-width:160px;justify-content:flex-end;"><span class="tree-bar" style="width:90px;"><span style="width:${pct}%"></span></span><strong>${fmt(cnt)}</strong></div></div>`;
+								}).join('') + '</div>';
+							}
+						}
+					})
+					.catch(() => {});
+			})();
+			</script>
 		</body>
 		</html><?php
 		exit;

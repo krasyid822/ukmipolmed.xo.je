@@ -432,6 +432,27 @@
 				['Kunjungan Docs', fmt(data.org_specific?.docs_views), { href: '/status?sub=docs', title: 'Buka pemantauan subdomain Docs' }],
 			]);
 
+			if (Number(data.org_specific?.docs_views || 0) === 0) {
+				const updateDocsCell = (total) => {
+					const orgEl = document.getElementById('kv-org');
+					const lastStrong = orgEl ? orgEl.querySelector('div:last-child strong') : null;
+					if (lastStrong) lastStrong.textContent = fmt(total);
+				};
+				if (window.__docsBiTotalCache !== undefined) {
+					updateDocsCell(window.__docsBiTotalCache);
+				} else {
+					fetch('https://docs-bi.ukmipolmed.my.id/summary')
+						.then((r) => r.ok ? r.json() : null)
+						.then((d) => {
+							if (d && d.ok && typeof d.total === 'number') {
+								window.__docsBiTotalCache = d.total;
+								updateDocsCell(d.total);
+							}
+						})
+						.catch(() => {});
+				}
+			}
+
 			const topRows = Object.entries(data.traffic?.top_events || {}).map(([k, v]) => [k, Number(v) || 0]);
 			drawTrendChart(document.getElementById('chart-trend'), data.recent_history || []);
 			drawEngagementDonut(document.getElementById('chart-engagement'), data);
