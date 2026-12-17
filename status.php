@@ -277,7 +277,7 @@ function fetchDocsBiSummary(): ?array
 		'total' => max(0, (int) ($decoded['total'] ?? array_sum($pages))),
 		'pages' => $pages,
 	];
-	if ($cacheFile !== '') {
+	if ($cacheFile !== '' && $result['total'] > 0) {
 		@file_put_contents($cacheFile, json_encode($result, JSON_UNESCAPED_SLASHES), LOCK_EX);
 	}
 	return $result;

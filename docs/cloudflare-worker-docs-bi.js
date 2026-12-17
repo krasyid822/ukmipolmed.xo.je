@@ -27,6 +27,7 @@ export default {
       const current = parseInt((await kv.get(key)) || '0', 10) || 0;
       const next = current + 1;
       await kv.put(key, String(next));
+      await caches.default.delete(new Request(url.origin + '/summary', { method: 'GET' }));
 
       return Response.json({ ok: true, page, views: next }, { headers: corsHeaders });
     }
@@ -61,11 +62,13 @@ export default {
         {
           headers: {
             ...corsHeaders,
-            'Cache-Control': 'public, max-age=300',
+            'Cache-Control': total > 0 ? 'public, max-age=300' : 'no-store',
           },
         }
       );
-      await cache.put(cacheReq, res.clone());
+      if (total > 0) {
+        await cache.put(cacheReq, res.clone());
+      }
       return res;
     }
 
