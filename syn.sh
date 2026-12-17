@@ -21,6 +21,10 @@
 #   ./syn.sh -j N|--jobs N    # jumlah koneksi FTP paralel (default: 1 = sekuensial)
 #   ./syn.sh --parallel N     # alias untuk --jobs N
 #   ./syn.sh --retries N      # jumlah percobaan per file (default: 1 = tanpa retry, hemat FUP)
+#   ./syn.sh --slow-threshold KB  # ambang lambat (KB/s) untuk mode adaptif (default: 20)
+#   ./syn.sh --crit-threshold KB  # ambang kritis (KB/s) untuk henti transfer lambat (default: 10)
+#   ./syn.sh --crit-seconds SEC   # durasi kritis (detik) sebelum abort file (default: 10)
+#   ./syn.sh --bundle-min N       # minimal sisa file untuk 1x arsip bundle saat lambat (default: 5)
 #   ./syn.sh --no-tui         # paksa mode log baris biasa (non-TUI)
 #   ./syn.sh --dry-run        # pratinjau (tidak mengubah apa pun)
 #   ./syn.sh -h|--help        # bantuan
@@ -28,9 +32,11 @@
 set -euo pipefail
 
 FTP_HOST="ftpupload.net"
-FTP_ROOT="/ukmipolmed.xo.je/htdocs"
+FTP_ROOT="${SYN_FTP_ROOT:-/ukmipolmed.xo.je/htdocs}"
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-MANIFEST="$REPO_DIR/.syn_manifest"
+SOURCE_DIR="${SYN_SOURCE_DIR:-$REPO_DIR}"
+MANIFEST="${SYN_MANIFEST:-$SOURCE_DIR/.syn_manifest}"
+PROJECT_NAME="${SYN_PROJECT_NAME:-ukmipolmed.xo.je}"
 RESTORE_URL="https://ukmipolmed.my.id/gz_restore"
 RESTORE_KEY="${UKMI_MAINTENANCE_KEY:-}"
 if [ -z "$RESTORE_KEY" ] && [ -f "$REPO_DIR/s3_config.php" ] && command -v php >/dev/null 2>&1; then
@@ -40,9 +46,13 @@ fi
 MODE="push"; DO_GIT=1; DO_FTP=1; DO_SUB_DEPLOY="${DO_SUB_DEPLOY:-1}"; DRY_RUN=0; INIT_MANIFEST=0; VERIFY_REMOTE=1; STRICT_VERIFY=0
 JOBS="${SYN_JOBS:-1}"
 RETRIES="${SYN_RETRIES:-1}"
+SLOW_THRESHOLD="${SYN_SLOW_THRESHOLD:-20}"
+CRIT_THRESHOLD="${SYN_CRIT_THRESHOLD:-10}"
+CRIT_SECONDS="${SYN_CRIT_SECONDS:-10}"
+BUNDLE_MIN="${SYN_BUNDLE_MIN:-5}"
 NO_TUI=0
 
-usage() { sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; }
 while [ "$#" -gt 0 ]; do
   arg="$1"
   case "$arg" in
@@ -72,6 +82,26 @@ while [ "$#" -gt 0 ]; do
     --retries=*)
       RETRIES="${arg#*=}"
       ;;
+    --slow-threshold)
+      shift; [ "$#" -gt 0 ] || { echo "Opsi $arg membutuhkan angka" >&2; exit 1; }
+      SLOW_THRESHOLD="$1"
+      ;;
+    --slow-threshold=*) SLOW_THRESHOLD="${arg#*=}" ;;
+    --crit-threshold)
+      shift; [ "$#" -gt 0 ] || { echo "Opsi $arg membutuhkan angka" >&2; exit 1; }
+      CRIT_THRESHOLD="$1"
+      ;;
+    --crit-threshold=*) CRIT_THRESHOLD="${arg#*=}" ;;
+    --crit-seconds)
+      shift; [ "$#" -gt 0 ] || { echo "Opsi $arg membutuhkan angka" >&2; exit 1; }
+      CRIT_SECONDS="$1"
+      ;;
+    --crit-seconds=*) CRIT_SECONDS="${arg#*=}" ;;
+    --bundle-min)
+      shift; [ "$#" -gt 0 ] || { echo "Opsi $arg membutuhkan angka" >&2; exit 1; }
+      BUNDLE_MIN="$1"
+      ;;
+    --bundle-min=*) BUNDLE_MIN="${arg#*=}" ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Opsi tidak dikenal: $arg" >&2; usage; exit 1 ;;
   esac
@@ -122,11 +152,19 @@ do_ftp_push() {
   export SYN_FTP_HOST="$FTP_HOST"
   export SYN_FTP_ROOT="$FTP_ROOT"
   export SYN_REPO_DIR="$REPO_DIR"
+  export SYN_SOURCE_DIR="$SOURCE_DIR"
   export SYN_MANIFEST="$MANIFEST"
+  export SYN_PROJECT_NAME="$PROJECT_NAME"
+  export SYN_ONLY_FILES="${SYN_ONLY_FILES:-}"
+  export SYN_EXCLUDE_GLOBS="${SYN_EXCLUDE_GLOBS:-}"
   export SYN_RESTORE_URL="$RESTORE_URL"
   export SYN_RESTORE_KEY="$RESTORE_KEY"
   export SYN_JOBS="$JOBS"
   export SYN_RETRIES="$RETRIES"
+  export SYN_SLOW_THRESHOLD="$SLOW_THRESHOLD"
+  export SYN_CRIT_THRESHOLD="$CRIT_THRESHOLD"
+  export SYN_CRIT_SECONDS="$CRIT_SECONDS"
+  export SYN_BUNDLE_MIN="$BUNDLE_MIN"
   export SYN_DRY_RUN="$DRY_RUN"
   export SYN_INIT_MANIFEST="$INIT_MANIFEST"
   export SYN_VERIFY_REMOTE="$VERIFY_REMOTE"
@@ -134,10 +172,13 @@ do_ftp_push() {
   export SYN_NO_TUI="$NO_TUI"
 
   python3 - <<'PYEOF'
+import base64
+import fnmatch
 import ftplib
 import gzip
 import hashlib
 import io
+import json
 import netrc
 import os
 import queue
@@ -154,12 +195,21 @@ from collections import deque
 
 FTP_HOST = os.environ["SYN_FTP_HOST"]
 FTP_ROOT = os.environ["SYN_FTP_ROOT"].rstrip("/")
+DOCROOT_BASE = "/ukmipolmed.xo.je/htdocs"
 REPO_DIR = os.environ["SYN_REPO_DIR"]
+SOURCE_DIR = os.environ.get("SYN_SOURCE_DIR", REPO_DIR)
 MANIFEST = os.environ["SYN_MANIFEST"]
+PROJECT_NAME = os.environ.get("SYN_PROJECT_NAME", "ukmipolmed.xo.je")
+ONLY_FILES = [x.strip() for x in os.environ.get("SYN_ONLY_FILES", "").replace(",", "\n").splitlines() if x.strip()]
+EXCLUDE_GLOBS = [x.strip() for x in os.environ.get("SYN_EXCLUDE_GLOBS", "").splitlines() if x.strip()]
 RESTORE_URL = os.environ["SYN_RESTORE_URL"]
 RESTORE_KEY = os.environ.get("SYN_RESTORE_KEY", "")
 JOBS = int(os.environ.get("SYN_JOBS", "1"))
 RETRIES = int(os.environ.get("SYN_RETRIES", "1"))
+SLOW_THRESHOLD_BPS = int(os.environ.get("SYN_SLOW_THRESHOLD", "20")) * 1024
+CRIT_THRESHOLD_BPS = int(os.environ.get("SYN_CRIT_THRESHOLD", "10")) * 1024
+CRIT_SECONDS = float(os.environ.get("SYN_CRIT_SECONDS", "10"))
+BUNDLE_MIN = int(os.environ.get("SYN_BUNDLE_MIN", "5"))
 DRY_RUN = os.environ.get("SYN_DRY_RUN", "0") == "1"
 INIT_MANIFEST = os.environ.get("SYN_INIT_MANIFEST", "0") == "1"
 VERIFY_REMOTE = os.environ.get("SYN_VERIFY_REMOTE", "1") == "1"
@@ -210,17 +260,41 @@ def fmt_eta(secs):
     return f"{h:d}:{m:02d}:{s:02d}" if h else f"{m:02d}:{s:02d}"
 
 
+def docroot_rel(rel):
+    if FTP_ROOT.startswith(DOCROOT_BASE + "/"):
+        prefix = FTP_ROOT[len(DOCROOT_BASE) + 1:].strip("/")
+        return f"{prefix}/{rel}" if prefix else rel
+    return rel
+
+
+def is_excluded_sub(rel):
+    for pat in EXCLUDE_GLOBS:
+        if fnmatch.fnmatch(rel, pat) or fnmatch.fnmatch(os.path.basename(rel), pat):
+            return True
+    return False
+
+
 def list_local_files():
+    if ONLY_FILES:
+        return [r for r in ONLY_FILES if os.path.isfile(os.path.join(SOURCE_DIR, r))]
+    is_sub = os.path.abspath(SOURCE_DIR) != os.path.abspath(REPO_DIR)
     files = []
-    for root, dirs, filenames in os.walk(REPO_DIR):
-        dirs[:] = sorted(d for d in dirs if d not in PRUNE_DIRS)
+    for root, dirs, filenames in os.walk(SOURCE_DIR):
+        if is_sub:
+            dirs[:] = sorted(d for d in dirs if d != ".git")
+        else:
+            dirs[:] = sorted(d for d in dirs if d not in PRUNE_DIRS)
         for fn in sorted(filenames):
             if fn.endswith((".gz", ".part", ".tmp", ".synup")):
                 continue
             full = os.path.join(root, fn)
-            rel = os.path.relpath(full, REPO_DIR).replace(os.sep, "/")
-            if rel in RUNTIME_SKIP or rel in DEV_SKIP:
-                continue
+            rel = os.path.relpath(full, SOURCE_DIR).replace(os.sep, "/")
+            if is_sub:
+                if is_excluded_sub(rel):
+                    continue
+            else:
+                if rel in RUNTIME_SKIP or rel in DEV_SKIP:
+                    continue
             files.append(rel)
     return files
 
@@ -264,13 +338,19 @@ def get_ftp_credentials():
     passwd = os.environ.get("FTP_PASS", "")
     if user and passwd:
         return user, passwd
-    try:
-        nc = netrc.netrc()
-        auth = nc.authenticators(FTP_HOST)
-        if auth:
-            return auth[0], auth[2]
-    except Exception:
-        pass
+    for nc_path in (
+        os.path.join(SOURCE_DIR, ".netrc"),
+        os.path.join(REPO_DIR, ".netrc"),
+        os.path.expanduser("~/.netrc"),
+    ):
+        if os.path.isfile(nc_path):
+            try:
+                nc = netrc.netrc(nc_path)
+                auth = nc.authenticators(FTP_HOST)
+                if auth:
+                    return auth[0], auth[2]
+            except Exception:
+                pass
     raise RuntimeError(f"Kredensial FTP untuk {FTP_HOST} tidak ditemukan di ~/.netrc atau FTP_USER/FTP_PASS")
 
 
@@ -390,6 +470,9 @@ class TUI:
                 "speed": 0.0,
             }
         self.logs = deque(maxlen=200)
+        self.slow_mode = False
+        self.local_net_slow = False
+        self.local_net_bps = 0.0
         self.stop_event = threading.Event()
         self._thread = None
         self._entered = False
@@ -432,7 +515,7 @@ class TUI:
     def start(self):
         if not self.use_tui:
             retry_lbl = "1x (tanpa retry)" if RETRIES == 1 else f"{RETRIES}x"
-            self.log("info", f"Mode: {self.mode_label} | Koneksi: {self.conn_label()} | Percobaan: {retry_lbl} | Target: {FTP_HOST}{FTP_ROOT}")
+            self.log("info", f"[{PROJECT_NAME}] Mode: {self.mode_label} | Koneksi: {self.conn_label()} | Percobaan: {retry_lbl} | Target: {FTP_HOST}{FTP_ROOT}")
             return
         sys.stdout.write("\033[?1049h\033[?25l")
         sys.stdout.flush()
@@ -471,8 +554,13 @@ class TUI:
             lines = []
             sep = "─" * max(20, cols)
             retry_lbl = "1x (tanpa retry)" if RETRIES == 1 else f"{RETRIES}x"
-            title = f" SYN.SH DEPLOY TUI  |  {self.mode_label}  |  Koneksi: {self.conn_label()}  |  Percobaan: {retry_lbl} "
-            lines.append(f"\033[1;36m{title[:cols]}\033[0m")
+            adapt_lbl = ""
+            if self.slow_mode:
+                adapt_lbl = "  |  \033[33m[ADAPTIF: LAMBAT -> SEKUENSIAL+KOMPRESI]\033[0m"
+            elif self.local_net_slow:
+                adapt_lbl = f"  |  \033[33m[⚠ Koneksi internet lokal lambat ({fmt_speed(self.local_net_bps)}) — tetap lanjut normal]\033[0m"
+            title = f" SYN.SH [{PROJECT_NAME}]  |  {self.mode_label}  |  Koneksi: {self.conn_label()}  |  Percobaan: {retry_lbl} "
+            lines.append(f"\033[1;36m{title[:cols]}\033[0m{adapt_lbl}")
             lines.append(f"\033[2mTarget: ftp://{FTP_HOST}{FTP_ROOT}\033[0m"[:cols])
             lines.append(f"\033[2m{sep}\033[0m")
             lines.append(
@@ -520,20 +608,62 @@ class TUI:
         sys.stdout.flush()
 
 
-def upload_stream_verified(ftp, local_path, remote_tmp, remote_target, local_size, tui, wid, rel, phase_label):
+class SlowTransferError(RuntimeError):
+    pass
+
+
+PROBE_URLS = [
+    "https://speed.cloudflare.com/__down?bytes=300000",
+    "https://httpbin.org/bytes/300000",
+]
+
+
+def probe_local_internet_speed(timeout=8):
+    for url in PROBE_URLS:
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "syn.sh-probe/1.0"})
+            t0 = time.monotonic()
+            total = 0
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                while True:
+                    chunk = resp.read(32768)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+            dt = max(0.001, time.monotonic() - t0)
+            if total > 0:
+                return total / dt
+        except Exception:
+            continue
+    return 0.0
+
+
+def upload_stream_verified(ftp, local_path, remote_tmp, remote_target, local_size, tui, wid, rel, phase_label, monitor_speed=True, on_slow=None, is_fup_confirmed=None):
     sent = 0
     t0 = time.monotonic()
     last_ui = t0
+    crit_since = None
 
     with open(local_path, "rb") as f:
         def callback(chunk):
-            nonlocal sent, last_ui
+            nonlocal sent, last_ui, crit_since
             sent += len(chunk)
             now = time.monotonic()
+            dt = max(0.001, now - t0)
+            spd = sent / dt
             if now - last_ui >= 0.12 or sent == local_size:
-                dt = max(0.001, now - t0)
-                tui.set_worker(wid, rel, phase_label, sent, local_size, sent / dt)
+                tui.set_worker(wid, rel, phase_label, sent, local_size, spd)
                 last_ui = now
+            if monitor_speed and dt >= 3.0:
+                if SLOW_THRESHOLD_BPS > 0 and spd < SLOW_THRESHOLD_BPS and on_slow is not None:
+                    on_slow(spd)
+                if CRIT_THRESHOLD_BPS > 0 and spd < CRIT_THRESHOLD_BPS and (is_fup_confirmed is None or is_fup_confirmed()):
+                    if crit_since is None:
+                        crit_since = now
+                    elif now - crit_since >= CRIT_SECONDS:
+                        raise SlowTransferError(f"Kecepatan kritis {fmt_speed(spd)} selama >= {int(CRIT_SECONDS)}s")
+                else:
+                    crit_since = None
 
         ftp.storbinary(f"STOR {remote_tmp}", f, blocksize=16384, callback=callback)
 
@@ -588,13 +718,52 @@ def call_gz_restore(rels):
     return results, None, url
 
 
+def call_gz_restore_bundle(bundle_name):
+    params = {"bundle": bundle_name}
+    if RESTORE_KEY:
+        params["k"] = RESTORE_KEY
+    url = f"{RESTORE_URL}?{urllib.parse.urlencode(params)}"
+    req = urllib.request.Request(url, headers={"User-Agent": "syn.sh/2.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=180) as resp:
+            body = resp.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as e:
+        body = e.read().decode("utf-8", errors="replace") if e.fp else ""
+        if e.code == 403 or "forbidden" in body.lower():
+            return {}, "403 forbidden: maintenance_key belum diset/tidak cocok", url
+        return {}, f"HTTP {e.code}", url
+    except Exception as e:
+        return {}, f"Endpoint restore tak terjangkau ({e})", url
+
+    if not body.strip():
+        return {}, "Respons kosong dari endpoint restore", url
+    if "aes.js" in body.lower() or "<html" in body.lower():
+        return {}, "Tertahan challenge aes.js InfinityFree (buka manual di browser)", url
+    if body.strip().lower() == "forbidden":
+        return {}, "403 forbidden: maintenance_key belum diset/tidak cocok", url
+
+    results = {}
+    for line in body.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        if line.startswith("OK "):
+            rel_part = line[3:].split(" = ", 1)[0].strip()
+            results[rel_part] = ("ok", line)
+        else:
+            parts = line.split(" ", 1)
+            if len(parts) == 2:
+                results[parts[1].strip()] = ("fail", line)
+    return results, None, url
+
+
 def main():
     files = list_local_files()
     if not files:
         print(" ✓ Tidak ada file lokal untuk disinkronkan.")
         return 0
 
-    hashes = {rel: sha1_file(os.path.join(REPO_DIR, rel)) for rel in files}
+    hashes = {rel: sha1_file(os.path.join(SOURCE_DIR, rel)) for rel in files}
     if INIT_MANIFEST:
         save_manifest(files, hashes)
         print(f" ✓ Manifest diinisialisasi ({len(files)} file)")
@@ -629,12 +798,12 @@ def main():
 
     if DRY_RUN:
         conn = f"Paralel ({JOBS} koneksi)" if JOBS > 1 else "Sekuensial (1 koneksi)"
-        print(f" ⚠ dry-run [{conn}]: {len(changed)} file akan di-upload ({len(missing)} hilang di FTP):")
+        print(f" ⚠ dry-run [{PROJECT_NAME} -> {FTP_ROOT}] [{conn}]: {len(changed)} file akan di-upload ({len(missing)} hilang di FTP):")
         for rel in changed:
             print(f"    {rel}")
         return 0
 
-    total_bytes = sum(os.path.getsize(os.path.join(REPO_DIR, r)) for r in changed)
+    total_bytes = sum(os.path.getsize(os.path.join(SOURCE_DIR, r)) for r in changed)
     tui = TUI(len(changed), total_bytes, JOBS, "FTP PUSH (atomik .synup)")
     stop_requested = False
 
@@ -654,6 +823,47 @@ def main():
     failed_lock = threading.Lock()
     cb_lock = threading.Lock()
     consecutive_errors = 0
+    slow_lock = threading.Lock()
+    slow_mode = False
+    local_net_slow = False
+    last_net_probe_ts = 0.0
+    probe_in_progress = False
+    adaptive_queue = []
+    probe_fast_threshold = max(SLOW_THRESHOLD_BPS * 2, 50 * 1024)
+
+    def _run_web_probe(ftp_spd):
+        nonlocal slow_mode, local_net_slow, last_net_probe_ts, probe_in_progress
+        try:
+            web_bps = probe_local_internet_speed()
+            with slow_lock:
+                last_net_probe_ts = time.monotonic()
+                if web_bps >= probe_fast_threshold:
+                    local_net_slow = False
+                    slow_mode = True
+                    tui.local_net_slow = False
+                    tui.slow_mode = True
+                    tui.log("warn", f"Uji web cepat ({fmt_speed(web_bps)}) sementara FTP lambat ({fmt_speed(ftp_spd)}) -> FUP FTP terkonfirmasi, aktifkan mode adaptif (sekuensial + kompresi/bundle)")
+                else:
+                    local_net_slow = True
+                    tui.local_net_slow = True
+                    tui.local_net_bps = web_bps
+                    tui.log("warn", f"Koneksi komputer Anda sedang lambat (uji web: {fmt_speed(web_bps)}) — tetap lanjut upload normal (uji ulang dalam 10 detik)")
+        finally:
+            with slow_lock:
+                probe_in_progress = False
+
+    def activate_slow_mode(spd):
+        nonlocal probe_in_progress
+        with slow_lock:
+            if slow_mode or probe_in_progress:
+                return
+            if local_net_slow and (time.monotonic() - last_net_probe_ts) < 10.0:
+                return
+            probe_in_progress = True
+        threading.Thread(target=_run_web_probe, args=(spd,), daemon=True).start()
+
+    def is_fup_confirmed():
+        return slow_mode
 
     tui.start()
     try:
@@ -661,6 +871,18 @@ def main():
             ftp = None
             known_dirs = set()
             while not stop_requested:
+                with slow_lock:
+                    if slow_mode:
+                        if wid != 1:
+                            break
+                        # Kuras sisa antrean ke mode adaptif (kompresi/bundle)
+                        try:
+                            rem = q.get_nowait()
+                            adaptive_queue.append(rem)
+                            q.task_done()
+                            continue
+                        except queue.Empty:
+                            break
                 try:
                     rel = q.get_nowait()
                 except queue.Empty:
@@ -690,7 +912,11 @@ def main():
 
                         phase = "upload .synup" if attempt == 1 else f"retry {attempt}/{RETRIES}"
                         t_file = time.monotonic()
-                        upload_stream_verified(ftp, local_path, remote_tmp, remote_target, local_size, tui, wid, rel, phase)
+                        upload_stream_verified(
+                            ftp, local_path, remote_tmp, remote_target, local_size,
+                            tui, wid, rel, phase, monitor_speed=True, on_slow=activate_slow_mode,
+                            is_fup_confirmed=is_fup_confirmed
+                        )
                         spd = local_size / max(0.001, time.monotonic() - t_file)
                         tui.log("ok", f"{rel} ({fmt_bytes(local_size)}, {fmt_speed(spd)})")
                         with manifest_lock:
@@ -699,6 +925,25 @@ def main():
                         with cb_lock:
                             consecutive_errors = 0
                         tui.mark_done("ok", local_size)
+                        uploaded = True
+                        break
+                    except SlowTransferError as e:
+                        tui.log("warn", f"[W{wid}] {rel} dihentikan (Slow-Speed Guard): {e}")
+                        activate_slow_mode(0.0)
+                        try:
+                            if ftp is not None:
+                                ftp.close()
+                        except Exception:
+                            pass
+                        ftp = None
+                        try:
+                            cleanup_ftp = open_ftp(timeout=30)
+                            safe_delete(cleanup_ftp, remote_tmp)
+                            cleanup_ftp.quit()
+                        except Exception:
+                            pass
+                        with failed_lock:
+                            adaptive_queue.append(rel)
                         uploaded = True
                         break
                     except Exception as e:
@@ -722,6 +967,8 @@ def main():
                         failed_for_gz.append(rel)
                     tui.log("warn", f"{rel} masuk antrean fallback gz+restore")
 
+                if slow_mode and not stop_requested:
+                    time.sleep(2.0)
                 tui.set_worker(wid, "-", "idle", 0, 0, 0.0)
                 q.task_done()
 
@@ -739,6 +986,72 @@ def main():
 
         manual_url = None
         manual_reason = None
+
+        # Mode Adaptif: Bundling 1 arsip jika sisa >= BUNDLE_MIN, atau alihkan ke gz per file
+        if adaptive_queue and not stop_requested:
+            if len(adaptive_queue) >= BUNDLE_MIN:
+                bundle_name = f".syn_bundle_{int(time.time())}.json.gz"
+                bundle_local = os.path.join(SOURCE_DIR, bundle_name)
+                try:
+                    payload_files = []
+                    raw_total = 0
+                    bundle_rel_map = {}
+                    for rel in adaptive_queue:
+                        lp = os.path.join(SOURCE_DIR, rel)
+                        with open(lp, "rb") as fsrc:
+                            raw_bytes = fsrc.read()
+                        raw_total += len(raw_bytes)
+                        drel = docroot_rel(rel)
+                        bundle_rel_map[drel] = rel
+                        payload_files.append({
+                            "path": drel,
+                            "sha1": hashes[rel],
+                            "b64": base64.b64encode(raw_bytes).decode("ascii"),
+                        })
+                    with gzip.open(bundle_local, "wb", compresslevel=9) as gzf:
+                        gzf.write(json.dumps({"files": payload_files}).encode("utf-8"))
+                    bsz = os.path.getsize(bundle_local)
+                    saved_pct = max(0.0, (1.0 - bsz / max(1, raw_total)) * 100.0)
+                    tui.log("info", f"Bundle {len(adaptive_queue)} file: {fmt_bytes(raw_total)} -> {fmt_bytes(bsz)} (hemat {saved_pct:.0f}%)")
+                    ftp = open_ftp(timeout=120)
+                    remote_b = f"{DOCROOT_BASE}/{bundle_name}"
+                    upload_stream_verified(ftp, bundle_local, f"{remote_b}.synup", remote_b, bsz, tui, 1, bundle_name, "upload bundle", monitor_speed=False)
+                    try:
+                        ftp.quit()
+                    except Exception:
+                        pass
+                    tui.set_worker(1, bundle_name, "ekstrak bundle", bsz, bsz, 0.0)
+                    res_map, err_msg, manual_url = call_gz_restore_bundle(bundle_name)
+                    if err_msg:
+                        manual_reason = err_msg
+                        tui.log("warn", f"bundle restore: {err_msg}")
+                        for rel in adaptive_queue:
+                            tui.mark_done("fail", os.path.getsize(os.path.join(SOURCE_DIR, rel)))
+                    else:
+                        for rel in adaptive_queue:
+                            lsz = os.path.getsize(os.path.join(SOURCE_DIR, rel))
+                            drel = docroot_rel(rel)
+                            st, detail = res_map.get(drel, ("fail", f"Tidak ada respons untuk {drel}"))
+                            if st == "ok":
+                                tui.log("ok", f"Bundle OK: {rel}")
+                                with manifest_lock:
+                                    manifest[rel] = hashes[rel]
+                                    save_manifest(files, manifest)
+                                tui.mark_done("fallback", lsz)
+                            else:
+                                tui.log("err", f"Bundle gagal: {detail}")
+                                tui.mark_done("fail", lsz)
+                except Exception as e:
+                    tui.log("err", f"Upload/ekstrak bundle gagal: {e}")
+                    for rel in adaptive_queue:
+                        tui.mark_done("fail", os.path.getsize(os.path.join(SOURCE_DIR, rel)))
+                finally:
+                    if os.path.exists(bundle_local):
+                        os.remove(bundle_local)
+            else:
+                tui.log("info", f"Mode adaptif: {len(adaptive_queue)} file dialihkan ke kompresi .gz per file")
+                failed_for_gz.extend(adaptive_queue)
+
         if failed_for_gz and not stop_requested:
             tui.log("info", f"Memulai fallback gz+restore aman untuk {len(failed_for_gz)} file...")
             gz_uploaded = []
@@ -746,7 +1059,7 @@ def main():
                 ftp = open_ftp(timeout=120)
                 known_dirs = set()
                 for rel in failed_for_gz:
-                    local_path = os.path.join(REPO_DIR, rel)
+                    local_path = os.path.join(SOURCE_DIR, rel)
                     local_size = os.path.getsize(local_path)
                     rel_dir = os.path.dirname(rel)
                     if rel_dir and rel_dir != ".":
@@ -776,16 +1089,17 @@ def main():
 
             if gz_uploaded:
                 tui.set_worker(1, f"{len(gz_uploaded)} file", "gz_restore HTTP", 0, 0, 0.0)
-                res_map, err_msg, manual_url = call_gz_restore(gz_uploaded)
+                res_map, err_msg, manual_url = call_gz_restore([docroot_rel(r) for r in gz_uploaded])
                 if err_msg:
                     manual_reason = err_msg
                     tui.log("warn", f"gz_restore: {err_msg}")
                     for rel in gz_uploaded:
-                        tui.mark_done("fail", os.path.getsize(os.path.join(REPO_DIR, rel)))
+                        tui.mark_done("fail", os.path.getsize(os.path.join(SOURCE_DIR, rel)))
                 else:
                     for rel in gz_uploaded:
-                        lsz = os.path.getsize(os.path.join(REPO_DIR, rel))
-                        st, detail = res_map.get(rel, ("fail", f"Tidak ada respons untuk {rel}"))
+                        lsz = os.path.getsize(os.path.join(SOURCE_DIR, rel))
+                        drel = docroot_rel(rel)
+                        st, detail = res_map.get(drel, ("fail", f"Tidak ada respons untuk {drel}"))
                         if st == "ok":
                             tui.log("ok", f"Restore OK: {rel}")
                             with manifest_lock:
@@ -846,25 +1160,21 @@ do_sub_deploys() {
     return 0
   fi
 
+  local sub_args=()
+  [ "$DRY_RUN" = 1 ] && sub_args+=(--dry-run)
+  [ "$VERIFY_REMOTE" = 0 ] && sub_args+=(--no-verify)
+  [ "$NO_TUI" = 1 ] && sub_args+=(--no-tui)
+
   log "Menjalankan semua script deploy subproyek (${#deploy_scripts[@]})"
   local failed_scripts=()
   for s in "${deploy_scripts[@]}"; do
     local rel="${s#"$REPO_DIR/"}"
     log "Deploy subproyek: $rel"
-    if [ "$DRY_RUN" = 1 ]; then
-      if bash "$s" --dry-run; then
-        ok "[dry-run] $rel OK"
-      else
-        warn "[dry-run] $rel gagal"
-        failed_scripts+=("$rel")
-      fi
+    if bash "$s" "${sub_args[@]}"; then
+      ok "$rel selesai"
     else
-      if bash "$s"; then
-        ok "$rel selesai"
-      else
-        warn "$rel gagal"
-        failed_scripts+=("$rel")
-      fi
+      warn "$rel gagal"
+      failed_scripts+=("$rel")
     fi
   done
 

@@ -1,36 +1,14 @@
 #!/usr/bin/env bash
+# Pointer deploy untuk terpadu/data-gateway.php -> mesin utama syn.sh
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-LOCAL_GATEWAY="$SCRIPT_DIR/data-gateway.php"
-REMOTE_HOST="ftpupload.net"
-REMOTE_GATEWAY="/ukmipolmed.xo.je/htdocs/terpadu/data-gateway.php"
+ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
-DRY_RUN=false
-if [[ "${1:-}" == "--dry-run" ]]; then
-    DRY_RUN=true
-elif [[ -n "${1:-}" ]]; then
-    echo "Penggunaan: $0 [--dry-run]" >&2
-    exit 1
-fi
+export SYN_PROJECT_NAME="terpadu/data-gateway"
+export SYN_SOURCE_DIR="$SCRIPT_DIR"
+export SYN_FTP_ROOT="/ukmipolmed.xo.je/htdocs/terpadu"
+export SYN_MANIFEST="$SCRIPT_DIR/.syn_manifest_gateway"
+export SYN_ONLY_FILES="data-gateway.php"
 
-if [[ ! -f "$LOCAL_GATEWAY" ]]; then
-    echo "Error: File tidak ditemukan: $LOCAL_GATEWAY" >&2
-    exit 1
-fi
-
-if ! command -v lftp >/dev/null 2>&1; then
-    echo "Error: lftp tidak terpasang di sistem." >&2
-    exit 1
-fi
-
-LFTP_CMD="set ssl:verify-certificate no; put \"$LOCAL_GATEWAY\" -o \"$REMOTE_GATEWAY\"; ls -la \"$REMOTE_GATEWAY\"; bye"
-
-if [[ "$DRY_RUN" == true ]]; then
-    echo "[DRY-RUN] lftp -e '$LFTP_CMD' $REMOTE_HOST"
-    exit 0
-fi
-
-echo "Mengunggah $LOCAL_GATEWAY -> ftp://$REMOTE_HOST$REMOTE_GATEWAY ..."
-lftp -e "$LFTP_CMD" "$REMOTE_HOST"
-echo "Sinkronisasi data-gateway.php selesai."
+exec "$ROOT_DIR/syn.sh" --ftp-only --no-sub-deploy "$@"

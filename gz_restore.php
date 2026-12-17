@@ -20,6 +20,72 @@ if (!maintenance_authorized()) {
     exit;
 }
 
+$bundleName = trim((string) ($_REQUEST['bundle'] ?? ''));
+if ($bundleName !== '') {
+    if (!preg_match('/^\.syn_bundle_[A-Za-z0-9_.-]+\.json\.gz$/', $bundleName) || strpos($bundleName, '..') !== false) {
+        echo 'INVALID-BUNDLE';
+        exit;
+    }
+    $bundlePath = __DIR__ . '/' . $bundleName;
+    if (!is_readable($bundlePath)) {
+        echo 'MISS-BUNDLE ' . $bundleName;
+        exit;
+    }
+    $bin = file_get_contents($bundlePath);
+    $rawJson = function_exists('gzdecode') ? @gzdecode($bin) : false;
+    if ($rawJson === false) {
+        $rawJson = @gzuncompress($bin);
+    }
+    if ($rawJson === false) {
+        echo 'DECODE-BUNDLE-FAIL';
+        exit;
+    }
+    $payload = json_decode($rawJson, true);
+    if (!is_array($payload) || !isset($payload['files']) || !is_array($payload['files'])) {
+        echo 'JSON-BUNDLE-FAIL';
+        exit;
+    }
+    $out = [];
+    foreach ($payload['files'] as $entry) {
+        $rel = trim((string) ($entry['path'] ?? ''));
+        if ($rel === '' || strpos($rel, '..') !== false || $rel[0] === '/') {
+            $out[] = 'INVALID-PATH ' . $rel;
+            continue;
+        }
+        $data = base64_decode((string) ($entry['b64'] ?? ''), true);
+        if ($data === false) {
+            $out[] = 'DECODE-FAIL ' . $rel;
+            continue;
+        }
+        $expectedSha1 = (string) ($entry['sha1'] ?? '');
+        if ($expectedSha1 !== '' && sha1($data) !== $expectedSha1) {
+            $out[] = 'SHA1-FAIL ' . $rel;
+            continue;
+        }
+        $target = __DIR__ . '/' . $rel;
+        $dir = dirname($target);
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0755, true);
+        }
+        $tmp = $target . '.tmp';
+        $m = @file_put_contents($tmp, $data);
+        if ($m === false || $m !== strlen($data)) {
+            @unlink($tmp);
+            $out[] = 'WRITE-FAIL ' . $rel;
+            continue;
+        }
+        if (!@rename($tmp, $target)) {
+            @unlink($tmp);
+            $out[] = 'RENAME-FAIL ' . $rel;
+            continue;
+        }
+        $out[] = 'OK ' . $rel . ' = ' . $m;
+    }
+    @unlink($bundlePath);
+    echo implode("\n", $out);
+    exit;
+}
+
 $targets = [];
 $raw = (string) ($_REQUEST['targets'] ?? '');
 if ($raw !== '') {
