@@ -182,6 +182,7 @@ import json
 import netrc
 import os
 import queue
+import secrets
 import shutil
 import signal
 import ssl
@@ -216,27 +217,6 @@ VERIFY_REMOTE = os.environ.get("SYN_VERIFY_REMOTE", "1") == "1"
 STRICT_VERIFY = os.environ.get("SYN_STRICT_VERIFY", "0") == "1"
 NO_TUI = os.environ.get("SYN_NO_TUI", "0") == "1"
 
-RUNTIME_SKIP = {
-    "data.json", "insights.json", "authors.json", "assessments.json",
-    "s3_config.php", "storage_config.php", "storage_index.json",
-    "storage_mirror_queue.json", ".storage_mirror_last_sync",
-    ".s3_usage.json", ".s3_uploads.json", ".hosting_usage.json",
-}
-DEV_SKIP = {
-    ".gitignore", ".github", "syn.sh", "find-syn-scr.sh", "router.php",
-    "localhost.sh", ".my-idea.txt", "AGENTS.md", "TEMUAN.TXT", "COLORS.md",
-    "CONTRIBUTING.md", "default.json.example", "readme.md", "LICENSE",
-    ".syn_manifest", "slimrepo.sh", ".local", ".netrc", ".env", "scripts",
-    "s3_gc.php", "migrate_store.php", "migrate_s3.php", "migrate_optimize.php",
-    "cleanup_inodes.php", "migrate_data_shards.php", "migrate_assessments_shards.php",
-}
-PRUNE_DIRS = {
-    ".git", ".github", ".backups", ".store", ".local-s3", "seo-cache",
-    ".kilo", ".uploads", "tools", "assets", "scripts", "terpadu",
-    "docs", ".crush", ".freebuff",
-}
-
-
 def fmt_bytes(n):
     n = float(max(0, n))
     for unit in ("B", "KB", "MB", "GB"):
@@ -267,9 +247,37 @@ def docroot_rel(rel):
     return rel
 
 
-def is_excluded_sub(rel):
-    for pat in EXCLUDE_GLOBS:
-        if fnmatch.fnmatch(rel, pat) or fnmatch.fnmatch(os.path.basename(rel), pat):
+def load_ignore_patterns(project_name):
+    patterns = list(EXCLUDE_GLOBS)
+    ignore_file = os.path.join(REPO_DIR, ".synignore")
+    if not os.path.isfile(ignore_file):
+        return patterns
+    section = None
+    with open(ignore_file, "r", encoding="utf-8") as f:
+        for raw in f:
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            if line.startswith("[") and line.endswith("]"):
+                section = line[1:-1].strip()
+                continue
+            if section in ("global", project_name):
+                patterns.append(line)
+    return patterns
+
+
+def is_ignored(rel, patterns):
+    base = os.path.basename(rel)
+    for pat in patterns:
+        if fnmatch.fnmatch(rel, pat) or fnmatch.fnmatch(base, pat):
+            return True
+    return False
+
+
+def is_dir_pruned(dir_rel, patterns):
+    for pat in patterns:
+        p = pat[:-2] if pat.endswith("/*") else pat
+        if fnmatch.fnmatch(dir_rel, p) or fnmatch.fnmatch(os.path.basename(dir_rel), p):
             return True
     return False
 
@@ -277,24 +285,21 @@ def is_excluded_sub(rel):
 def list_local_files():
     if ONLY_FILES:
         return [r for r in ONLY_FILES if os.path.isfile(os.path.join(SOURCE_DIR, r))]
-    is_sub = os.path.abspath(SOURCE_DIR) != os.path.abspath(REPO_DIR)
+    patterns = load_ignore_patterns(PROJECT_NAME)
     files = []
     for root, dirs, filenames in os.walk(SOURCE_DIR):
-        if is_sub:
-            dirs[:] = sorted(d for d in dirs if d != ".git")
-        else:
-            dirs[:] = sorted(d for d in dirs if d not in PRUNE_DIRS)
+        rel_root = os.path.relpath(root, SOURCE_DIR).replace(os.sep, "/")
+        kept_dirs = []
+        for d in sorted(dirs):
+            d_rel = d if rel_root == "." else f"{rel_root}/{d}"
+            if not is_dir_pruned(d_rel, patterns):
+                kept_dirs.append(d)
+        dirs[:] = kept_dirs
         for fn in sorted(filenames):
-            if fn.endswith((".gz", ".part", ".tmp", ".synup")):
-                continue
             full = os.path.join(root, fn)
             rel = os.path.relpath(full, SOURCE_DIR).replace(os.sep, "/")
-            if is_sub:
-                if is_excluded_sub(rel):
-                    continue
-            else:
-                if rel in RUNTIME_SKIP or rel in DEV_SKIP:
-                    continue
+            if is_ignored(rel, patterns):
+                continue
             files.append(rel)
     return files
 
@@ -677,11 +682,22 @@ def upload_stream_verified(ftp, local_path, remote_tmp, remote_target, local_siz
     ftp.rename(remote_tmp, remote_target)
 
 
-def call_gz_restore(rels):
+def upload_onetime_restore_key(ftp):
+    key = secrets.token_hex(32)
+    payload = json.dumps({
+        "hash": hashlib.sha256(key.encode("utf-8")).hexdigest(),
+        "exp": int(time.time()) + 1800,
+    }).encode("utf-8")
+    ftp.storbinary(f"STOR {DOCROOT_BASE}/.syn_restore_key", io.BytesIO(payload))
+    return key
+
+
+def call_gz_restore(rels, otp_key=None):
     targets = ",".join(rels)
     params = {"targets": targets}
-    if RESTORE_KEY:
-        params["k"] = RESTORE_KEY
+    key = otp_key or RESTORE_KEY
+    if key:
+        params["k"] = key
     url = f"{RESTORE_URL}?{urllib.parse.urlencode(params)}"
     req = urllib.request.Request(url, headers={"User-Agent": "syn.sh/2.0"})
     try:
@@ -718,10 +734,11 @@ def call_gz_restore(rels):
     return results, None, url
 
 
-def call_gz_restore_bundle(bundle_name):
+def call_gz_restore_bundle(bundle_name, otp_key=None):
     params = {"bundle": bundle_name}
-    if RESTORE_KEY:
-        params["k"] = RESTORE_KEY
+    key = otp_key or RESTORE_KEY
+    if key:
+        params["k"] = key
     url = f"{RESTORE_URL}?{urllib.parse.urlencode(params)}"
     req = urllib.request.Request(url, headers={"User-Agent": "syn.sh/2.0"})
     try:
@@ -1021,12 +1038,13 @@ def main():
                     ftp = open_ftp(timeout=120)
                     remote_b = f"{DOCROOT_BASE}/{bundle_name}"
                     upload_stream_verified(ftp, bundle_local, f"{remote_b}.synup", remote_b, bsz, tui, 1, bundle_name, "upload bundle", monitor_speed=False)
+                    otp_key = upload_onetime_restore_key(ftp)
                     try:
                         ftp.quit()
                     except Exception:
                         pass
                     tui.set_worker(1, bundle_name, "ekstrak bundle", bsz, bsz, 0.0)
-                    res_map, err_msg, manual_url = call_gz_restore_bundle(bundle_name)
+                    res_map, err_msg, manual_url = call_gz_restore_bundle(bundle_name, otp_key=otp_key)
                     if err_msg:
                         manual_reason = err_msg
                         tui.log("warn", f"bundle restore: {err_msg}")
@@ -1085,16 +1103,18 @@ def main():
                     finally:
                         if os.path.exists(gz_local):
                             os.remove(gz_local)
+                otp_key = upload_onetime_restore_key(ftp) if gz_uploaded else None
                 try:
                     ftp.quit()
                 except Exception:
                     pass
             except Exception as e:
+                otp_key = None
                 tui.log("err", f"Koneksi FTP fallback gagal: {e}")
 
             if gz_uploaded:
                 tui.set_worker(1, f"{len(gz_uploaded)} file", "gz_restore HTTP", 0, 0, 0.0)
-                res_map, err_msg, manual_url = call_gz_restore([docroot_rel(r) for r in gz_uploaded])
+                res_map, err_msg, manual_url = call_gz_restore([docroot_rel(r) for r in gz_uploaded], otp_key=otp_key)
                 if err_msg:
                     manual_reason = err_msg
                     tui.log("warn", f"gz_restore: {err_msg}")

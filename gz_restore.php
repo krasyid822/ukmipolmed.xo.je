@@ -6,7 +6,31 @@
 header('Content-Type: text/plain; charset=utf-8');
 require_once __DIR__ . '/maintenance_guard.php';
 
-if (!maintenance_authorized()) {
+function verify_and_consume_otp_key(): bool
+{
+    $keyFile = __DIR__ . '/.syn_restore_key';
+    if (!is_file($keyFile)) {
+        return false;
+    }
+    $raw = @file_get_contents($keyFile);
+    $data = json_decode((string) $raw, true);
+    if (!is_array($data) || empty($data['hash']) || empty($data['exp'])) {
+        @unlink($keyFile);
+        return false;
+    }
+    if (time() > (int) $data['exp']) {
+        @unlink($keyFile);
+        return false;
+    }
+    $k = trim((string) ($_REQUEST['k'] ?? ''));
+    if ($k !== '' && hash_equals((string) $data['hash'], hash('sha256', $k))) {
+        @unlink($keyFile);
+        return true;
+    }
+    return false;
+}
+
+if (!verify_and_consume_otp_key() && !maintenance_authorized()) {
     if (function_exists('ukmi_is_browser_document_request') && ukmi_is_browser_document_request()) {
         header('Content-Type: text/html; charset=utf-8');
         ukmi_respond_error(403, false, [
