@@ -868,109 +868,114 @@ def main():
     tui.start()
     try:
         def worker_fn(wid):
+            nonlocal stop_requested, consecutive_errors
             ftp = None
             known_dirs = set()
             while not stop_requested:
-                with slow_lock:
-                    if slow_mode:
-                        if wid != 1:
-                            break
-                        # Kuras sisa antrean ke mode adaptif (kompresi/bundle)
-                        try:
-                            rem = q.get_nowait()
-                            adaptive_queue.append(rem)
-                            q.task_done()
-                            continue
-                        except queue.Empty:
-                            break
                 try:
-                    rel = q.get_nowait()
-                except queue.Empty:
-                    break
-                local_path = os.path.join(REPO_DIR, rel)
-                if not os.path.isfile(local_path):
-                    tui.log("warn", f"Lewati (file lokal hilang): {rel}")
-                    tui.mark_done("fail", 0)
-                    q.task_done()
-                    continue
-
-                local_size = os.path.getsize(local_path)
-                rel_dir = os.path.dirname(rel)
-                remote_target = f"{FTP_ROOT}/{rel}"
-                remote_tmp = f"{remote_target}.synup"
-                uploaded = False
-
-                for attempt in range(1, RETRIES + 1):
-                    if stop_requested:
-                        break
+                    with slow_lock:
+                        if slow_mode:
+                            if wid != 1:
+                                break
+                            # Kuras sisa antrean ke mode adaptif (kompresi/bundle)
+                            try:
+                                rem = q.get_nowait()
+                                adaptive_queue.append(rem)
+                                q.task_done()
+                                continue
+                            except queue.Empty:
+                                break
                     try:
-                        if ftp is None:
-                            tui.set_worker(wid, rel, "koneksi FTP", 0, local_size, 0.0)
-                            ftp = open_ftp(timeout=120)
-                        if rel_dir and rel_dir != "." and rel_dir not in known_dirs:
-                            ensure_remote_dirs(ftp, [rel_dir], known_dirs)
+                        rel = q.get_nowait()
+                    except queue.Empty:
+                        break
+                    local_path = os.path.join(SOURCE_DIR, rel)
+                    if not os.path.isfile(local_path):
+                        tui.log("warn", f"Lewati (file lokal hilang): {rel}")
+                        tui.mark_done("fail", 0)
+                        q.task_done()
+                        continue
 
-                        phase = "upload .synup" if attempt == 1 else f"retry {attempt}/{RETRIES}"
-                        t_file = time.monotonic()
-                        upload_stream_verified(
-                            ftp, local_path, remote_tmp, remote_target, local_size,
-                            tui, wid, rel, phase, monitor_speed=True, on_slow=activate_slow_mode,
-                            is_fup_confirmed=is_fup_confirmed
-                        )
-                        spd = local_size / max(0.001, time.monotonic() - t_file)
-                        tui.log("ok", f"{rel} ({fmt_bytes(local_size)}, {fmt_speed(spd)})")
-                        with manifest_lock:
-                            manifest[rel] = hashes[rel]
-                            save_manifest(files, manifest)
+                    local_size = os.path.getsize(local_path)
+                    rel_dir = os.path.dirname(rel)
+                    remote_target = f"{FTP_ROOT}/{rel}"
+                    remote_tmp = f"{remote_target}.synup"
+                    uploaded = False
+
+                    for attempt in range(1, RETRIES + 1):
+                        if stop_requested:
+                            break
+                        try:
+                            if ftp is None:
+                                tui.set_worker(wid, rel, "koneksi FTP", 0, local_size, 0.0)
+                                ftp = open_ftp(timeout=120)
+                            if rel_dir and rel_dir != "." and rel_dir not in known_dirs:
+                                ensure_remote_dirs(ftp, [rel_dir], known_dirs)
+
+                            phase = "upload .synup" if attempt == 1 else f"retry {attempt}/{RETRIES}"
+                            t_file = time.monotonic()
+                            upload_stream_verified(
+                                ftp, local_path, remote_tmp, remote_target, local_size,
+                                tui, wid, rel, phase, monitor_speed=True, on_slow=activate_slow_mode,
+                                is_fup_confirmed=is_fup_confirmed
+                            )
+                            spd = local_size / max(0.001, time.monotonic() - t_file)
+                            tui.log("ok", f"{rel} ({fmt_bytes(local_size)}, {fmt_speed(spd)})")
+                            with manifest_lock:
+                                manifest[rel] = hashes[rel]
+                                save_manifest(files, manifest)
+                            with cb_lock:
+                                consecutive_errors = 0
+                            tui.mark_done("ok", local_size)
+                            uploaded = True
+                            break
+                        except SlowTransferError as e:
+                            tui.log("warn", f"[W{wid}] {rel} dihentikan (Slow-Speed Guard): {e}")
+                            activate_slow_mode(0.0)
+                            try:
+                                if ftp is not None:
+                                    ftp.close()
+                            except Exception:
+                                pass
+                            ftp = None
+                            try:
+                                cleanup_ftp = open_ftp(timeout=30)
+                                safe_delete(cleanup_ftp, remote_tmp)
+                                cleanup_ftp.quit()
+                            except Exception:
+                                pass
+                            with failed_lock:
+                                adaptive_queue.append(rel)
+                            uploaded = True
+                            break
+                        except Exception as e:
+                            tui.log("warn", f"[W{wid}] {rel} percobaan {attempt}/{RETRIES} gagal: {e}")
+                            try:
+                                if ftp is not None:
+                                    ftp.close()
+                            except Exception:
+                                pass
+                            ftp = None
+                            if attempt < RETRIES:
+                                time.sleep(min(5, attempt * 1.5))
+
+                    if not uploaded and not stop_requested:
                         with cb_lock:
-                            consecutive_errors = 0
-                        tui.mark_done("ok", local_size)
-                        uploaded = True
-                        break
-                    except SlowTransferError as e:
-                        tui.log("warn", f"[W{wid}] {rel} dihentikan (Slow-Speed Guard): {e}")
-                        activate_slow_mode(0.0)
-                        try:
-                            if ftp is not None:
-                                ftp.close()
-                        except Exception:
-                            pass
-                        ftp = None
-                        try:
-                            cleanup_ftp = open_ftp(timeout=30)
-                            safe_delete(cleanup_ftp, remote_tmp)
-                            cleanup_ftp.quit()
-                        except Exception:
-                            pass
+                            consecutive_errors += 1
+                            if consecutive_errors >= 3:
+                                stop_requested = True
+                                tui.log("err", "Circuit breaker aktif (3 kegagalan berturut-turut) — upload dihentikan untuk menghemat FUP")
                         with failed_lock:
-                            adaptive_queue.append(rel)
-                        uploaded = True
-                        break
-                    except Exception as e:
-                        tui.log("warn", f"[W{wid}] {rel} percobaan {attempt}/{RETRIES} gagal: {e}")
-                        try:
-                            if ftp is not None:
-                                ftp.close()
-                        except Exception:
-                            pass
-                        ftp = None
-                        if attempt < RETRIES:
-                            time.sleep(min(5, attempt * 1.5))
+                            failed_for_gz.append(rel)
+                        tui.log("warn", f"{rel} masuk antrean fallback gz+restore")
 
-                if not uploaded and not stop_requested:
-                    with cb_lock:
-                        consecutive_errors += 1
-                        if consecutive_errors >= 3:
-                            stop_requested = True
-                            tui.log("err", "Circuit breaker aktif (3 kegagalan berturut-turut) — upload dihentikan untuk menghemat FUP")
-                    with failed_lock:
-                        failed_for_gz.append(rel)
-                    tui.log("warn", f"{rel} masuk antrean fallback gz+restore")
-
-                if slow_mode and not stop_requested:
-                    time.sleep(2.0)
-                tui.set_worker(wid, "-", "idle", 0, 0, 0.0)
-                q.task_done()
+                    if slow_mode and not stop_requested:
+                        time.sleep(2.0)
+                    tui.set_worker(wid, "-", "idle", 0, 0, 0.0)
+                    q.task_done()
+                except Exception as exc:
+                    tui.log("err", f"[W{wid}] Fatal worker error: {exc}")
+                    break
 
             if ftp is not None:
                 try:
@@ -1112,17 +1117,29 @@ def main():
     finally:
         tui.stop()
 
+    unprocessed = max(0, len(changed) - tui.done_files)
+    if unprocessed > 0:
+        tui.fail_files += unprocessed
+
     elapsed = time.monotonic() - tui.start_time
     avg_spd = tui.bytes_committed / max(0.001, elapsed)
     print(f"==> Ringkasan Deploy [{tui.conn_label()}]:")
     print(f"    Sukses (.synup) : {tui.ok_files}")
     print(f"    Fallback (gz)   : {tui.fallback_files}")
-    print(f"    Gagal           : {tui.fail_files}")
+    print(f"    Gagal/Batal     : {tui.fail_files}")
     print(f"    Total Data      : {fmt_bytes(tui.bytes_committed)} dalam {elapsed:.1f}s ({fmt_speed(avg_spd)})")
+
+    err_logs = [(ts, lvl, msg) for ts, lvl, msg in tui.logs if lvl in ("err", "warn")]
+    if err_logs and (tui.fail_files > 0 or stop_requested):
+        print("==> Log Error/Peringatan Terakhir:")
+        for ts, lvl, msg in err_logs[-10:]:
+            prefix = "✗" if lvl == "err" else "⚠"
+            print(f"    [{ts}] {prefix} {msg}")
+
     if manual_url and manual_reason:
         print(f" ⚠ {manual_reason}")
         print(f"   Buka manual di browser: {manual_url}")
-    return 1 if tui.fail_files > 0 or stop_requested else 0
+    return 1 if tui.fail_files > 0 or stop_requested or (tui.ok_files + tui.fallback_files) < len(changed) else 0
 
 
 if __name__ == "__main__":
