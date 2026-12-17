@@ -19,7 +19,7 @@ require_once dirname(__DIR__, 2) . '/data-gateway.php';
 
 define('APPSTORE_ROOT_DIR', __DIR__);
 define('APPSTORE_BASE_URL', '/terpadu/tools/appstore');
-define('APPSTORE_ASSET_VER', '1.0.25');
+define('APPSTORE_ASSET_VER', '1.0.26');
 define('APPSTORE_MAX_IMAGE_BYTES', 5242880);    // 5 MB per image
 define('APPSTORE_FUP_DAILY_BYTES', 20971520);   // 20 MB / day
 
@@ -96,6 +96,48 @@ function appstore_verify_csrf(?string $token): bool {
         return false;
     }
     return hash_equals((string)$_SESSION['appstore_csrf'], $token);
+}
+
+function appstore_device_hash(): string {
+    return hash('sha256', ((string)($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0')) . '|' . ((string)($_SERVER['HTTP_USER_AGENT'] ?? 'ua')));
+}
+
+function appstore_reviewer_token(bool $create = false): string {
+    $cookie = (string)($_COOKIE['appstore_reviewer_token'] ?? '');
+    if (preg_match('/^[a-f0-9]{32,64}$/', $cookie)) {
+        return $cookie;
+    }
+    if (!$create) {
+        return '';
+    }
+    $token = bin2hex(random_bytes(24));
+    $_COOKIE['appstore_reviewer_token'] = $token;
+    if (!headers_sent()) {
+        $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+            || ((int)($_SERVER['SERVER_PORT'] ?? 0) === 443);
+        setcookie('appstore_reviewer_token', $token, [
+            'expires'  => time() + 86400 * 365,
+            'path'     => '/',
+            'secure'   => $isHttps,
+            'httponly' => true,
+            'samesite' => 'Lax',
+        ]);
+    }
+    return $token;
+}
+
+/**
+ * @param array<string, mixed> $review
+ */
+function appstore_is_review_author(array $review): bool {
+    if (!empty($review['author_token_hash']) && is_string($review['author_token_hash'])) {
+        $token = appstore_reviewer_token(false);
+        return $token !== '' && hash_equals($review['author_token_hash'], hash('sha256', $token));
+    }
+    if (!empty($review['device_hash']) && is_string($review['device_hash'])) {
+        return hash_equals($review['device_hash'], appstore_device_hash());
+    }
+    return false;
 }
 
 function appstore_is_api_request(): bool {

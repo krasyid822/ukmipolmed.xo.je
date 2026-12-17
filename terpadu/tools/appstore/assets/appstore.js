@@ -355,9 +355,16 @@
 
     // Review modal handler
     const reviewModal = document.getElementById('appstore-review-modal');
+    const reviewForm = document.getElementById('appstore-review-form');
+    const reviewTitle = document.getElementById('appstore-review-title');
+    const reviewSubmitBtn = document.getElementById('appstore-review-submit');
     const reviewOpenBtn = document.getElementById('btn-open-review-modal');
     const reviewCloseBtn = document.getElementById('appstore-review-close');
     const reviewCancelBtn = document.getElementById('appstore-review-cancel');
+    const revIdInput = document.getElementById('rev-id');
+    const revAuthorInput = document.getElementById('rev-author');
+    const revRatingInput = document.getElementById('rev-rating');
+    const revCommentInput = document.getElementById('rev-comment');
 
     function closeReviewModal() {
         if (!reviewModal) return;
@@ -365,10 +372,46 @@
         reviewModal.setAttribute('aria-hidden', 'true');
     }
 
-    if (reviewModal && reviewOpenBtn) {
-        reviewOpenBtn.addEventListener('click', () => {
-            reviewModal.hidden = false;
-            reviewModal.setAttribute('aria-hidden', 'false');
+    if (reviewModal) {
+        if (reviewOpenBtn) {
+            reviewOpenBtn.addEventListener('click', () => {
+                if (reviewForm) {
+                    reviewForm.setAttribute('action', `${baseUrl}/api?action=review-create`);
+                    reviewForm.setAttribute('data-loading-text', 'Mengirim ulasan...');
+                }
+                if (reviewTitle) reviewTitle.textContent = 'Buat Ulasan';
+                if (reviewSubmitBtn) reviewSubmitBtn.textContent = 'Kirim Ulasan';
+                if (revIdInput) revIdInput.value = '';
+                if (revAuthorInput) revAuthorInput.value = '';
+                if (revRatingInput) revRatingInput.value = '5';
+                if (revCommentInput) revCommentInput.value = '';
+                reviewModal.hidden = false;
+                reviewModal.setAttribute('aria-hidden', 'false');
+            });
+        }
+        document.querySelectorAll('[data-edit-review]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const raw = btn.getAttribute('data-edit-review');
+                if (!raw) return;
+                let item;
+                try {
+                    item = JSON.parse(raw);
+                } catch {
+                    return;
+                }
+                if (reviewForm) {
+                    reviewForm.setAttribute('action', `${baseUrl}/api?action=review-update`);
+                    reviewForm.setAttribute('data-loading-text', 'Menyimpan perubahan...');
+                }
+                if (reviewTitle) reviewTitle.textContent = 'Edit Ulasan';
+                if (reviewSubmitBtn) reviewSubmitBtn.textContent = 'Simpan Perubahan';
+                if (revIdInput) revIdInput.value = item.review_id || '';
+                if (revAuthorInput) revAuthorInput.value = item.author_name || '';
+                if (revRatingInput) revRatingInput.value = String(item.rating || '5');
+                if (revCommentInput) revCommentInput.value = item.comment || '';
+                reviewModal.hidden = false;
+                reviewModal.setAttribute('aria-hidden', 'false');
+            });
         });
         if (reviewCloseBtn) reviewCloseBtn.addEventListener('click', closeReviewModal);
         if (reviewCancelBtn) reviewCancelBtn.addEventListener('click', closeReviewModal);

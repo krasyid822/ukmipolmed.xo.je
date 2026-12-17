@@ -350,21 +350,26 @@ if ($action === 'review-create' && $method === 'POST') {
         appstore_json(['ok' => false, 'error' => 'NotFound', 'message' => 'Aplikasi tidak ditemukan.'], 404);
     }
 
-    $deviceHash = hash('sha256', ((string)($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0')) . '|' . ((string)($_SERVER['HTTP_USER_AGENT'] ?? 'ua')));
+    $deviceHash = appstore_device_hash();
+    $reviewerToken = appstore_reviewer_token(true);
+    $authorTokenHash = hash('sha256', $reviewerToken);
     $reviews = $storage->getReviews($appId);
     foreach ($reviews as $rev) {
-        if (($rev['device_hash'] ?? '') === $deviceHash) {
+        $sameDevice = ($rev['device_hash'] ?? '') === $deviceHash;
+        $sameToken = !empty($rev['author_token_hash']) && hash_equals((string)$rev['author_token_hash'], $authorTokenHash);
+        if ($sameDevice || $sameToken) {
             appstore_json(['ok' => false, 'error' => 'DuplicateRating', 'message' => 'Perangkat ini sudah memberikan rating dan ulasan untuk aplikasi ini.'], 409);
         }
     }
 
     $reviews[] = [
-        'id'          => appstore_uuid(),
-        'author_name' => mb_substr($author, 0, 60),
-        'rating'      => $rating,
-        'comment'     => mb_substr($comment, 0, 1000),
-        'device_hash' => $deviceHash,
-        'created_at'  => gmdate('c'),
+        'id'                => appstore_uuid(),
+        'author_name'       => mb_substr($author, 0, 60),
+        'rating'            => $rating,
+        'comment'           => mb_substr($comment, 0, 1000),
+        'device_hash'       => $deviceHash,
+        'author_token_hash' => $authorTokenHash,
+        'created_at'        => gmdate('c'),
     ];
 
     $total = 0;
@@ -382,8 +387,72 @@ if ($action === 'review-create' && $method === 'POST') {
     appstore_json(['ok' => true, 'message' => 'Terima kasih! Ulasan Anda telah ditambahkan.']);
 }
 
+if ($action === 'review-update' && $method === 'POST') {
+    if (!appstore_verify_csrf($_POST['csrf_token'] ?? null)) {
+        appstore_json(['ok' => false, 'error' => 'CSRF', 'message' => 'Token keamanan tidak valid.'], 403);
+    }
+
+    $appId = trim((string)($_POST['app_id'] ?? ''));
+    $reviewId = trim((string)($_POST['review_id'] ?? ''));
+    $author = trim((string)($_POST['author_name'] ?? ''));
+    $rating = (int)($_POST['rating'] ?? 0);
+    $comment = trim((string)($_POST['comment'] ?? ''));
+
+    if ($appId === '' || $reviewId === '' || $author === '' || $rating < 1 || $rating > 5 || $comment === '') {
+        appstore_json(['ok' => false, 'error' => 'ValidationError', 'message' => 'Nama, rating (1-5), dan komentar wajib diisi.'], 400);
+    }
+
+    $apps = $storage->getApps();
+    $appIndex = -1;
+    foreach ($apps as $idx => $a) {
+        if (($a['id'] ?? '') === $appId) {
+            $appIndex = $idx;
+            break;
+        }
+    }
+    if ($appIndex < 0) {
+        appstore_json(['ok' => false, 'error' => 'NotFound', 'message' => 'Aplikasi tidak ditemukan.'], 404);
+    }
+
+    $reviews = $storage->getReviews($appId);
+    $revIndex = -1;
+    foreach ($reviews as $idx => $r) {
+        if (($r['id'] ?? '') === $reviewId) {
+            $revIndex = $idx;
+            break;
+        }
+    }
+    if ($revIndex < 0) {
+        appstore_json(['ok' => false, 'error' => 'NotFound', 'message' => 'Ulasan tidak ditemukan.'], 404);
+    }
+
+    if (!appstore_is_review_author($reviews[$revIndex])) {
+        appstore_json(['ok' => false, 'error' => 'Forbidden', 'message' => 'Anda tidak memiliki izin mengubah ulasan ini.'], 403);
+    }
+
+    $reviews[$revIndex]['author_name'] = mb_substr($author, 0, 60);
+    $reviews[$revIndex]['rating'] = $rating;
+    $reviews[$revIndex]['comment'] = mb_substr($comment, 0, 1000);
+    $reviews[$revIndex]['updated_at'] = gmdate('c');
+    if (empty($reviews[$revIndex]['author_token_hash'])) {
+        $reviews[$revIndex]['author_token_hash'] = hash('sha256', appstore_reviewer_token(true));
+    }
+
+    $total = 0;
+    foreach ($reviews as $rev) {
+        $total += (int)($rev['rating'] ?? 0);
+    }
+    $count = count($reviews);
+    $apps[$appIndex]['rating_avg'] = $count > 0 ? round($total / $count, 2) : 0.0;
+    $apps[$appIndex]['rating_count'] = $count;
+
+    $storage->saveReviews($appId, $reviews);
+    $storage->saveApps($apps);
+
+    appstore_json(['ok' => true, 'message' => 'Ulasan Anda berhasil diperbarui.']);
+}
+
 if ($action === 'review-delete' && $method === 'POST') {
-    $owner = appstore_require_owner();
     if (!appstore_verify_csrf($_POST['csrf_token'] ?? null)) {
         appstore_json(['ok' => false, 'error' => 'CSRF', 'message' => 'Token keamanan tidak valid.'], 403);
     }
@@ -402,11 +471,24 @@ if ($action === 'review-delete' && $method === 'POST') {
     if ($appIndex < 0) {
         appstore_json(['ok' => false, 'error' => 'NotFound', 'message' => 'Aplikasi tidak ditemukan.'], 404);
     }
-    if (($apps[$appIndex]['owner_id'] ?? '') !== $owner['id'] && empty($owner['is_admin'])) {
+
+    $allReviews = $storage->getReviews($appId);
+    $targetReview = null;
+    foreach ($allReviews as $r) {
+        if (($r['id'] ?? '') === $reviewId) {
+            $targetReview = $r;
+            break;
+        }
+    }
+    if ($targetReview === null) {
+        appstore_json(['ok' => false, 'error' => 'NotFound', 'message' => 'Ulasan tidak ditemukan.'], 404);
+    }
+
+    if (!appstore_is_review_author($targetReview)) {
         appstore_json(['ok' => false, 'error' => 'Forbidden', 'message' => 'Anda tidak memiliki izin menghapus ulasan ini.'], 403);
     }
 
-    $reviews = array_values(array_filter($storage->getReviews($appId), static fn(array $r): bool => ($r['id'] ?? '') !== $reviewId));
+    $reviews = array_values(array_filter($allReviews, static fn(array $r): bool => ($r['id'] ?? '') !== $reviewId));
     $total = 0;
     foreach ($reviews as $rev) {
         $total += (int)($rev['rating'] ?? 0);
@@ -419,6 +501,58 @@ if ($action === 'review-delete' && $method === 'POST') {
     $storage->saveApps($apps);
 
     appstore_json(['ok' => true, 'message' => 'Ulasan berhasil dihapus.']);
+}
+
+if ($action === 'admin-review-delete' && $method === 'POST') {
+    $owner = appstore_require_owner();
+    if (!appstore_verify_csrf($_POST['csrf_token'] ?? null)) {
+        appstore_json(['ok' => false, 'error' => 'CSRF', 'message' => 'Token keamanan tidak valid.'], 403);
+    }
+    if (empty($owner['is_admin'])) {
+        appstore_json(['ok' => false, 'error' => 'Forbidden', 'message' => 'Hanya Admin UKMI yang memiliki akses moderasi ulasan.'], 403);
+    }
+
+    $appId = trim((string)($_POST['app_id'] ?? ''));
+    $reviewId = trim((string)($_POST['review_id'] ?? ''));
+
+    $apps = $storage->getApps();
+    $appIndex = -1;
+    foreach ($apps as $idx => $a) {
+        if (($a['id'] ?? '') === $appId) {
+            $appIndex = $idx;
+            break;
+        }
+    }
+    if ($appIndex < 0) {
+        appstore_json(['ok' => false, 'error' => 'NotFound', 'message' => 'Aplikasi tidak ditemukan.'], 404);
+    }
+
+    $allReviews = $storage->getReviews($appId);
+    $found = false;
+    $reviews = [];
+    foreach ($allReviews as $r) {
+        if (($r['id'] ?? '') === $reviewId) {
+            $found = true;
+            continue;
+        }
+        $reviews[] = $r;
+    }
+    if (!$found) {
+        appstore_json(['ok' => false, 'error' => 'NotFound', 'message' => 'Ulasan tidak ditemukan.'], 404);
+    }
+
+    $total = 0;
+    foreach ($reviews as $rev) {
+        $total += (int)($rev['rating'] ?? 0);
+    }
+    $count = count($reviews);
+    $apps[$appIndex]['rating_avg'] = $count > 0 ? round($total / $count, 2) : 0.0;
+    $apps[$appIndex]['rating_count'] = $count;
+
+    $storage->saveReviews($appId, $reviews);
+    $storage->saveApps($apps);
+
+    appstore_json(['ok' => true, 'message' => 'Ulasan berhasil dihapus oleh Admin UKMI.']);
 }
 
 appstore_json(['ok' => false, 'error' => 'NotFound', 'message' => 'Endpoint API tidak ditemukan.'], 404);

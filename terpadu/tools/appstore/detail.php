@@ -154,7 +154,11 @@ $sourceLabel = (string)($app['source_label'] ?? ($app['marketplace_name'] ?? 'Ri
         <p style="color:var(--muted);margin:0;">Belum ada ulasan. Jadilah yang pertama memberikan ulasan!</p>
     <?php else: ?>
         <div class="review-list">
-            <?php foreach (array_reverse($reviews) as $rev): ?>
+            <?php foreach (array_reverse($reviews) as $rev):
+                $isReviewAuthor = appstore_is_review_author($rev);
+                $canEditReview = $isReviewAuthor;
+                $canDeleteReview = $isReviewAuthor;
+            ?>
                 <div class="review-item">
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
                         <div>
@@ -162,13 +166,29 @@ $sourceLabel = (string)($app['source_label'] ?? ($app['marketplace_name'] ?? 'Ri
                             <span style="color:var(--accent);margin-left:6px;">&#9733; <?= (int)$rev['rating'] ?>/5</span>
                             <span style="color:var(--muted);font-size:0.82rem;margin-left:6px;"><?= appstore_e(substr((string)$rev['created_at'], 0, 10)) ?></span>
                         </div>
-                        <?php if ($isOwner): ?>
-                            <button type="button" class="btn btn--danger btn--sm"
-                                data-delete-url="<?= appstore_e($base) ?>/api?action=review-delete"
-                                data-confirm="Hapus ulasan ini?"
-                                data-payload="<?= appstore_e(json_encode(['app_id' => $app['id'], 'review_id' => $rev['id']])) ?>">
-                                Hapus
-                            </button>
+                        <?php if ($canEditReview || $canDeleteReview): ?>
+                            <div class="review-item__actions" style="display:flex;gap:6px;flex-shrink:0;">
+                                <?php if ($canEditReview): ?>
+                                    <button type="button" class="btn btn--ghost btn--sm"
+                                        data-edit-review="<?= appstore_e((string)json_encode([
+                                            'app_id'      => $app['id'],
+                                            'review_id'   => $rev['id'],
+                                            'author_name' => (string)$rev['author_name'],
+                                            'rating'      => (int)$rev['rating'],
+                                            'comment'     => (string)$rev['comment'],
+                                        ])) ?>">
+                                        Edit
+                                    </button>
+                                <?php endif; ?>
+                                <?php if ($canDeleteReview): ?>
+                                    <button type="button" class="btn btn--danger btn--sm"
+                                        data-delete-url="<?= appstore_e($base) ?>/api?action=review-delete"
+                                        data-confirm="Hapus ulasan ini?"
+                                        data-payload="<?= appstore_e((string)json_encode(['app_id' => $app['id'], 'review_id' => $rev['id']])) ?>">
+                                        Hapus
+                                    </button>
+                                <?php endif; ?>
+                            </div>
                         <?php endif; ?>
                     </div>
                     <div class="md-content md-content--compact" style="margin-top:8px;"><?= appstore_render_markdown((string)$rev['comment']) ?></div>
@@ -184,9 +204,10 @@ $sourceLabel = (string)($app['source_label'] ?? ($app['marketplace_name'] ?? 'Ri
             <h2 id="appstore-review-title" class="modal__title">Buat Ulasan</h2>
             <button type="button" id="appstore-review-close" class="modal__close" aria-label="Tutup">&times;</button>
         </div>
-        <form action="<?= appstore_e($base) ?>/api?action=review-create" method="post" data-ajax-form data-loading-text="Mengirim ulasan...">
+        <form id="appstore-review-form" action="<?= appstore_e($base) ?>/api?action=review-create" method="post" data-ajax-form data-loading-text="Mengirim ulasan...">
             <div class="modal__body">
                 <input type="hidden" name="app_id" value="<?= appstore_e((string)$app['id']) ?>">
+                <input type="hidden" id="rev-id" name="review_id" value="">
                 <div class="form-row">
                     <div class="form-group">
                         <label for="rev-author">Nama Anda</label>
@@ -211,7 +232,7 @@ $sourceLabel = (string)($app['source_label'] ?? ($app['marketplace_name'] ?? 'Ri
             </div>
             <div class="modal__actions">
                 <button type="button" id="appstore-review-cancel" class="btn btn--ghost">Batal</button>
-                <button type="submit" class="btn">Kirim Ulasan</button>
+                <button type="submit" id="appstore-review-submit" class="btn">Kirim Ulasan</button>
             </div>
         </form>
     </div>

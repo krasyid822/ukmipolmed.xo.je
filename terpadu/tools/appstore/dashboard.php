@@ -13,9 +13,32 @@ use AppStore\Layout;
 use AppStore\Storage;
 
 $owner = appstore_require_owner();
+$isAdmin = !empty($owner['is_admin']);
 $storage = new Storage();
 $allApps = $storage->getApps();
 $myApps = array_values(array_filter($allApps, static fn(array $a): bool => ($a['owner_id'] ?? '') === $owner['id']));
+$allReviews = [];
+if ($isAdmin) {
+    foreach ($allApps as $a) {
+        $appId = (string)($a['id'] ?? '');
+        if ($appId === '') {
+            continue;
+        }
+        foreach ($storage->getReviews($appId) as $rev) {
+            $allReviews[] = [
+                'app_id'      => $appId,
+                'app_name'    => (string)($a['name'] ?? ''),
+                'app_slug'    => (string)($a['slug'] ?? ''),
+                'review_id'   => (string)($rev['id'] ?? ''),
+                'author_name' => (string)($rev['author_name'] ?? ''),
+                'rating'      => (int)($rev['rating'] ?? 0),
+                'comment'     => (string)($rev['comment'] ?? ''),
+                'created_at'  => (string)($rev['created_at'] ?? ''),
+            ];
+        }
+    }
+    usort($allReviews, static fn(array $x, array $y): int => strcmp($y['created_at'], $x['created_at']));
+}
 $fup = $storage->getFupStatus();
 $fupPct = $fup['limit_bytes'] > 0 ? min(100, round(($fup['used_bytes'] / $fup['limit_bytes']) * 100, 1)) : 0;
 
@@ -107,6 +130,54 @@ Layout::header([
         </div>
     <?php endif; ?>
 </section>
+
+<?php if ($isAdmin): ?>
+<section class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:16px;">
+        <div>
+            <h2 style="margin:0 0 4px;">Moderasi Ulasan (<?= count($allReviews) ?>)</h2>
+            <p style="margin:0;color:var(--muted);font-size:0.88rem;">Khusus Admin UKMI &mdash; hapus ulasan yang tidak relevan atau spam.</p>
+        </div>
+    </div>
+    <?php if (empty($allReviews)): ?>
+        <p style="color:var(--muted);margin:0;">Belum ada ulasan dari pengguna.</p>
+    <?php else: ?>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Aplikasi</th>
+                        <th>Pengulas</th>
+                        <th>Rating</th>
+                        <th>Komentar</th>
+                        <th>Tanggal</th>
+                        <th>Aksi</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php foreach ($allReviews as $rev): ?>
+                        <tr>
+                            <td><a href="<?= appstore_e($base) ?>/app/<?= urlencode($rev['app_slug']) ?>"><?= appstore_e($rev['app_name']) ?></a></td>
+                            <td><?= appstore_e($rev['author_name']) ?></td>
+                            <td>&#9733; <?= (int)$rev['rating'] ?>/5</td>
+                            <td style="max-width:340px;white-space:normal;word-break:break-word;"><?= appstore_e($rev['comment']) ?></td>
+                            <td><?= appstore_e(substr($rev['created_at'], 0, 10)) ?></td>
+                            <td>
+                                <button type="button" class="btn btn--danger btn--sm"
+                                    data-delete-url="<?= appstore_e($base) ?>/api?action=admin-review-delete"
+                                    data-confirm="Hapus ulasan dari <?= appstore_e($rev['author_name']) ?> di <?= appstore_e($rev['app_name']) ?>?"
+                                    data-payload="<?= appstore_e((string)json_encode(['app_id' => $rev['app_id'], 'review_id' => $rev['review_id']])) ?>">
+                                    Hapus
+                                </button>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+    <?php endif; ?>
+</section>
+<?php endif; ?>
 
 <div id="appstore-create-modal" class="modal-overlay" hidden aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="appstore-create-title">
     <div class="modal modal--wide" role="document">
