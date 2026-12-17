@@ -2,7 +2,7 @@
 title: "Panduan Kontributor (Git & Pull Request)"
 description: "Panduan pemula untuk ikut berkontribusi di repositori UKMI Polmed melalui jalur Fork maupun Collaborator, termasuk langkah detail membuat branch fitur dan Pull Request."
 permalink: /panduan/kontribusi/
-last_modified_at: 2026-12-16
+last_modified_at: 2026-12-17
 category: "Mulai"
 order: 3
 schema_type: HowTo
@@ -22,16 +22,17 @@ Sebelum mulai, pahami 5 istilah ini secara sederhana:
 
 ## Mengenal Pembagian Slot Kerja
 
-Agar dua orang tidak mengedit file yang sama di waktu bersamaan (yang menyebabkan *merge conflict*), proyek ini dibagi menjadi **6 domain (8 slot kerja terbuka)** (lihat daftar lengkapnya di `CONTRIBUTING.md` dan `.github/CODEOWNERS`):
+Agar dua orang tidak mengedit file yang sama di waktu bersamaan (yang menyebabkan *merge conflict*), proyek ini dibagi menjadi **6 domain (9 slot kerja terbuka)** (lihat daftar lengkapnya di `CONTRIBUTING.md` dan `.github/CODEOWNERS`):
 
 1. **Slot 1 — Publik & SEO** (`index.php`, `blog.php`, `faq.php`, `penulis.php`, `sitemap.php`, dll.)
 2. **Slot 2 — Panel Admin & Penulis** (`admin.php`, `penulis-panel.php`, `components/pengelola-*.php`, dll.)
 3. **Slot 3 — Layanan & Interaksi** (`kotak-saran.php`, `asesmen.php`, `bug-report.php`, `status.php`, dll.)
 4. **Slot 4A — Terpadu: Kelola Kelompok Mentoring** (`terpadu/mentoring-agama-islam/kelola-kelompok-mentoring/`)
 5. **Slot 4B — Terpadu: Kelola Pembentukan Mentor** (`terpadu/mentoring-agama-islam/kelola-pembentukan-mentor/` — *mangkrak / butuh dilanjutkan*)
-6. **Slot 4C — Terpadu: Tools Operasional** (`terpadu/tools/`)
-7. **Slot 5 — Dokumentasi** (`docs/`)
-8. **Slot 6 — UI & Styling** (`style.css`, `components/ui-modal.js`, dll.)
+6. **Slot 4C — Terpadu: Tools Operasional** (`terpadu/tools/` selain `appstore/`)
+7. **Slot 4D — Terpadu: AppStore** (`terpadu/tools/appstore/`)
+8. **Slot 5 — Dokumentasi** (`docs/`)
+9. **Slot 6 — UI & Styling** (`style.css`, `components/ui-modal.js`, dll.)
 
 ## Persiapan Awal di Komputer Lokal
 

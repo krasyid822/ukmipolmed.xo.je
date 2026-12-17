@@ -188,7 +188,7 @@ if (PHP_SAPI !== 'cli' && !defined('UKMI_TERPADU_BUG_REPORT_OB')) {
         if ($pos === false) {
             return $buffer;
         }
-        $tag = '<script defer src="/components/bug-report-widget.js?v=3"></script>' . "\n";
+        $tag = '<script defer src="/components/bug-report-widget.js?v=7"></script>' . "\n";
         return substr($buffer, 0, $pos) . $tag . substr($buffer, $pos);
     });
 }

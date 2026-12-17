@@ -63,55 +63,153 @@ if (($adminComponentMode ?? '') === 'handle') {
 }
 ?>
 <div class="section" style="margin-top: 10px;">
-	<h2 style="margin:0 0 8px; font-size:16px;">Header card presentation</h2>
+	<div class="cred-section-head">
+		<h2>Header card presentation</h2>
+		<span class="cred-badge cred-badge--accent"><?php echo count($heroCards); ?> Kartu</span>
+	</div>
 	<p class="muted-text" style="margin:0 0 10px;">Kartu ini tampil di section hero beranda. Bisa digeser swipe ke kanan/kiri atau dipindah lewat tombol panah. Gunakan tombol Naik/Turun untuk menentukan urutan tampil (kartu paling atas akan tampil lebih dulu).</p>
 	<form method="post" class="stack-sm" id="hero-cards-form"><?php echo ukmi_csrf_field(); ?>
-		<div id="hero-card-list" class="field-grid" style="grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap:10px;">
-			<?php foreach ($heroCards as $heroIdx => $heroCard): ?>
-			<?php $isLockedCard = !empty($heroCard['locked']) || (($heroCard['type'] ?? '') === 'default'); ?>
-			<div class="hero-card-item" data-locked="<?php echo $isLockedCard ? '1' : '0'; ?>" style="border:1px solid rgba(148,163,184,0.25); padding:10px; border-radius:10px; background: rgba(255,255,255,0.02);">
-				<input type="hidden" name="hero_card_locked[]" value="<?php echo $isLockedCard ? '1' : '0'; ?>">
-				<label class="hero-card-index" style="display:block; font-size:13px; color: var(--muted); margin-bottom:4px;">Kartu <?php echo $heroIdx + 1; ?></label>
-				<?php if ($isLockedCard): ?>
-					<input type="hidden" name="hero_card_type[]" value="default">
-					<input type="hidden" name="hero_card_title[]" value="<?php echo htmlspecialchars($heroCard['title'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
-					<input type="hidden" name="hero_card_caption[]" value="<?php echo htmlspecialchars($heroCard['caption'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
-					<input type="hidden" name="hero_card_content[]" value="__default__">
-					<input type="hidden" name="hero_card_alt[]" value="">
-					<label style="display:block; font-size:13px; color: var(--muted); margin:0 0 4px;">Tipe</label>
-					<div style="padding:10px 12px; border-radius:10px; border:1px solid rgba(148,163,184,0.25); background: rgba(15,23,42,0.28); color: var(--text); font-size:13px;">Kartu bawaan (terkunci)</div>
-					<label style="display:block; font-size:13px; color: var(--muted); margin:8px 0 4px;">Keterangan</label>
-					<p class="muted-text" style="margin:0;">Kartu ini menampilkan ringkasan utama UKMI di beranda. Posisi bisa diatur, tetapi kartunya tidak bisa dihapus.</p>
-				<?php else: ?>
-					<label style="display:block; font-size:13px; color: var(--muted); margin:0 0 4px;">Tipe</label>
-					<select name="hero_card_type[]" style="width:40%; padding:10px 12px; border-radius:10px; border:1px solid rgba(148,163,184,0.3); background: rgba(15,23,42,0.4); color: var(--text);">
-						<option value="image" <?php echo (($heroCard['type'] ?? 'image') === 'image') ? 'selected' : ''; ?>>Image</option>
-						<option value="embed" <?php echo (($heroCard['type'] ?? 'image') === 'embed') ? 'selected' : ''; ?>>HTML Embed</option>
-					</select>
-					<label style="display:block; font-size:13px; color: var(--muted); margin:8px 0 4px;">Judul</label>
-					<input type="text" name="hero_card_title[]" value="<?php echo htmlspecialchars($heroCard['title'] ?? '', ENT_QUOTES, 'UTF-8'); ?>" style="width:100%; padding:10px 12px; border-radius:10px; border:1px solid rgba(148,163,184,0.3); background: rgba(15,23,42,0.4); color: var(--text);" placeholder="Judul kartu">
-					<label style="display:block; font-size:13px; color: var(--muted); margin:8px 0 4px;">Caption</label>
-					<textarea name="hero_card_caption[]" style="width:100%; min-height:72px; padding:10px 12px; border-radius:10px; border:1px solid rgba(148,163,184,0.3); background: rgba(15,23,42,0.4); color: var(--text); resize: vertical;" placeholder="Keterangan singkat"><?php echo htmlspecialchars($heroCard['caption'] ?? '', ENT_QUOTES, 'UTF-8'); ?></textarea>
-					<label style="display:block; font-size:13px; color: var(--muted); margin:8px 0 4px;">Content</label>
-					<input type="file" class="hero-image-file" accept="image/*" style="margin-top:6px;">
-					<textarea name="hero_card_content[]" style="width:100%; min-height:120px; padding:10px 12px; border-radius:10px; border:1px solid rgba(148,163,184,0.3); background: rgba(15,23,42,0.4); color: var(--text); resize: vertical; font-family: 'SFMono-Regular', Consolas, monospace;" placeholder="URL gambar atau HTML embed"><?php echo htmlspecialchars($heroCard['content'] ?? '', ENT_QUOTES, 'UTF-8'); ?></textarea>
-					<label style="display:block; font-size:13px; color: var(--muted); margin:8px 0 4px;">Alt text</label>
-					<input type="text" name="hero_card_alt[]" value="<?php echo htmlspecialchars($heroCard['alt'] ?? '', ENT_QUOTES, 'UTF-8'); ?>" style="width:100%; padding:10px 12px; border-radius:10px; border:1px solid rgba(148,163,184,0.3); background: rgba(15,23,42,0.4); color: var(--text);" placeholder="Alt gambar jika tipe image">
-				<?php endif; ?>
-				<div style="display:flex; gap:6px; justify-content:flex-end; margin-top:6px;">
-					<button type="button" class="move-hero-card-up" style="background: rgba(255,255,255,0.08); color: var(--text); box-shadow: none; border: 1px solid rgba(148,163,184,0.25); min-width:70px;">Naik</button>
-					<button type="button" class="move-hero-card-down" style="background: rgba(255,255,255,0.08); color: var(--text); box-shadow: none; border: 1px solid rgba(148,163,184,0.25); min-width:70px;">Turun</button>
-					<button type="button" class="remove-hero-card btn-danger-outline" <?php echo $isLockedCard ? 'disabled' : ''; ?> style="min-width:70px; opacity: <?php echo $isLockedCard ? '0.6' : '1'; ?>;"><?php echo $isLockedCard ? 'Terkunci' : 'Hapus'; ?></button>
-				</div>
+		<div class="cred-toolbar">
+			<input type="search" id="hero_cards_search" placeholder="Cari judul, tipe, atau caption kartu..." aria-label="Cari header card">
+			<label class="cred-per-page" for="hero_cards_per_page">
+				<span>Tampilkan</span>
+				<select id="hero_cards_per_page">
+					<option value="5">5</option>
+					<option value="10" selected>10</option>
+					<option value="25">25</option>
+					<option value="50">50</option>
+				</select>
+				<span>baris</span>
+			</label>
+		</div>
+		<div class="cred-table-wrap">
+			<table class="cred-table" id="hero_cards_table" style="min-width:860px;">
+				<thead>
+					<tr>
+						<th style="width:70px;">Urut</th>
+						<th style="width:140px;">Tipe</th>
+						<th style="min-width:220px;">Judul &amp; Caption</th>
+						<th style="min-width:260px;">Konten &amp; Alt</th>
+						<th style="width:190px;">Aksi</th>
+					</tr>
+				</thead>
+				<tbody id="hero-card-list">
+					<?php foreach ($heroCards as $heroIdx => $heroCard): ?>
+					<?php
+					$isLockedCard = !empty($heroCard['locked']) || (($heroCard['type'] ?? '') === 'default');
+					$hType = (string) ($heroCard['type'] ?? 'image');
+					$hTitle = (string) ($heroCard['title'] ?? '');
+					$hCaption = (string) ($heroCard['caption'] ?? '');
+					$hSearch = strtolower(trim($hType . ' ' . $hTitle . ' ' . $hCaption . ($isLockedCard ? ' bawaan terkunci' : '')));
+					?>
+					<tr class="hero-card-item cred-data-row" data-locked="<?php echo $isLockedCard ? '1' : '0'; ?>" data-search="<?php echo htmlspecialchars($hSearch, ENT_QUOTES, 'UTF-8'); ?>">
+						<td>
+							<input type="hidden" name="hero_card_locked[]" value="<?php echo $isLockedCard ? '1' : '0'; ?>">
+							<strong class="hero-card-index cred-row-num" style="font-size:12px; color:var(--muted);">Kartu <?php echo $heroIdx + 1; ?></strong>
+						</td>
+						<td>
+							<?php if ($isLockedCard): ?>
+								<input type="hidden" name="hero_card_type[]" value="default">
+								<span class="cred-badge cred-badge--muted">Bawaan (Terkunci)</span>
+							<?php else: ?>
+								<select name="hero_card_type[]" style="width:100%; padding:8px 10px; border-radius:8px; border:1px solid rgba(148,163,184,0.3); background: rgba(15,23,42,0.4); color: var(--text);">
+									<option value="image" <?php echo ($hType === 'image') ? 'selected' : ''; ?>>Image</option>
+									<option value="embed" <?php echo ($hType === 'embed') ? 'selected' : ''; ?>>HTML Embed</option>
+								</select>
+							<?php endif; ?>
+						</td>
+						<td>
+							<?php if ($isLockedCard): ?>
+								<input type="hidden" name="hero_card_title[]" value="<?php echo htmlspecialchars($hTitle, ENT_QUOTES, 'UTF-8'); ?>">
+								<input type="hidden" name="hero_card_caption[]" value="<?php echo htmlspecialchars($hCaption, ENT_QUOTES, 'UTF-8'); ?>">
+								<div style="font-weight:600;">Ringkasan Utama UKMI</div>
+								<div class="muted-text" style="font-size:12px;">Posisi bisa diatur, tetapi kartunya tidak bisa dihapus.</div>
+							<?php else: ?>
+								<input type="text" name="hero_card_title[]" value="<?php echo htmlspecialchars($hTitle, ENT_QUOTES, 'UTF-8'); ?>" style="width:100%; padding:8px 10px; border-radius:8px; border:1px solid rgba(148,163,184,0.3); background: rgba(15,23,42,0.4); color: var(--text); margin-bottom:6px;" placeholder="Judul kartu">
+								<textarea name="hero_card_caption[]" style="width:100%; min-height:60px; padding:8px 10px; border-radius:8px; border:1px solid rgba(148,163,184,0.3); background: rgba(15,23,42,0.4); color: var(--text); resize: vertical;" placeholder="Keterangan singkat"><?php echo htmlspecialchars($hCaption, ENT_QUOTES, 'UTF-8'); ?></textarea>
+							<?php endif; ?>
+						</td>
+						<td>
+							<?php if ($isLockedCard): ?>
+								<input type="hidden" name="hero_card_content[]" value="__default__">
+								<input type="hidden" name="hero_card_alt[]" value="">
+								<span class="muted-text" style="font-size:12px;">Konten bawaan sistem</span>
+							<?php else: ?>
+								<input type="file" class="hero-image-file" accept="image/*" style="margin-bottom:6px; font-size:12px;">
+								<textarea name="hero_card_content[]" style="width:100%; min-height:76px; padding:8px 10px; border-radius:8px; border:1px solid rgba(148,163,184,0.3); background: rgba(15,23,42,0.4); color: var(--text); resize: vertical; font-family: 'SFMono-Regular', Consolas, monospace; margin-bottom:6px;" placeholder="URL gambar atau HTML embed"><?php echo htmlspecialchars($heroCard['content'] ?? '', ENT_QUOTES, 'UTF-8'); ?></textarea>
+								<input type="text" name="hero_card_alt[]" value="<?php echo htmlspecialchars($heroCard['alt'] ?? '', ENT_QUOTES, 'UTF-8'); ?>" style="width:100%; padding:8px 10px; border-radius:8px; border:1px solid rgba(148,163,184,0.3); background: rgba(15,23,42,0.4); color: var(--text);" placeholder="Alt gambar jika tipe image">
+							<?php endif; ?>
+						</td>
+						<td>
+							<div class="cred-actions">
+								<button type="button" class="move-hero-card-up btn-secondary">Naik</button>
+								<button type="button" class="move-hero-card-down btn-secondary">Turun</button>
+								<?php if (!$isLockedCard): ?>
+									<button type="button" class="remove-hero-card btn-danger-outline">Hapus</button>
+								<?php endif; ?>
+							</div>
+						</td>
+					</tr>
+					<?php endforeach; ?>
+					<tr id="hero_cards_empty" style="display:none;">
+						<td colspan="5" class="muted-text" style="text-align:center; padding:16px;">Tidak ada kartu yang cocok dengan pencarian.</td>
+					</tr>
+				</tbody>
+			</table>
+		</div>
+		<div id="hero_cards_pagination" class="cred-pagination">
+			<span class="muted-text" id="hero_cards_page_info" style="font-size:12px;"></span>
+			<div id="hero_cards_page_controls" class="cred-page-controls">
+				<button type="button" id="hero_cards_prev" class="btn-secondary cred-page-btn">Sebelumnya</button>
+				<span id="hero_cards_page_numbers" class="cred-page-controls"></span>
+				<button type="button" id="hero_cards_next" class="btn-secondary cred-page-btn">Berikutnya</button>
 			</div>
-			<?php endforeach; ?>
 		</div>
 		<div class="inline-actions" style="margin-top: 6px;">
 			<button type="button" id="add-hero-card" style="background: rgba(255,255,255,0.08); color: var(--text); box-shadow: none; border: 1px solid rgba(148,163,184,0.25);">Tambah kartu</button>
-			<button type="submit" name="save_hero_cards" value="1">Simpan header card presentation</button>
+			<button type="submit" name="save_hero_cards" value="1">Simpan</button>
 		</div>
 		<p class="muted-text" style="margin:4px 0 0;">Jenis Image memakai URL gambar atau pilih file untuk diunggah (auto compress <=1MB). Jenis Embed menerima HTML embed seperti iframe, Instagram embed, atau video player.</p>
 	</form>
+</div>
+
+<!-- Modal Tambah Header Card -->
+<div id="hero_card_add_modal" class="cred-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="hero_add_modal_title" aria-hidden="true">
+	<div class="cred-modal">
+		<div class="cred-modal-head">
+			<h3 id="hero_add_modal_title">Tambah Header Card</h3>
+		</div>
+		<form class="stack-sm" id="hero_card_add_form">
+			<div>
+				<label for="modal_hero_type">Tipe</label>
+				<select id="modal_hero_type" style="width:100%;">
+					<option value="image">Image</option>
+					<option value="embed">HTML Embed</option>
+				</select>
+			</div>
+			<div>
+				<label for="modal_hero_title">Judul</label>
+				<input type="text" id="modal_hero_title" placeholder="Judul kartu">
+			</div>
+			<div>
+				<label for="modal_hero_caption">Caption</label>
+				<textarea id="modal_hero_caption" rows="2" placeholder="Keterangan singkat"></textarea>
+			</div>
+			<div>
+				<label for="modal_hero_content">Content (URL gambar atau HTML embed)</label>
+				<input type="file" id="modal_hero_file" accept="image/*" style="margin-bottom:6px; font-size:12px;">
+				<textarea id="modal_hero_content" rows="3" placeholder="URL gambar atau HTML embed" style="font-family: 'SFMono-Regular', Consolas, monospace;"></textarea>
+			</div>
+			<div>
+				<label for="modal_hero_alt">Alt text</label>
+				<input type="text" id="modal_hero_alt" placeholder="Alt gambar jika tipe image">
+			</div>
+			<div class="inline-actions" style="margin-top:12px; justify-content:flex-end;">
+				<button type="button" class="btn-secondary" onclick="window.ukmiCloseCredModal && window.ukmiCloseCredModal('hero_card_add_modal')" style="width:auto;">Batal</button>
+				<button type="submit" style="width:auto;">Simpan</button>
+			</div>
+		</form>
+	</div>
 </div>
 <script>
 (function () {
@@ -170,29 +268,34 @@ if (($adminComponentMode ?? '') === 'handle') {
 
 	function heroCardTemplate(type = 'image', title = '', caption = '', content = '', alt = '') {
 		return `
-			<div class="hero-card-item" data-locked="0" style="border:1px solid rgba(148,163,184,0.25); padding:10px; border-radius:10px; background: rgba(255,255,255,0.02);">
-				<input type="hidden" name="hero_card_locked[]" value="0">
-				<label class="hero-card-index" style="display:block; font-size:13px; color: var(--muted); margin-bottom:4px;">Kartu</label>
-				<label style="display:block; font-size:13px; color: var(--muted); margin:0 0 4px;">Tipe</label>
-				<select name="hero_card_type[]" style="width:30%; padding:10px 12px; border-radius:10px; border:1px solid rgba(148,163,184,0.3); background: rgba(15,23,42,0.4); color: var(--text);">
-					<option value="image" ${type === 'image' ? 'selected' : ''}>Image</option>
-					<option value="embed" ${type === 'embed' ? 'selected' : ''}>HTML Embed</option>
-				</select>
-				<label style="display:block; font-size:13px; color: var(--muted); margin:8px 0 4px;">Judul</label>
-				<input type="text" name="hero_card_title[]" value="${escapeHtml(title)}" style="width:100%; padding:10px 12px; border-radius:10px; border:1px solid rgba(148,163,184,0.3); background: rgba(15,23,42,0.4); color: var(--text);" placeholder="Judul kartu">
-				<label style="display:block; font-size:13px; color: var(--muted); margin:8px 0 4px;">Caption</label>
-				<textarea name="hero_card_caption[]" style="width:100%; min-height:72px; padding:10px 12px; border-radius:10px; border:1px solid rgba(148,163,184,0.3); background: rgba(15,23,42,0.4); color: var(--text); resize: vertical;" placeholder="Keterangan singkat">${escapeHtml(caption)}</textarea>
-				<label style="display:block; font-size:13px; color: var(--muted); margin:8px 0 4px;">Content</label>
-				<input type="file" class="hero-image-file" accept="image/*" style="margin-top:6px;">
-				<textarea name="hero_card_content[]" style="width:100%; min-height:120px; padding:10px 12px; border-radius:10px; border:1px solid rgba(148,163,184,0.3); background: rgba(15,23,42,0.4); color: var(--text); resize: vertical; font-family: 'SFMono-Regular', Consolas, monospace;" placeholder="URL gambar atau HTML embed">${escapeHtml(content)}</textarea>
-				<label style="display:block; font-size:13px; color: var(--muted); margin:8px 0 4px;">Alt text</label>
-				<input type="text" name="hero_card_alt[]" value="${escapeHtml(alt)}" style="width:100%; padding:10px 12px; border-radius:10px; border:1px solid rgba(148,163,184,0.3); background: rgba(15,23,42,0.4); color: var(--text);" placeholder="Alt gambar jika tipe image">
-				<div style="display:flex; gap:6px; justify-content:flex-end; margin-top:6px;">
-					<button type="button" class="move-hero-card-up" style="background: rgba(255,255,255,0.08); color: var(--text); box-shadow: none; border: 1px solid rgba(148,163,184,0.25); min-width:70px;">Naik</button>
-					<button type="button" class="move-hero-card-down" style="background: rgba(255,255,255,0.08); color: var(--text); box-shadow: none; border: 1px solid rgba(148,163,184,0.25); min-width:70px;">Turun</button>
-					<button type="button" class="remove-hero-card btn-danger-outline" style="min-width:70px;">Hapus</button>
-				</div>
-			</div>`;
+			<tr class="hero-card-item cred-data-row" data-locked="0" data-search="${escapeHtml((type + ' ' + title + ' ' + caption).toLowerCase())}">
+				<td>
+					<input type="hidden" name="hero_card_locked[]" value="0">
+					<strong class="hero-card-index cred-row-num" style="font-size:12px; color:var(--muted);">Kartu</strong>
+				</td>
+				<td>
+					<select name="hero_card_type[]" style="width:100%; padding:8px 10px; border-radius:8px; border:1px solid rgba(148,163,184,0.3); background: rgba(15,23,42,0.4); color: var(--text);">
+						<option value="image" ${type === 'image' ? 'selected' : ''}>Image</option>
+						<option value="embed" ${type === 'embed' ? 'selected' : ''}>HTML Embed</option>
+					</select>
+				</td>
+				<td>
+					<input type="text" name="hero_card_title[]" value="${escapeHtml(title)}" style="width:100%; padding:8px 10px; border-radius:8px; border:1px solid rgba(148,163,184,0.3); background: rgba(15,23,42,0.4); color: var(--text); margin-bottom:6px;" placeholder="Judul kartu">
+					<textarea name="hero_card_caption[]" style="width:100%; min-height:60px; padding:8px 10px; border-radius:8px; border:1px solid rgba(148,163,184,0.3); background: rgba(15,23,42,0.4); color: var(--text); resize: vertical;" placeholder="Keterangan singkat">${escapeHtml(caption)}</textarea>
+				</td>
+				<td>
+					<input type="file" class="hero-image-file" accept="image/*" style="margin-bottom:6px; font-size:12px;">
+					<textarea name="hero_card_content[]" style="width:100%; min-height:76px; padding:8px 10px; border-radius:8px; border:1px solid rgba(148,163,184,0.3); background: rgba(15,23,42,0.4); color: var(--text); resize: vertical; font-family: 'SFMono-Regular', Consolas, monospace; margin-bottom:6px;" placeholder="URL gambar atau HTML embed">${escapeHtml(content)}</textarea>
+					<input type="text" name="hero_card_alt[]" value="${escapeHtml(alt)}" style="width:100%; padding:8px 10px; border-radius:8px; border:1px solid rgba(148,163,184,0.3); background: rgba(15,23,42,0.4); color: var(--text);" placeholder="Alt gambar jika tipe image">
+				</td>
+				<td>
+					<div class="cred-actions">
+						<button type="button" class="move-hero-card-up btn-secondary">Naik</button>
+						<button type="button" class="move-hero-card-down btn-secondary">Turun</button>
+						<button type="button" class="remove-hero-card btn-danger-outline">Hapus</button>
+					</div>
+				</td>
+			</tr>`;
 	}
 	function updateHeroMoveButtons() {
 		const items = Array.from(heroCardList.querySelectorAll('.hero-card-item'));
@@ -268,15 +371,49 @@ if (($adminComponentMode ?? '') === 'handle') {
 			};
 		});
 	}
+	function animateSwapRows(rowA, rowB, mutateFn) {
+		if (!rowA || !rowB) {
+			mutateFn();
+			return;
+		}
+		if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+			mutateFn();
+			return;
+		}
+		if (typeof document.startViewTransition === 'function') {
+			rowA.style.viewTransitionName = 'hero-swap-a';
+			rowB.style.viewTransitionName = 'hero-swap-b';
+			const vt = document.startViewTransition(() => {
+				mutateFn();
+			});
+			Promise.resolve(vt.finished).finally(() => {
+				rowA.style.viewTransitionName = '';
+				rowB.style.viewTransitionName = '';
+			});
+			return;
+		}
+		const firstA = rowA.getBoundingClientRect().top;
+		const firstB = rowB.getBoundingClientRect().top;
+		mutateFn();
+		const deltaA = firstA - rowA.getBoundingClientRect().top;
+		const deltaB = firstB - rowB.getBoundingClientRect().top;
+		const animOpts = { duration: 240, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' };
+		if (typeof rowA.animate === 'function') {
+			rowA.animate([{ transform: 'translateY(' + deltaA + 'px)' }, { transform: 'translateY(0)' }], animOpts);
+			rowB.animate([{ transform: 'translateY(' + deltaB + 'px)' }, { transform: 'translateY(0)' }], animOpts);
+		}
+	}
 	function attachHeroCardMoveHandlers() {
 		heroCardList.querySelectorAll('.move-hero-card-up').forEach((btn) => {
 			btn.onclick = () => {
 				const item = btn.closest('.hero-card-item');
 				if (!item) return;
 				const prev = item.previousElementSibling;
-				if (!prev) return;
-				heroCardList.insertBefore(item, prev);
-				renumberHeroCards();
+				if (!prev || !prev.classList.contains('hero-card-item')) return;
+				animateSwapRows(item, prev, () => {
+					heroCardList.insertBefore(item, prev);
+					renumberHeroCards();
+				});
 			};
 		});
 		heroCardList.querySelectorAll('.move-hero-card-down').forEach((btn) => {
@@ -284,27 +421,103 @@ if (($adminComponentMode ?? '') === 'handle') {
 				const item = btn.closest('.hero-card-item');
 				if (!item) return;
 				const next = item.nextElementSibling;
-				if (!next) return;
-				heroCardList.insertBefore(next, item);
-				renumberHeroCards();
+				if (!next || !next.classList.contains('hero-card-item')) return;
+				animateSwapRows(item, next, () => {
+					heroCardList.insertBefore(next, item);
+					renumberHeroCards();
+				});
 			};
 		});
 	}
 	addHeroCard?.addEventListener('click', () => {
-		const wrapper = document.createElement('div');
-		wrapper.innerHTML = heroCardTemplate();
-		heroCardList.appendChild(wrapper.firstElementChild);
-		renumberHeroCards();
-		attachHeroCardRemoveHandlers();
-		attachHeroCardMoveHandlers();
-		attachHeroImageFileHandlers();
-		attachHeroTypeChangeHandlers();
+		if (window.ukmiOpenCredModal) {
+			window.ukmiOpenCredModal('hero_card_add_modal');
+		}
 	});
+
+	const heroAddForm = document.getElementById('hero_card_add_form');
+	const modalHeroType = document.getElementById('modal_hero_type');
+	const modalHeroFile = document.getElementById('modal_hero_file');
+	const modalHeroContent = document.getElementById('modal_hero_content');
+	if (modalHeroType && modalHeroFile) {
+		modalHeroType.addEventListener('change', () => {
+			modalHeroFile.style.display = modalHeroType.value === 'embed' ? 'none' : '';
+		});
+	}
+	if (modalHeroFile && modalHeroContent) {
+		modalHeroFile.addEventListener('change', async (e) => {
+			const file = e?.target?.files?.[0];
+			if (!file) return;
+			if (!file.type || !file.type.startsWith('image/')) {
+				uiAlert('File harus berupa gambar.');
+				e.target.value = '';
+				return;
+			}
+			try {
+				const dataUrl = await compressImage(file);
+				if (dataUrlBytes(dataUrl) > MAX_IMAGE_BYTES) {
+					uiAlert('Gambar masih di atas 1MB setelah kompres. Pilih file yang lebih kecil.');
+				} else {
+					modalHeroContent.value = dataUrl;
+				}
+			} catch (_) {
+				uiAlert('Gagal memproses gambar.');
+			}
+			e.target.value = '';
+		});
+	}
+	if (heroAddForm) {
+		heroAddForm.addEventListener('submit', (e) => {
+			e.preventDefault();
+			const wrapper = document.createElement('tbody');
+			wrapper.innerHTML = heroCardTemplate(
+				modalHeroType ? modalHeroType.value : 'image',
+				document.getElementById('modal_hero_title')?.value || '',
+				document.getElementById('modal_hero_caption')?.value || '',
+				modalHeroContent ? modalHeroContent.value : '',
+				document.getElementById('modal_hero_alt')?.value || ''
+			);
+			heroCardList.appendChild(wrapper.firstElementChild);
+			renumberHeroCards();
+			attachHeroCardRemoveHandlers();
+			attachHeroCardMoveHandlers();
+			attachHeroImageFileHandlers();
+			attachHeroTypeChangeHandlers();
+			if (window.ukmiCloseCredModal) window.ukmiCloseCredModal('hero_card_add_modal');
+			const mainForm = document.getElementById('hero-cards-form');
+			if (mainForm) {
+				const hiddenSave = document.createElement('input');
+				hiddenSave.type = 'hidden';
+				hiddenSave.name = 'save_hero_cards';
+				hiddenSave.value = '1';
+				mainForm.appendChild(hiddenSave);
+				if (typeof mainForm.requestSubmit === 'function') mainForm.requestSubmit(); else mainForm.submit();
+			}
+		});
+	}
 
 	attachHeroCardRemoveHandlers();
 	attachHeroCardMoveHandlers();
 	renumberHeroCards();
 	attachHeroImageFileHandlers();
 	attachHeroTypeChangeHandlers();
+
+	document.addEventListener('DOMContentLoaded', function () {
+		if (window.ukmiInitAdminTable) {
+			window.ukmiInitAdminTable({
+				tableId: 'hero_cards_table',
+				searchId: 'hero_cards_search',
+				perPageId: 'hero_cards_per_page',
+				emptyRowId: 'hero_cards_empty',
+				paginationId: 'hero_cards_pagination',
+				pageInfoId: 'hero_cards_page_info',
+				pageControlsId: 'hero_cards_page_controls',
+				pageNumbersId: 'hero_cards_page_numbers',
+				prevId: 'hero_cards_prev',
+				nextId: 'hero_cards_next',
+				itemLabel: 'kartu'
+			});
+		}
+	});
 })();
 </script>

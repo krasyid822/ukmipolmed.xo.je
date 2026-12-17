@@ -195,15 +195,19 @@ $docDefaults = $defaults['docs'];
 $docs = [];
 foreach ($config['docs'] as $item) {
 	if (!is_array($item)) continue;
-	$docs[] = [
+	$docItem = [
 		'tag' => trim((string) ($item['tag'] ?? 'Dokumentasi')) ?: 'Dokumentasi',
 		'title' => trim((string) ($item['title'] ?? '')) ?: 'Judul dokumentasi',
 		'description' => trim((string) ($item['description'] ?? '')) ?: 'Deskripsi dokumentasi.',
 		'url' => trim((string) ($item['url'] ?? '')) ?: '#',
 		'thumb' => trim((string) ($item['thumb'] ?? '')),
 	];
+	if (!empty($item['is_default'])) {
+		$docItem['is_default'] = 1;
+	}
+	$docs[] = $docItem;
 }
-if (empty($docs)) {
+if (empty($docs) && empty($config['docs_archive'])) {
 	$docs = $docDefaults;
 }
 
@@ -597,7 +601,15 @@ if ($csrfOk && isset($_POST['user'], $_POST['key'])) {
 		$_SESSION['session_version'] = $sessionVersion;
 		$_SESSION['role'] = 'writer';
 		$_SESSION['author_id'] = $writer['id'] ?? '';
-		header('Location: /penulis-panel');
+		$canWrite = author_can_write($writer);
+		$canAppstore = author_can_appstore($writer);
+		if ($canWrite && !$canAppstore) {
+			header('Location: /menulis');
+		} elseif (!$canWrite && $canAppstore) {
+			header('Location: /upload-aplikasi');
+		} else {
+			header('Location: /login');
+		}
 		exit;
 	}
 	foreach (['ikhwan', 'akhwat'] as $__mScope) {
@@ -627,45 +639,68 @@ if ($csrfOk && isset($_POST['user'], $_POST['key'])) {
 $loggedIn = !empty($_SESSION['admin_logged_in']) && (($_SESSION['session_version'] ?? 0) === $sessionVersion);
 $currentRole = $loggedIn ? ($_SESSION['role'] ?? 'admin') : '';
 $currentAuthorId = $loggedIn && $currentRole === 'writer' ? ($_SESSION['author_id'] ?? '') : '';
+$isLoginPortalRoute = (bool) preg_match('#^/login/?$#', (string) (parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/'));
 
-if ($loggedIn && $currentRole === 'writer') {
-	header('Location: /penulis-panel');
+if ($loggedIn && !$isLoginPortalRoute && $currentRole === 'writer') {
+	$wAcc = authors_find_by_id($currentAuthorId);
+	if (is_array($wAcc)) {
+		if (author_can_write($wAcc) && !author_can_appstore($wAcc)) {
+			header('Location: /menulis');
+			exit;
+		}
+		if (!author_can_write($wAcc) && author_can_appstore($wAcc)) {
+			header('Location: /upload-aplikasi');
+			exit;
+		}
+	}
+	header('Location: /login');
 	exit;
 }
 
-if ($loggedIn && in_array($currentRole, ['mentoring_ikhwan', 'mentoring_akhwat'], true)) {
+if ($loggedIn && !$isLoginPortalRoute && in_array($currentRole, ['mentoring_ikhwan', 'mentoring_akhwat'], true)) {
 	header('Location: ' . admin_mentoring_master_url($projectRoot));
 	exit;
 }
 
-$divisionUnlocked = false;
-if (!empty($_SESSION['division_unlocked'])) {
-	$divisionUnlocked = true;
-	unset($_SESSION['division_unlocked']);
+$highAccessKeys = [
+	'division_unlocked' => 'divisionUnlocked',
+	'insights_unlocked' => 'insightsUnlocked',
+	'credential_unlocked' => 'credentialUnlocked',
+	'regulation_docs_unlocked' => 'regulationDocsUnlocked',
+	'kotak_saran_unlocked' => 'kotakSaranUnlocked',
+];
+
+if ($loggedIn && $csrfOk && isset($_POST['lock_high_access'])) {
+	$lockKey = trim((string) $_POST['lock_high_access']);
+	if (isset($highAccessKeys[$lockKey])) {
+		unset($_SESSION[$lockKey]);
+		$message = 'Mode akses tinggi dikunci.';
+	} elseif ($lockKey === 'all') {
+		foreach ($highAccessKeys as $k => $_varName) {
+			unset($_SESSION[$k]);
+		}
+		$message = 'Semua mode akses tinggi dikunci.';
+	}
 }
 
-$insightsUnlocked = false;
-if (!empty($_SESSION['insights_unlocked'])) {
-	$insightsUnlocked = true;
-	unset($_SESSION['insights_unlocked']);
-}
-
-$credentialUnlocked = false;
-if (!empty($_SESSION['credential_unlocked'])) {
-	$credentialUnlocked = true;
-	unset($_SESSION['credential_unlocked']);
-}
-
-$regulationDocsUnlocked = false;
-if (!empty($_SESSION['regulation_docs_unlocked'])) {
-	$regulationDocsUnlocked = true;
-	unset($_SESSION['regulation_docs_unlocked']);
-}
-
-$kotakSaranUnlocked = false;
-if (!empty($_SESSION['kotak_saran_unlocked'])) {
-	$kotakSaranUnlocked = true;
-	unset($_SESSION['kotak_saran_unlocked']);
+$highAccessMaxReloads = 3;
+$isGetReload = (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET');
+foreach ($highAccessKeys as $sKey => $flagName) {
+	if (empty($_SESSION[$sKey])) {
+		$$flagName = false;
+		continue;
+	}
+	$rem = ($_SESSION[$sKey] === true) ? $highAccessMaxReloads : (int) $_SESSION[$sKey];
+	if ($isGetReload) {
+		$rem--;
+		if ($rem <= 0) {
+			unset($_SESSION[$sKey]);
+			$$flagName = false;
+			continue;
+		}
+		$_SESSION[$sKey] = $rem;
+	}
+	$$flagName = true;
 }
 
 if (!empty($_SESSION['admin_logged_in']) && !$loggedIn) {

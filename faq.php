@@ -391,6 +391,7 @@ $faqLogoUrl = rtrim($indexUrl, '/') . '/logo-ukmi.png';
         <div class="topbar">
             <a href="/">Kembali ke beranda</a>
             <a href="/faq/kotak-saran">Kotak Saran</a>
+            <a href="https://docs.ukmipolmed.my.id" target="_blank" rel="noopener">Docs</a>
             <a href="/blog">Buka blog</a>
         </div>
 
@@ -401,6 +402,7 @@ $faqLogoUrl = rtrim($indexUrl, '/') . '/logo-ukmi.png';
                 <p style="margin-top:-6px; color: var(--muted);">Pilih pertanyaan di bawah untuk melihat jawaban, atau cari kata kunci tertentu.</p>
                 <button type="button" id="open-regulation-docs-btn" class="faq-docs-trigger">DOKUMEN TATA KELOLA (<?php echo count($regulationDocs); ?>)</button>
                 <a href="/faq/kotak-saran" class="faq-docs-trigger" style="display:block; text-align:center; text-decoration:none; margin-top:8px;">KOTAK SARAN &amp; USULAN</a>
+                <a href="https://docs.ukmipolmed.my.id" target="_blank" rel="noopener" class="faq-docs-trigger" style="display:block; text-align:center; text-decoration:none; margin-top:8px;">PANDUAN &amp; DOKUMENTASI (DOCS)</a>
                 <input id="faq-search" class="search" type="search" placeholder="Cari pertanyaan atau jawaban..." autocomplete="off">
                 <div class="faq-nav" id="faq-nav" aria-label="Daftar pertanyaan FAQ">
                     <?php foreach ($faqItems as $item): ?>

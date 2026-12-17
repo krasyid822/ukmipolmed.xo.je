@@ -308,6 +308,8 @@ Storage::savePointer('laporan', [
     'nama_tim' => $namaTim,
     'mentor' => (string)($reportPayload['mentor'] ?? ''),
     'tanggal' => $tanggal,
+    'jam_mulai' => $jamMulai,
+    'jam_selesai' => $jamSelesai,
     'tempat' => $tempat,
     'tema' => $tema,
     'hadir_count' => count($reportPayload['hadir'] ?? []),

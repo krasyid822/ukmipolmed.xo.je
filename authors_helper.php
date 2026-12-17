@@ -45,6 +45,72 @@ function authors_save($data)
     return store_save_json(authors_path(), $data);
 }
 
+function author_can_write(array $author): bool
+{
+    return (bool) ($author['allow_write'] ?? true);
+}
+
+function author_can_appstore(array $author): bool
+{
+    return (bool) ($author['allow_appstore'] ?? false);
+}
+
+/**
+ * Sinkronkan daftar akun yang diizinkan mengakses AppStore ke
+ * /terpadu/data-gateway.php (ukmipolmed/terpadu/tools/appstore/accounts.json).
+ */
+function authors_sync_appstore_accounts(array $authorsData): bool
+{
+    $gatewayFile = __DIR__ . '/terpadu/data-gateway.php';
+    if (!is_file($gatewayFile)) {
+        return false;
+    }
+    try {
+        require_once $gatewayFile;
+        $s3Config = [];
+        $s3ConfigPath = __DIR__ . '/s3_config.php';
+        if (is_file($s3ConfigPath)) {
+            $loaded = @include $s3ConfigPath;
+            if (is_array($loaded)) {
+                $s3Config = $loaded;
+            }
+        }
+        $gw = \Terpadu\DataGateway::forSubproject('tools/appstore', $s3Config);
+        $accounts = [];
+        $now = date('c');
+        foreach (($authorsData['authors'] ?? []) as $a) {
+            if (!is_array($a) || !author_can_appstore($a)) {
+                continue;
+            }
+            $uname = (string) ($a['username'] ?? '');
+            if ($uname === '') {
+                continue;
+            }
+            $accounts[] = [
+                'id' => (string) ($a['id'] ?? ''),
+                'username' => $uname,
+                'store_name' => (string) (($a['pen_name'] ?? '') !== '' ? $a['pen_name'] : $uname),
+                'password_hash' => (string) ($a['password_hash'] ?? ''),
+                'status' => (string) ($a['status'] ?? 'active'),
+                'created_at' => (string) ($a['created_at'] ?? $now),
+                'updated_at' => (string) ($a['updated_at'] ?? $now),
+            ];
+        }
+        $payload = json_encode([
+            'updated_at' => $now,
+            'accounts' => $accounts,
+        ], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        if ($payload === false) {
+            return false;
+        }
+        $gw->ensureIsolatedFolder();
+        return $gw->putObject('accounts.json', $payload, 'application/json');
+    } catch (\Throwable $e) {
+        error_log('[authors_sync_appstore_accounts] ' . $e->getMessage());
+        return false;
+    }
+}
+
 function authors_find_by_username($username)
 {
     $data = authors_load();

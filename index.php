@@ -139,7 +139,7 @@ $divisionNames = array_map(fn($d) => $d['name'], $divisions);
 $divisionYearStart = (int) date('Y');
 $divisionYearLabel = $divisionYearStart . '-' . ($divisionYearStart + 1);
 $docs = $docDefaults;
-if (isset($config) && is_array($config) && !empty($config['docs']) && is_array($config['docs'])) {
+if (isset($config) && is_array($config) && array_key_exists('docs', $config) && is_array($config['docs'])) {
     $tmpDocs = [];
     foreach ($config['docs'] as $item) {
         if (!is_array($item)) continue;
@@ -156,7 +156,7 @@ if (isset($config) && is_array($config) && !empty($config['docs']) && is_array($
         ];
         if (count($tmpDocs) >= 10) break;
     }
-    if (!empty($tmpDocs)) {
+    if (!empty($tmpDocs) || !empty($config['docs_archive'])) {
         $docs = $tmpDocs;
     }
 }

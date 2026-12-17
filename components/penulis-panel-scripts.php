@@ -17,7 +17,7 @@
     return btoa(bin);
   }
   function setupForm(form) {
-    if (form.__excelBound) return;
+    if (!form || form.__excelBound) return;
     form.__excelBound = true;
     var inp = form.querySelector('.a_xlsx') || form.querySelector('.pa_xlsx');
     var keyHid = form.querySelector('.a_key_cells') || form.querySelector('.pa_key_cells');
@@ -27,7 +27,7 @@
     inp.addEventListener('change', async function (e) {
       var f = e.target.files && e.target.files[0];
       if (!f) return;
-      if (typeof ExcelJS === 'undefined') { uiAlert('Library ExcelJS belum termuat. Muat ulang halaman.'); return; }
+      if (typeof ExcelJS === 'undefined') { if (window.uiAlert) uiAlert('Library ExcelJS belum termuat. Muat ulang halaman.'); return; }
       try {
         var wb = new ExcelJS.Workbook();
         await wb.xlsx.load(await f.arrayBuffer());
@@ -55,91 +55,97 @@
         if (cleanHid) cleanHid.value = ab2b64(buf);
         if (prev) {
           prev.innerHTML = keys.length
-            ? '<div class="muted" style="font-size:12px;">Terdeteksi ' + keys.length + ' sel kunci (hitam): ' + keys.map(function (k) { return k.addr; }).join(', ') + '</div>'
-            : '<div class="muted" style="font-size:12px;">Tidak ada sel berwarna HITAM. Beri fill hitam pada sel kunci, lalu pilih file lagi.</div>';
+            ? '<div class="muted muted-text" style="font-size:12px;">Terdeteksi ' + keys.length + ' sel kunci (hitam): ' + keys.map(function (k) { return k.addr; }).join(', ') + '</div>'
+            : '<div class="muted muted-text" style="font-size:12px;">Tidak ada sel berwarna HITAM. Beri fill hitam pada sel kunci, lalu pilih file lagi.</div>';
         }
-        if (!keys.length) uiAlert('Tidak ada sel berwarna HITAM (kunci). Beri fill hitam pada sel jawaban.');
-      } catch (err) { uiAlert('Gagal membaca Excel: ' + err); }
+        if (!keys.length && window.uiAlert) uiAlert('Tidak ada sel berwarna HITAM (kunci). Beri fill hitam pada sel jawaban.');
+      } catch (err) { if (window.uiAlert) uiAlert('Gagal membaca Excel: ' + err); }
     });
   }
+  window.ukmiSetupExcelKeyForm = setupForm;
+  <?php if (empty($blogEditorExtrasOnly)): ?>
   document.querySelectorAll('.assess-form').forEach(setupForm);
   var paInput = document.querySelector('.pa_xlsx');
   if (paInput) { var pf = paInput.closest('form'); if (pf) setupForm(pf); }
+  <?php endif; ?>
 })();
 </script>
 <script>
-(function () {
-  var bodyHid = document.getElementById('body');
-  var bodyInfo = document.getElementById('body_info');
-  function setBody(v) { if (bodyHid) bodyHid.value = v; if (bodyInfo) bodyInfo.textContent = v ? ('Konten: ' + v.length + ' karakter (Markdown)') : ''; }
-  function validMd(t) { if (!t || !t.trim()) return false; if (/^data:/i.test(t.trim())) return false; if (/<script/i.test(t)) return false; return true; }
-  var bf = document.getElementById('body_md_file');
-  if (bf) bf.addEventListener('change', function (e) {
-    var f = e.target.files && e.target.files[0]; if (!f) return;
-    var name = (f.name || '').toLowerCase();
-    if (/\.docx$/.test(name)) {
-      if (typeof mammoth === 'undefined' || typeof TurndownService === 'undefined') { uiAlert('Library konversi docx belum termuat.'); e.target.value = ''; return; }
-      var fr = new FileReader();
-      fr.onload = function () {
-        mammoth.convertToHtml({ arrayBuffer: fr.result }).then(function (res) {
-          var html = res.value || '';
-          try {
-            var doc = new DOMParser().parseFromString(html, 'text/html');
-            doc.querySelectorAll('table').forEach(function (tbl) {
-              tbl.querySelectorAll('td,th').forEach(function (cell) {
-                var h = cell.innerHTML;
-                h = h.replace(/<br\s*\/?>/gi, ' ');
-                h = h.replace(/<\/(p|div|li|h[1-6])>/gi, ' ');
-                h = h.replace(/<(p|div|li|h[1-6])[^>]*>/gi, ' ');
-                h = h.replace(/[ \t\f\v]+/g, ' ').replace(/\s*\n\s*/g, ' ').trim();
-                cell.innerHTML = h;
-              });
-              var allRows = Array.prototype.slice.call(tbl.querySelectorAll('tr')).filter(function (r) {
-                return r.querySelectorAll('td,th').length > 0;
-              });
-              if (!allRows.length) return;
-              var thead = doc.createElement('thead');
-              var htr = doc.createElement('tr');
-              allRows[0].querySelectorAll('td,th').forEach(function (c) {
-                var th = doc.createElement('th');
-                th.innerHTML = c.innerHTML;
-                htr.appendChild(th);
-              });
-              thead.appendChild(htr);
-              var tbody = doc.createElement('tbody');
-              allRows.slice(1).forEach(function (r) { tbody.appendChild(r); });
-              tbl.replaceChildren();
-              tbl.appendChild(thead);
-              tbl.appendChild(tbody);
-            });
-            html = doc.body.innerHTML;
-          } catch (e) {}
-          var td = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fenced', bulletListMarker: '-' });
-          if (typeof turndownPluginGfm !== 'undefined' && turndownPluginGfm && turndownPluginGfm.gfm) { td.use(turndownPluginGfm.gfm); }
-          var md = td.turndown(html);
-          md = md.replace(/<\/?(table|thead|tbody|tr|td|th)\b[^>]*>/gi, '');
-          md = md.replace(/\n{3,}/g, '\n\n').trim();
-          if (validMd(md)) setBody(md); else uiAlert('Hasil konversi .docx tidak valid.');
-        }).catch(function (err) { uiAlert('Gagal mengonversi .docx: ' + err); });
-      };
-      fr.readAsArrayBuffer(f);
-    } else {
-      var rd = new FileReader();
-      rd.onload = function () { var t = String(rd.result); if (validMd(t)) setBody(t); else uiAlert('Berkas bukan Markdown yang valid.'); };
-      rd.readAsText(f);
-    }
-    e.target.value = '';
-  });
-  var bp = document.getElementById('body_paste');
-  if (bp) bp.addEventListener('paste', function (e) {
-    var cd = e.clipboardData || window.clipboardData; var t = cd ? cd.getData('text') : '';
-    if (!t) return; e.preventDefault();
-    if (validMd(t)) { bp.value = ''; setBody(t); } else uiAlert('Clipboard tidak sesuai format Markdown.');
-  });
+window.ukmiInitBlogEditorExtras = function (cfg) {
+  cfg = cfg || {};
+  var bodyTA = document.getElementById(cfg.bodyId || 'body');
+  var bodyInfo = document.getElementById(cfg.bodyInfoId || 'body_info');
+  var bf = document.getElementById(cfg.mdFileId || 'body_md_file');
+  var pvBtn = document.getElementById(cfg.previewBtnId || 'md_preview_btn');
+  var pv = document.getElementById(cfg.previewId || 'md_preview');
+  var embedSel = cfg.embedSelector || 'textarea[name="embeds[]"]';
+  var gdriveIdSel = cfg.gdriveIdSelector || 'input[name="gdrive_id[]"]';
+  var gdriveViewSel = cfg.gdriveViewSelector || 'select[name="gdrive_view[]"]';
 
-  var pvBtn = document.getElementById('md_preview_btn');
-  var pv = document.getElementById('md_preview');
-  var bodyTA = document.getElementById('body');
+  if (cfg.paXlsxSelector && window.ukmiSetupExcelKeyForm) {
+    var paEl = document.querySelector(cfg.paXlsxSelector);
+    if (paEl) {
+      var pf = paEl.closest('form');
+      if (pf) window.ukmiSetupExcelKeyForm(pf);
+    }
+  }
+
+  function setBody(v) {
+    if (bodyTA) {
+      bodyTA.value = v;
+      bodyTA.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    if (bodyInfo) bodyInfo.textContent = v ? ('Konten: ' + v.length + ' karakter (Markdown)') : '';
+  }
+  function validMd(t) { if (!t || !t.trim()) return false; if (/^data:/i.test(t.trim())) return false; if (/<script/i.test(t)) return false; return true; }
+
+  if (bf && !bf.__bound) {
+    bf.__bound = true;
+    bf.addEventListener('change', function (e) {
+      var f = e.target.files && e.target.files[0]; if (!f) return;
+      var name = (f.name || '').toLowerCase();
+      if (/\.docx$/.test(name)) {
+        if (typeof mammoth === 'undefined' || typeof TurndownService === 'undefined') { if (window.uiAlert) uiAlert('Library konversi docx belum termuat.'); e.target.value = ''; return; }
+        var fr = new FileReader();
+        fr.onload = function () {
+          mammoth.convertToHtml({ arrayBuffer: fr.result }).then(function (res) {
+            var html = res.value || '';
+            try {
+              var doc = new DOMParser().parseFromString(html, 'text/html');
+              doc.querySelectorAll('table').forEach(function (tbl) {
+                tbl.querySelectorAll('td,th').forEach(function (cell) {
+                  var h = cell.innerHTML;
+                  h = h.replace(/<br\s*\/?>/gi, ' ').replace(/<\/(p|div|li|h[1-6])>/gi, ' ').replace(/<(p|div|li|h[1-6])[^>]*>/gi, ' ').replace(/[ \t\f\v]+/g, ' ').replace(/\s*\n\s*/g, ' ').trim();
+                  cell.innerHTML = h;
+                });
+                var allRows = Array.prototype.slice.call(tbl.querySelectorAll('tr')).filter(function (r) { return r.querySelectorAll('td,th').length > 0; });
+                if (!allRows.length) return;
+                var thead = doc.createElement('thead');
+                var htr = doc.createElement('tr');
+                allRows[0].querySelectorAll('td,th').forEach(function (c) { var th = doc.createElement('th'); th.innerHTML = c.innerHTML; htr.appendChild(th); });
+                thead.appendChild(htr);
+                var tbody = doc.createElement('tbody');
+                allRows.slice(1).forEach(function (r) { tbody.appendChild(r); });
+                tbl.replaceChildren(); tbl.appendChild(thead); tbl.appendChild(tbody);
+              });
+              html = doc.body.innerHTML;
+            } catch (err) {}
+            var td = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fenced', bulletListMarker: '-' });
+            if (typeof turndownPluginGfm !== 'undefined' && turndownPluginGfm && turndownPluginGfm.gfm) { td.use(turndownPluginGfm.gfm); }
+            var md = td.turndown(html).replace(/<\/?(table|thead|tbody|tr|td|th)\b[^>]*>/gi, '').replace(/\n{3,}/g, '\n\n').trim();
+            if (validMd(md)) setBody(md); else if (window.uiAlert) uiAlert('Hasil konversi .docx tidak valid.');
+          }).catch(function (err) { if (window.uiAlert) uiAlert('Gagal mengonversi .docx: ' + err); });
+        };
+        fr.readAsArrayBuffer(f);
+      } else {
+        var rd = new FileReader();
+        rd.onload = function () { var t = String(rd.result); if (validMd(t)) setBody(t); else if (window.uiAlert) uiAlert('Berkas bukan Markdown yang valid.'); };
+        rd.readAsText(f);
+      }
+      e.target.value = '';
+    });
+  }
+
   function escHtml(s) {
     return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
@@ -190,7 +196,7 @@
     var txt = bodyTA ? bodyTA.value : '';
     var html = (typeof marked !== 'undefined') ? marked.parse(txt) : escHtml(txt).replace(/\n/g, '<br>');
     html = html.replace(/\[\[GDRIVE\]\]/g, '[[GDRIVE0]]');
-    var embEls = document.querySelectorAll('textarea[name="embeds[]"]');
+    var embEls = document.querySelectorAll(embedSel);
     var placedE = {};
     for (var i = 0; i < embEls.length; i++) {
       var raw = (embEls[i].value || '').trim();
@@ -199,8 +205,8 @@
       var tok = '[[EMBED' + i + ']]';
       if (html.indexOf(tok) !== -1) { html = html.split(tok).join(card); placedE[i] = true; }
     }
-    var gdIds = document.querySelectorAll('input[name="gdrive_id[]"]');
-    var gdViews = document.querySelectorAll('select[name="gdrive_view[]"]');
+    var gdIds = document.querySelectorAll(gdriveIdSel);
+    var gdViews = document.querySelectorAll(gdriveViewSel);
     var placedG = {};
     for (var j = 0; j < gdIds.length; j++) {
       var fid = (gdIds[j].value || '').replace(/[^A-Za-z0-9_-]/g, '');
@@ -232,23 +238,34 @@
         '<iframe src="' + escHtml(gdSrc2) + '" style="width:100%;height:360px;border:0" loading="lazy"></iframe>'
       );
     }
-    html = html.replace(/\[\[(?:EMBED|GDRIVE)\d*\]\]/gi, '');
-    pv.innerHTML = html;
+    pv.innerHTML = html.replace(/\[\[(?:EMBED|GDRIVE)\d*\]\]/gi, '');
   }
-  if (pvBtn && pv && bodyTA) {
+  if (pvBtn && pv && bodyTA && !pvBtn.__bound) {
+    pvBtn.__bound = true;
     pvBtn.addEventListener('click', function () {
       if (pv.style.display === 'block') { pv.style.display = 'none'; pvBtn.textContent = 'Preview'; }
       else { renderPreview(); pv.style.display = 'block'; pvBtn.textContent = 'Sembunyikan'; }
     });
     bodyTA.addEventListener('input', function () { if (pv.style.display === 'block') renderPreview(); });
-    var embListEl = document.getElementById('embed_list');
-    var gdListEl = document.getElementById('gdrive_list');
-    if (embListEl) embListEl.addEventListener('input', function () { if (pv.style.display === 'block') renderPreview(); });
-    if (gdListEl) {
-      gdListEl.addEventListener('input', function () { if (pv.style.display === 'block') renderPreview(); });
-      gdListEl.addEventListener('change', function () { if (pv.style.display === 'block') renderPreview(); });
-    }
   }
+};
+</script>
+<?php if (empty($blogEditorExtrasOnly)): ?>
+<script>
+(function () {
+  window.ukmiInitBlogEditorExtras();
+  var pv = document.getElementById('md_preview');
+  var bodyTA = document.getElementById('body');
+  var pvBtn = document.getElementById('md_preview_btn');
+  var bp = document.getElementById('body_paste');
+  if (bp) bp.addEventListener('paste', function (e) {
+    var cd = e.clipboardData || window.clipboardData; var t = cd ? cd.getData('text') : '';
+    if (!t) return; e.preventDefault();
+    if (t.trim() && !/^data:/i.test(t.trim()) && !/<script/i.test(t)) {
+      bp.value = '';
+      if (bodyTA) bodyTA.value = t;
+    } else uiAlert('Clipboard tidak sesuai format Markdown.');
+  });
 
   var imgHid = document.getElementById('image');
   var coverInfo = document.getElementById('cover_info');
@@ -380,3 +397,4 @@
   apply();
 })();
 </script>
+<?php endif; ?>

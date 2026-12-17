@@ -5,8 +5,9 @@
 # Deploy push memakai MANIFEST SHA1 lokal (.syn_manifest):
 #   - Bandingkan sha1 tiap file lokal vs manifest (hasil deploy terakhir).
 #   - Hanya file yang BERUBAH yang di-upload (tanpa `ls` remote yang lambat/flaky).
-#   - Upload ke <file>.synup, verifikasi ukuran, lalu rename atomik ke target.
-#   - File besar yang gagal: fallback gzip+upload -> gz_restore (auto verifikasi/hapus).
+#   - Upload ke <file>.synup, verifikasi ukuran (tolak 0B/separuh), lalu rename atomik.
+#   - File yang gagal: fallback gzip+upload (.gz.synup -> verifikasi -> rename .gz) -> gz_restore.
+#   - Tampilan TUI realtime (progress, kecepatan KB/s, status koneksi sekuensial/paralel).
 #
 # Penggunaan:
 #   ./syn.sh                  # push: deploy(file berubah) + commit/push GitHub
@@ -17,6 +18,10 @@
 #   ./syn.sh --ftp-only       # hanya ftp
 #   ./syn.sh --verify         # wajib verifikasi file di FTP (default: aktif, gagal jika FTP tak terjangkau)
 #   ./syn.sh --no-verify      # lewati pengecekan nlist FTP (mode cepat, hanya manifest)
+#   ./syn.sh -j N|--jobs N    # jumlah koneksi FTP paralel (default: 1 = sekuensial)
+#   ./syn.sh --parallel N     # alias untuk --jobs N
+#   ./syn.sh --retries N      # jumlah percobaan per file (default: 1 = tanpa retry, hemat FUP)
+#   ./syn.sh --no-tui         # paksa mode log baris biasa (non-TUI)
 #   ./syn.sh --dry-run        # pratinjau (tidak mengubah apa pun)
 #   ./syn.sh -h|--help        # bantuan
 #
@@ -32,9 +37,14 @@ if [ -z "$RESTORE_KEY" ] && [ -f "$REPO_DIR/s3_config.php" ] && command -v php >
   RESTORE_KEY=$(php -r '$c = @include $argv[1]; if (is_array($c) && !empty($c["maintenance_key"])) echo $c["maintenance_key"];' "$REPO_DIR/s3_config.php" 2>/dev/null || true)
 fi
 
-MODE="push"; DO_GIT=1; DO_FTP=1; DRY_RUN=0; INIT_MANIFEST=0; VERIFY_REMOTE=1; STRICT_VERIFY=0
-usage() { sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; }
-for arg in "$@"; do
+MODE="push"; DO_GIT=1; DO_FTP=1; DO_SUB_DEPLOY="${DO_SUB_DEPLOY:-1}"; DRY_RUN=0; INIT_MANIFEST=0; VERIFY_REMOTE=1; STRICT_VERIFY=0
+JOBS="${SYN_JOBS:-1}"
+RETRIES="${SYN_RETRIES:-1}"
+NO_TUI=0
+
+usage() { sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; }
+while [ "$#" -gt 0 ]; do
+  arg="$1"
   case "$arg" in
     --push) MODE="push" ;;
     --fetch) MODE="fetch" ;;
@@ -43,11 +53,37 @@ for arg in "$@"; do
     --ftp-only) DO_GIT=0 ;;
     --verify|--sync-missing) VERIFY_REMOTE=1; STRICT_VERIFY=1 ;;
     --no-verify|--fast) VERIFY_REMOTE=0; STRICT_VERIFY=0 ;;
+    --no-sub-deploy) DO_SUB_DEPLOY=0 ;;
     --dry-run) DRY_RUN=1 ;;
+    --no-tui) NO_TUI=1 ;;
+    -j|--jobs|--parallel)
+      shift
+      [ "$#" -gt 0 ] || { echo "Opsi $arg membutuhkan angka" >&2; exit 1; }
+      JOBS="$1"
+      ;;
+    --jobs=*|--parallel=*)
+      JOBS="${arg#*=}"
+      ;;
+    --retries)
+      shift
+      [ "$#" -gt 0 ] || { echo "Opsi $arg membutuhkan angka" >&2; exit 1; }
+      RETRIES="$1"
+      ;;
+    --retries=*)
+      RETRIES="${arg#*=}"
+      ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Opsi tidak dikenal: $arg" >&2; usage; exit 1 ;;
   esac
+  shift
 done
+
+if ! [[ "$JOBS" =~ ^[0-9]+$ ]] || [ "$JOBS" -lt 1 ]; then
+  echo "Nilai --jobs harus bilangan bulat >= 1: $JOBS" >&2; exit 1
+fi
+if ! [[ "$RETRIES" =~ ^[0-9]+$ ]] || [ "$RETRIES" -lt 1 ]; then
+  echo "Nilai --retries harus bilangan bulat >= 1: $RETRIES" >&2; exit 1
+fi
 
 log()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 ok()   { printf '\033[1;32m ✓\033[0m %s\n' "$*"; }
@@ -56,29 +92,18 @@ die()  { printf '\033[1;31m ✗ %s\033[0m\n' "$*" >&2; exit 1; }
 
 cd "$REPO_DIR"
 
-RUNTIME_SKIP=( "data.json" "insights.json" "authors.json" "assessments.json" "s3_config.php" "storage_config.php" "storage_index.json" "storage_mirror_queue.json" ".storage_mirror_last_sync" ".s3_usage.json" ".s3_uploads.json" ".hosting_usage.json" )
-DEV_SKIP=( ".gitignore" ".github" "syn.sh" "find-syn-scr.sh" "router.php" "localhost.sh" ".my-idea.txt" "AGENTS.md" "TEMUAN.TXT" "COLORS.md" "CONTRIBUTING.md" "default.json.example" "readme.md" "LICENSE" ".syn_manifest" "slimrepo.sh" ".local" ".netrc" ".env" "scripts" "s3_gc.php" "migrate_store.php" "migrate_s3.php" "migrate_optimize.php" "cleanup_inodes.php" "migrate_data_shards.php" "migrate_assessments_shards.php" )
-in_list() { local n="$1"; shift; local x; for x in "$@"; do [ "$x" = "$n" ] && return 0; done; return 1; }
-
 lftp_header() {
   echo "set ftp:ssl-allow yes"
   echo "set ftp:ssl-protect-data no"
   echo "set ssl:verify-certificate yes"
 }
 
-if command -v sha1sum >/dev/null 2>&1; then SHACMD="sha1sum"; else SHACMD="shasum -a 1"; fi
-
-list_files() {
-  local abs rel
-  while IFS= read -r abs; do
-    rel="${abs#$REPO_DIR/}"
-    case "$rel" in *.gz|*.part|*.tmp|*.synup) continue ;; esac
-    in_list "$rel" "${RUNTIME_SKIP[@]}" && continue
-    in_list "$rel" "${DEV_SKIP[@]}" && continue
-    printf '%s\n' "$rel"
-  done < <(find "$REPO_DIR" -mindepth 1 \
-            \( -name .git -o -name .github -o -name .backups -o -name .store -o -name .local-s3 -o -name seo-cache -o -name .kilo -o -name .uploads -o -name tools -o -name assets -o -name scripts -o -path "$REPO_DIR/terpadu" -o -path "$REPO_DIR/docs" -o -path "$REPO_DIR/.crush" -o -path "$REPO_DIR/.freebuff" \) -prune -o \
-            -type f -print)
+check_ftp_reachable() {
+  [ "$DRY_RUN" = 1 ] && return 0
+  [ "$INIT_MANIFEST" = 1 ] && return 0
+  if ! timeout 5 bash -c 'exec 3<>/dev/tcp/$1/21' _ "$FTP_HOST" 2>/dev/null; then
+    die "Tidak dapat terhubung ke $FTP_HOST:21 (timeout 5 detik). Kemungkinan tidak ada akses jaringan atau berjalan di dalam sandbox."
+  fi
 }
 
 do_git() {
@@ -90,258 +115,705 @@ do_git() {
   if git push origin main; then ok "Push GitHub berhasil"; else die "Push GitHub gagal"; fi
 }
 
-gz_fallback() {
-  local rels=("$@")
-  [ "${#rels[@]}" -eq 0 ] && return 0
-  log "Fallback gz+restore untuk ${#rels[@]} file ..."
-  local s gzdir targets="" rel name d skipped=0
-  local dirs=(); declare -A seen=()
-  for rel in "${rels[@]}"; do
-    if [ ! -f "$REPO_DIR/$rel" ]; then warn "Lewati (file lokal hilang): $rel"; skipped=$((skipped+1)); continue; fi
-    d="$(dirname "$rel")"
-    if [ "$d" != "." ] && [ -z "${seen[$d]:-}" ]; then seen["$d"]=1; dirs+=("$d"); fi
-  done
-  [ "$skipped" -eq "${#rels[@]}" ] && { warn "Tidak ada file valid untuk fallback"; return 1; }
-  s="$(mktemp)"; gzdir="$(mktemp -d)"
-  { lftp_header; echo "set net:timeout 120"; echo "set ftp:passive-mode on"; echo "set net:max-retries 6"; echo "set net:reconnect-interval-base 3"; echo "set xfer:clobber yes"; echo "open $FTP_HOST"; } > "$s"
-  for d in "${dirs[@]}"; do printf 'mkdir -p "%s"\n' "$FTP_ROOT/$d" >> "$s"; done
-  echo "set cmd:fail-exit yes" >> "$s"
-  for rel in "${rels[@]}"; do
-    [ -f "$REPO_DIR/$rel" ] || continue
-    name="$(printf '%s' "$rel" | tr '/' '_')"
-    gzip -9 -c "$REPO_DIR/$rel" > "$gzdir/$name.gz"
-    printf 'put "%s" -o "%s"\n' "$gzdir/$name.gz" "$FTP_ROOT/$rel.gz" >> "$s"
-    targets+="${targets:+,}$rel"
-  done
-  echo "bye" >> "$s"
-  if ! timeout 240 lftp -f "$s"; then rm -rf "$gzdir" "$s"; warn "Upload .gz gagal"; return 1; fi
-  rm -f "$s"
-  local manual_url="$RESTORE_URL?targets=$targets"
-  local curl_args=(-sS --max-time 180 -G "$RESTORE_URL" --data-urlencode "targets=$targets")
-  if [ -n "$RESTORE_KEY" ]; then
-    manual_url="$RESTORE_URL?k=$RESTORE_KEY&targets=$targets"
-    curl_args+=(--data-urlencode "k=$RESTORE_KEY")
-  fi
-  local resp
-  resp="$(curl "${curl_args[@]}" 2>/dev/null)" || resp=""
-  rm -rf "$gzdir"
-  if [ -z "$resp" ]; then
-    warn "Endpoint restore tak terjangkau dari sini."
-    if [ -z "$RESTORE_KEY" ]; then
-      warn "Login dulu ke https://ukmipolmed.my.id/admin di browser, lalu buka:"
-    else
-      warn "Buka manual:"
-    fi
-    warn "  $manual_url"
-    return 1
-  fi
-  if printf '%s' "$resp" | grep -qiE 'aes\.js|<html'; then
-    warn "Endpoint restore tertahan challenge aes.js InfinityFree (curl diblokir)."
-    if [ -z "$RESTORE_KEY" ]; then
-      warn "Login dulu ke https://ukmipolmed.my.id/admin di browser, lalu buka:"
-    else
-      warn "Buka manual di browser:"
-    fi
-    warn "  $manual_url"
-    return 1
-  fi
-  if printf '%s' "$resp" | grep -qiE '^forbidden$'; then
-    warn "Endpoint restore menolak akses (403 forbidden): maintenance_key belum diset atau tidak cocok."
-    warn "Login dulu ke https://ukmipolmed.my.id/admin di browser, lalu buka:"
-    warn "  $manual_url"
-    warn "(Atau tambahkan 'maintenance_key' di s3_config.php lokal & server.)"
-    return 1
-  fi
-  local okc=0 failc=0 line
-  while IFS= read -r line; do
-    [ -z "$line" ] && continue
-    case "$line" in "OK "*) okc=$((okc+1)) ;; *) failc=$((failc+1)); warn "$line" ;; esac
-  done <<< "$resp"
-  if [ "$failc" -eq 0 ]; then ok "Fallback gz+restore OK ($okc file)"; return 0; fi
-  warn "Fallback: $okc OK, $failc gagal"; return 1
-}
-
-fetch_remote_files() {
-  local dirs=("$@")
-  local s; s="$(mktemp)"
-  {
-    lftp_header
-    echo "set net:timeout 60"
-    echo "set ftp:passive-mode on"
-    echo "set net:max-retries 3"
-    echo "open $FTP_HOST"
-    for d in "${dirs[@]}"; do
-      if [ "$d" = "." ]; then
-        printf 'nlist "%s/"\n' "$FTP_ROOT"
-      else
-        printf 'nlist "%s/%s/"\n' "$FTP_ROOT" "$d"
-      fi
-    done
-    echo "bye"
-  } > "$s"
-  local out
-  out="$(timeout 120 lftp -f "$s" 2>/dev/null || true)"
-  rm -f "$s"
-  [ -z "$out" ] && return 1
-  local line rel
-  while IFS= read -r line; do
-    line="${line%$'\r'}"
-    [ -z "$line" ] && continue
-    rel="${line#$FTP_ROOT/}"
-    case "$rel" in
-      .|..|*/.|*/..) continue ;;
-    esac
-    printf '%s\n' "$rel"
-  done <<< "$out"
-}
-
-check_ftp_reachable() {
-  [ "$DRY_RUN" = 1 ] && return 0
-  [ "$INIT_MANIFEST" = 1 ] && return 0
-  if ! timeout 5 bash -c 'exec 3<>/dev/tcp/$1/21' _ "$FTP_HOST" 2>/dev/null; then
-    die "Tidak dapat terhubung ke $FTP_HOST:21 (timeout 5 detik). Kemungkinan tidak ada akses jaringan atau berjalan di dalam sandbox."
-  fi
-}
-
 do_ftp_push() {
-  log "FTP push (manifest sha1 + temp/rename atomik)"
+  command -v python3 >/dev/null 2>&1 || die "python3 tidak ditemukan"
   check_ftp_reachable
-  local FILES=(); mapfile -t FILES < <(list_files)
-  [ "${#FILES[@]}" -eq 0 ] && { ok "Tidak ada file"; return; }
 
-  declare -A H=() M=()
-  local rel
-  for rel in "${FILES[@]}"; do H["$rel"]="$($SHACMD "$REPO_DIR/$rel" | awk '{print $1}')"; done
+  export SYN_FTP_HOST="$FTP_HOST"
+  export SYN_FTP_ROOT="$FTP_ROOT"
+  export SYN_REPO_DIR="$REPO_DIR"
+  export SYN_MANIFEST="$MANIFEST"
+  export SYN_RESTORE_URL="$RESTORE_URL"
+  export SYN_RESTORE_KEY="$RESTORE_KEY"
+  export SYN_JOBS="$JOBS"
+  export SYN_RETRIES="$RETRIES"
+  export SYN_DRY_RUN="$DRY_RUN"
+  export SYN_INIT_MANIFEST="$INIT_MANIFEST"
+  export SYN_VERIFY_REMOTE="$VERIFY_REMOTE"
+  export SYN_STRICT_VERIFY="$STRICT_VERIFY"
+  export SYN_NO_TUI="$NO_TUI"
 
-  if [ "$INIT_MANIFEST" = 1 ]; then
-    : > "$MANIFEST"
-    for rel in "${FILES[@]}"; do printf '%s\t%s\n' "$rel" "${H[$rel]}" >> "$MANIFEST"; done
-    ok "Manifest diinisialisasi (${#FILES[@]} file)"; return
-  fi
+  python3 - <<'PYEOF'
+import ftplib
+import gzip
+import hashlib
+import io
+import netrc
+import os
+import queue
+import shutil
+import signal
+import ssl
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections import deque
 
-  if [ -f "$MANIFEST" ]; then
-    while IFS=$'\t' read -r r s; do [ -n "${r:-}" ] && M["$r"]="$s"; done < "$MANIFEST"
-  fi
+FTP_HOST = os.environ["SYN_FTP_HOST"]
+FTP_ROOT = os.environ["SYN_FTP_ROOT"].rstrip("/")
+REPO_DIR = os.environ["SYN_REPO_DIR"]
+MANIFEST = os.environ["SYN_MANIFEST"]
+RESTORE_URL = os.environ["SYN_RESTORE_URL"]
+RESTORE_KEY = os.environ.get("SYN_RESTORE_KEY", "")
+JOBS = int(os.environ.get("SYN_JOBS", "1"))
+RETRIES = int(os.environ.get("SYN_RETRIES", "1"))
+DRY_RUN = os.environ.get("SYN_DRY_RUN", "0") == "1"
+INIT_MANIFEST = os.environ.get("SYN_INIT_MANIFEST", "0") == "1"
+VERIFY_REMOTE = os.environ.get("SYN_VERIFY_REMOTE", "1") == "1"
+STRICT_VERIFY = os.environ.get("SYN_STRICT_VERIFY", "0") == "1"
+NO_TUI = os.environ.get("SYN_NO_TUI", "0") == "1"
 
-  local changed=() missing=()
-  declare -A in_changed=()
-  for rel in "${FILES[@]}"; do
-    if [ "${M[$rel]:-}" != "${H[$rel]}" ]; then
-      changed+=("$rel")
-      in_changed["$rel"]=1
-    fi
-  done
+RUNTIME_SKIP = {
+    "data.json", "insights.json", "authors.json", "assessments.json",
+    "s3_config.php", "storage_config.php", "storage_index.json",
+    "storage_mirror_queue.json", ".storage_mirror_last_sync",
+    ".s3_usage.json", ".s3_uploads.json", ".hosting_usage.json",
+}
+DEV_SKIP = {
+    ".gitignore", ".github", "syn.sh", "find-syn-scr.sh", "router.php",
+    "localhost.sh", ".my-idea.txt", "AGENTS.md", "TEMUAN.TXT", "COLORS.md",
+    "CONTRIBUTING.md", "default.json.example", "readme.md", "LICENSE",
+    ".syn_manifest", "slimrepo.sh", ".local", ".netrc", ".env", "scripts",
+    "s3_gc.php", "migrate_store.php", "migrate_s3.php", "migrate_optimize.php",
+    "cleanup_inodes.php", "migrate_data_shards.php", "migrate_assessments_shards.php",
+}
+PRUNE_DIRS = {
+    ".git", ".github", ".backups", ".store", ".local-s3", "seo-cache",
+    ".kilo", ".uploads", "tools", "assets", "scripts", "terpadu",
+    "docs", ".crush", ".freebuff",
+}
 
-  if [ "$VERIFY_REMOTE" = 1 ]; then
-    local check_dirs=(); declare -A seen_dir=()
-    local d
-    for rel in "${FILES[@]}"; do
-      d="$(dirname "$rel")"
-      if [ -z "${seen_dir[$d]:-}" ]; then
-        seen_dir["$d"]=1
-        check_dirs+=("$d")
-      fi
-    done
-    log "Verifikasi keberadaan file di FTP (${#check_dirs[@]} direktori) ..."
-    local remote_list
-    if remote_list="$(fetch_remote_files "${check_dirs[@]}")" && [ -n "$remote_list" ]; then
-      declare -A REMOTE=()
-      while IFS= read -r rel; do
-        [ -n "$rel" ] && REMOTE["$rel"]=1
-      done <<< "$remote_list"
-      for rel in "${FILES[@]}"; do
-        if [ -z "${REMOTE[$rel]:-}" ] && [ -z "${in_changed[$rel]:-}" ]; then
-          changed+=("$rel")
-          missing+=("$rel")
-          in_changed["$rel"]=1
-        fi
-      done
-      if [ "${#missing[@]}" -gt 0 ]; then
-        warn "${#missing[@]} file ada di manifest tapi hilang di FTP (akan di-upload ulang):"
-        printf '    %s\n' "${missing[@]}"
-      fi
-    else
-      if [ "$STRICT_VERIFY" = 1 ]; then
-        die "Verifikasi FTP gagal (--verify aktif)"
-      fi
-      warn "Verifikasi FTP gagal/kosong; lanjut dengan manifest lokal saja"
-    fi
-  fi
 
-  if [ "${#changed[@]}" -eq 0 ]; then ok "Semua file sinkron (manifest + FTP)"; return; fi
+def fmt_bytes(n):
+    n = float(max(0, n))
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1024.0 or unit == "GB":
+            return f"{int(n)}B" if unit == "B" else f"{n:.1f}{unit}"
+        n /= 1024.0
+    return f"{n:.1f}GB"
 
-  if [ "$DRY_RUN" = 1 ]; then
-    warn "dry-run: ${#changed[@]} file akan di-upload (${#missing[@]} hilang di FTP):"
-    printf '    %s\n' "${changed[@]}"
-    return
-  fi
 
-  local UP=".synup"
-  local dirs=() d; declare -A seen=()
-  for rel in "${changed[@]}"; do
-    d="$(dirname "$rel")"
-    if [ "$d" != "." ] && [ -z "${seen[$d]:-}" ]; then seen["$d"]=1; dirs+=("$d"); fi
-  done
-  local s1; s1="$(mktemp)"
-  {
-    lftp_header
-    echo "set net:timeout 300"; echo "set xfer:timeout 300"; echo "set ftp:passive-mode on"
-    echo "set net:max-retries 6"; echo "set net:reconnect-interval-base 3"; echo "set xfer:clobber yes"; echo "open $FTP_HOST"
-    for d in "${dirs[@]}"; do printf 'mkdir -p "%s"\n' "$FTP_ROOT/$d"; done
-    echo "set cmd:fail-exit yes"
-    for rel in "${changed[@]}"; do printf 'put "%s" -o "%s"\n' "$REPO_DIR/$rel" "$FTP_ROOT/$rel$UP"; done
-    echo "bye"
-  } > "$s1"
-  log "Upload ${#changed[@]} file ke .synup ..."
-  timeout 400 lftp -f "$s1" || warn "Sebagian upload .synup gagal; lanjut verifikasi/fallback"
-  rm -f "$s1"
+def fmt_speed(bps):
+    if bps <= 0:
+        return "0 B/s"
+    return f"{fmt_bytes(bps)}/s"
 
-  local upaths=()
-  for rel in "${changed[@]}"; do upaths+=("$FTP_ROOT/$rel$UP"); done
-  local lsl
-  lsl="$( { lftp_header; echo "set net:timeout 60"; echo "set ftp:passive-mode on"; echo "open $FTP_HOST"; for p in "${upaths[@]}"; do printf 'ls -la "%s"\n' "$p"; done; echo "bye"; } | timeout 150 lftp 2>/dev/null || true )"
-  declare -A TS=()
-  local p sz
-  while read -r p sz; do [ -n "$p" ] && [ -n "$sz" ] && TS["$p"]="$sz"; done < <(printf '%s\n' "$lsl" | awk 'NF>=9 && $1 ~ /^-/ {print $9, $5}')
 
-  local s3; s3="$(mktemp)"; local okc=0 lsz tsz; local failed=(); local renamed=()
-  { lftp_header; echo "set net:timeout 60"; echo "set ftp:passive-mode on"; echo "set net:max-retries 4"; echo "open $FTP_HOST"; echo "set cmd:fail-exit yes"; } > "$s3"
-  for rel in "${changed[@]}"; do
-    lsz="$(stat -c%s "$REPO_DIR/$rel" 2>/dev/null || echo -1)"
-    tsz="${TS["$FTP_ROOT/$rel$UP"]:-}"
-    if [ -n "$tsz" ] && [ "$tsz" = "$lsz" ]; then
-      printf 'mv "%s" "%s"\n' "$FTP_ROOT/$rel$UP" "$FTP_ROOT/$rel" >> "$s3"
-      renamed+=("$rel")
-    else
-      printf 'rm -f "%s"\n' "$FTP_ROOT/$rel$UP" >> "$s3"
-      failed+=("$rel")
-    fi
-  done
-  echo "bye" >> "$s3"
-  if ! timeout 180 lftp -f "$s3"; then
-    warn "Rename atomik gagal; ${#renamed[@]} file dialihkan ke fallback gz"
-    failed+=("${renamed[@]}")
-    renamed=()
-  fi
-  rm -f "$s3"
-  for rel in "${renamed[@]}"; do M["$rel"]="${H[$rel]}"; okc=$((okc+1)); done
+def fmt_eta(secs):
+    if secs < 0 or secs > 86400:
+        return "--:--"
+    m, s = divmod(int(secs), 60)
+    h, m = divmod(m, 60)
+    return f"{h:d}:{m:02d}:{s:02d}" if h else f"{m:02d}:{s:02d}"
 
-  if [ "${#failed[@]}" -gt 0 ]; then
-    if gz_fallback "${failed[@]}"; then
-      for rel in "${failed[@]}"; do M["$rel"]="${H[$rel]}"; done
-      ok "Deploy OK ($okc temp-rename + ${#failed[@]} gz-restore)"
-    else
-      warn "Sebagian gagal; manifest tidak diperbarui untuk: ${failed[*]}"
-    fi
-  else
-    ok "Deploy OK ($okc file)"
-  fi
 
-  : > "$MANIFEST"
-  for rel in "${FILES[@]}"; do
-    if [ -n "${M[$rel]:-}" ]; then printf '%s\t%s\n' "$rel" "${M[$rel]}" >> "$MANIFEST"; fi
-  done
-  ok "Manifest diperbarui"
+def list_local_files():
+    files = []
+    for root, dirs, filenames in os.walk(REPO_DIR):
+        dirs[:] = sorted(d for d in dirs if d not in PRUNE_DIRS)
+        for fn in sorted(filenames):
+            if fn.endswith((".gz", ".part", ".tmp", ".synup")):
+                continue
+            full = os.path.join(root, fn)
+            rel = os.path.relpath(full, REPO_DIR).replace(os.sep, "/")
+            if rel in RUNTIME_SKIP or rel in DEV_SKIP:
+                continue
+            files.append(rel)
+    return files
+
+
+def sha1_file(path):
+    h = hashlib.sha1()
+    with open(path, "rb") as f:
+        while True:
+            chunk = f.read(65536)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def load_manifest():
+    m = {}
+    if os.path.isfile(MANIFEST):
+        with open(MANIFEST, "r", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                line = line.rstrip("\n")
+                if not line:
+                    continue
+                parts = line.split("\t", 1)
+                if len(parts) == 2 and parts[0]:
+                    m[parts[0]] = parts[1]
+    return m
+
+
+def save_manifest(files, m):
+    tmp = MANIFEST + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        for rel in files:
+            if rel in m and m[rel]:
+                f.write(f"{rel}\t{m[rel]}\n")
+    os.replace(tmp, MANIFEST)
+
+
+def get_ftp_credentials():
+    user = os.environ.get("FTP_USER", "")
+    passwd = os.environ.get("FTP_PASS", "")
+    if user and passwd:
+        return user, passwd
+    try:
+        nc = netrc.netrc()
+        auth = nc.authenticators(FTP_HOST)
+        if auth:
+            return auth[0], auth[2]
+    except Exception:
+        pass
+    raise RuntimeError(f"Kredensial FTP untuk {FTP_HOST} tidak ditemukan di ~/.netrc atau FTP_USER/FTP_PASS")
+
+
+def open_ftp(timeout=60):
+    user, passwd = get_ftp_credentials()
+    ctx = ssl.create_default_context()
+    ftp = ftplib.FTP_TLS(context=ctx, timeout=timeout)
+    ftp.connect(FTP_HOST, 21, timeout=timeout)
+    ftp.auth()
+    ftp.login(user, passwd)
+    ftp.prot_c()
+    ftp.set_pasv(True)
+    return ftp
+
+
+def ensure_remote_dirs(ftp, rel_dirs, known_dirs):
+    for d in rel_dirs:
+        if not d or d == "." or d in known_dirs:
+            continue
+        parts = d.split("/")
+        cur = FTP_ROOT
+        for p in parts:
+            cur = f"{cur}/{p}"
+            if cur in known_dirs:
+                continue
+            try:
+                ftp.mkd(cur)
+            except ftplib.error_perm as e:
+                msg = str(e)
+                if not msg.startswith("550"):
+                    raise
+            known_dirs.add(cur)
+        known_dirs.add(d)
+
+
+def get_remote_size(ftp, remote_path):
+    try:
+        sz = ftp.size(remote_path)
+        if sz is not None:
+            return int(sz)
+    except Exception:
+        pass
+    lines = []
+    try:
+        ftp.dir(remote_path, lines.append)
+    except Exception:
+        return None
+    for line in lines:
+        parts = line.split()
+        if len(parts) >= 5 and parts[0].startswith("-"):
+            try:
+                return int(parts[4])
+            except ValueError:
+                pass
+    return None
+
+
+def safe_delete(ftp, remote_path):
+    try:
+        ftp.delete(remote_path)
+    except Exception:
+        pass
+
+
+def fetch_remote_files(dirs):
+    ftp = open_ftp(timeout=60)
+    remote = set()
+    try:
+        for d in dirs:
+            target = FTP_ROOT if d == "." else f"{FTP_ROOT}/{d}"
+            try:
+                entries = ftp.nlst(target)
+            except ftplib.error_perm:
+                continue
+            for entry in entries:
+                entry = entry.strip("\r\n")
+                if not entry:
+                    continue
+                if entry.startswith(FTP_ROOT + "/"):
+                    rel = entry[len(FTP_ROOT) + 1:]
+                elif entry.startswith("/"):
+                    rel = entry.lstrip("/")
+                else:
+                    rel = entry if d == "." else f"{d}/{entry}"
+                if rel in (".", "..") or rel.endswith(("/.", "/..")):
+                    continue
+                remote.add(rel)
+    finally:
+        try:
+            ftp.quit()
+        except Exception:
+            pass
+    return remote
+
+
+class TUI:
+    def __init__(self, total_files, total_bytes, jobs, mode_label):
+        self.total_files = total_files
+        self.total_bytes = total_bytes
+        self.jobs = jobs
+        self.mode_label = mode_label
+        self.use_tui = sys.stdout.isatty() and not NO_TUI
+        self.lock = threading.Lock()
+        self.start_time = time.monotonic()
+        self.done_files = 0
+        self.ok_files = 0
+        self.fallback_files = 0
+        self.fail_files = 0
+        self.bytes_committed = 0
+        self.workers = {}
+        for i in range(1, jobs + 1):
+            self.workers[i] = {
+                "file": "-",
+                "phase": "idle",
+                "sent": 0,
+                "size": 0,
+                "speed": 0.0,
+            }
+        self.logs = deque(maxlen=200)
+        self.stop_event = threading.Event()
+        self._thread = None
+        self._entered = False
+
+    def conn_label(self):
+        if self.jobs > 1:
+            return f"Paralel ({self.jobs} koneksi)"
+        return "Sekuensial (1 koneksi)"
+
+    def log(self, level, msg):
+        ts = time.strftime("%H:%M:%S")
+        with self.lock:
+            self.logs.append((ts, level, msg))
+            if not self.use_tui:
+                prefix = {"ok": "\033[1;32m ✓\033[0m", "warn": "\033[1;33m ⚠\033[0m", "err": "\033[1;31m ✗\033[0m"}.get(level, "\033[1;34m==>\033[0m")
+                sys.stdout.write(f"[{ts}] {prefix} {msg}\n")
+                sys.stdout.flush()
+
+    def set_worker(self, wid, file_rel, phase, sent=0, size=0, speed=0.0):
+        with self.lock:
+            self.workers[wid] = {
+                "file": file_rel,
+                "phase": phase,
+                "sent": sent,
+                "size": size,
+                "speed": speed,
+            }
+
+    def mark_done(self, status, file_size):
+        with self.lock:
+            self.done_files += 1
+            self.bytes_committed += max(0, file_size)
+            if status == "ok":
+                self.ok_files += 1
+            elif status == "fallback":
+                self.fallback_files += 1
+            else:
+                self.fail_files += 1
+
+    def start(self):
+        if not self.use_tui:
+            retry_lbl = "1x (tanpa retry)" if RETRIES == 1 else f"{RETRIES}x"
+            self.log("info", f"Mode: {self.mode_label} | Koneksi: {self.conn_label()} | Percobaan: {retry_lbl} | Target: {FTP_HOST}{FTP_ROOT}")
+            return
+        sys.stdout.write("\033[?1049h\033[?25l")
+        sys.stdout.flush()
+        self._entered = True
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+        self._thread.start()
+
+    def stop(self):
+        self.stop_event.set()
+        if self._thread:
+            self._thread.join(timeout=1.0)
+        if self._entered:
+            sys.stdout.write("\033[?25h\033[?1049l")
+            sys.stdout.flush()
+            self._entered = False
+
+    def _loop(self):
+        while not self.stop_event.is_set():
+            self.render()
+            self.stop_event.wait(0.15)
+
+    def render_frame(self, cols, rows):
+        with self.lock:
+            elapsed = max(0.001, time.monotonic() - self.start_time)
+            inflight_sent = sum(w["sent"] for w in self.workers.values() if w["phase"] == "upload")
+            total_sent = min(self.total_bytes, self.bytes_committed + inflight_sent)
+            agg_speed = sum(w["speed"] for w in self.workers.values())
+            avg_speed = total_sent / elapsed
+            eta = (self.total_bytes - total_sent) / avg_speed if avg_speed > 0 else -1
+
+            pct = (self.done_files / self.total_files * 100.0) if self.total_files > 0 else 100.0
+            bar_w = max(10, min(36, cols - 48))
+            filled = int(bar_w * pct / 100.0)
+            bar = "█" * filled + "░" * (bar_w - filled)
+
+            lines = []
+            sep = "─" * max(20, cols)
+            retry_lbl = "1x (tanpa retry)" if RETRIES == 1 else f"{RETRIES}x"
+            title = f" SYN.SH DEPLOY TUI  |  {self.mode_label}  |  Koneksi: {self.conn_label()}  |  Percobaan: {retry_lbl} "
+            lines.append(f"\033[1;36m{title[:cols]}\033[0m")
+            lines.append(f"\033[2mTarget: ftp://{FTP_HOST}{FTP_ROOT}\033[0m"[:cols])
+            lines.append(f"\033[2m{sep}\033[0m")
+            lines.append(
+                f"Progress: [{bar}] {pct:5.1f}% ({self.done_files}/{self.total_files} file) "
+                f"| {fmt_bytes(total_sent)}/{fmt_bytes(self.total_bytes)} "
+                f"| {fmt_speed(agg_speed)} | ETA {fmt_eta(eta)}"[:cols]
+            )
+            lines.append(
+                f"Status  : \033[32m✓ {self.ok_files} ok\033[0m  "
+                f"\033[33m↻ {self.fallback_files} fallback\033[0m  "
+                f"\033[31m✗ {self.fail_files} gagal\033[0m"
+            )
+            lines.append(f"\033[2m{sep}\033[0m")
+            lines.append("\033[1mWorker Aktif:\033[0m")
+
+            for wid in sorted(self.workers):
+                w = self.workers[wid]
+                f_disp = w["file"]
+                if len(f_disp) > 34:
+                    f_disp = "..." + f_disp[-31:]
+                wpct = (w["sent"] / w["size"] * 100.0) if w["size"] > 0 else 0.0
+                wbar_w = 12
+                wfill = int(wbar_w * min(100.0, wpct) / 100.0)
+                wbar = "▓" * wfill + "░" * (wbar_w - wfill)
+                lines.append(
+                    f"  [W{wid}] {f_disp:<34} [{wbar}] {wpct:5.1f}% "
+                    f"{fmt_bytes(w['sent']):>7}/{fmt_bytes(w['size']):<7} "
+                    f"{fmt_speed(w['speed']):>10}  ({w['phase']})"[:cols]
+                )
+
+            lines.append(f"\033[2m{sep}\033[0m")
+            lines.append("\033[1mLog Realtime:\033[0m")
+            avail_log_rows = max(3, rows - len(lines) - 1)
+            recent = list(self.logs)[-avail_log_rows:]
+            for ts, lvl, msg in recent:
+                color = {"ok": "\033[32m", "warn": "\033[33m", "err": "\033[31m"}.get(lvl, "\033[36m")
+                lines.append(f"  \033[2m{ts}\033[0m {color}{msg}\033[0m"[:cols + 16])
+
+            return "\033[H\033[J" + "\n".join(lines[:rows])
+
+    def render(self):
+        sz = shutil.get_terminal_size((100, 30))
+        frame = self.render_frame(sz.columns, sz.lines)
+        sys.stdout.write(frame)
+        sys.stdout.flush()
+
+
+def upload_stream_verified(ftp, local_path, remote_tmp, remote_target, local_size, tui, wid, rel, phase_label):
+    sent = 0
+    t0 = time.monotonic()
+    last_ui = t0
+
+    with open(local_path, "rb") as f:
+        def callback(chunk):
+            nonlocal sent, last_ui
+            sent += len(chunk)
+            now = time.monotonic()
+            if now - last_ui >= 0.12 or sent == local_size:
+                dt = max(0.001, now - t0)
+                tui.set_worker(wid, rel, phase_label, sent, local_size, sent / dt)
+                last_ui = now
+
+        ftp.storbinary(f"STOR {remote_tmp}", f, blocksize=16384, callback=callback)
+
+    tui.set_worker(wid, rel, "verifikasi ukuran", local_size, local_size, 0.0)
+    rsize = get_remote_size(ftp, remote_tmp)
+    if rsize is None or rsize != local_size:
+        safe_delete(ftp, remote_tmp)
+        raise RuntimeError(f"Ukuran tidak cocok (lokal={local_size}B, remote={rsize}B) -> {remote_tmp} dihapus")
+
+    tui.set_worker(wid, rel, "rename atomik", local_size, local_size, 0.0)
+    ftp.rename(remote_tmp, remote_target)
+
+
+def call_gz_restore(rels):
+    targets = ",".join(rels)
+    params = {"targets": targets}
+    if RESTORE_KEY:
+        params["k"] = RESTORE_KEY
+    url = f"{RESTORE_URL}?{urllib.parse.urlencode(params)}"
+    req = urllib.request.Request(url, headers={"User-Agent": "syn.sh/2.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=180) as resp:
+            body = resp.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as e:
+        body = e.read().decode("utf-8", errors="replace") if e.fp else ""
+        if e.code == 403 or "forbidden" in body.lower():
+            return {}, "403 forbidden: maintenance_key belum diset/tidak cocok", url
+        return {}, f"HTTP {e.code}", url
+    except Exception as e:
+        return {}, f"Endpoint restore tak terjangkau ({e})", url
+
+    if not body.strip():
+        return {}, "Respons kosong dari endpoint restore", url
+    if "aes.js" in body.lower() or "<html" in body.lower():
+        return {}, "Tertahan challenge aes.js InfinityFree (buka manual di browser)", url
+    if body.strip().lower() == "forbidden":
+        return {}, "403 forbidden: maintenance_key belum diset/tidak cocok", url
+
+    results = {}
+    for line in body.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        if line.startswith("OK "):
+            rest = line[3:]
+            rel_part = rest.split(" = ", 1)[0].strip()
+            results[rel_part] = ("ok", line)
+        else:
+            parts = line.split(" ", 1)
+            if len(parts) == 2:
+                results[parts[1].strip()] = ("fail", line)
+    return results, None, url
+
+
+def main():
+    files = list_local_files()
+    if not files:
+        print(" ✓ Tidak ada file lokal untuk disinkronkan.")
+        return 0
+
+    hashes = {rel: sha1_file(os.path.join(REPO_DIR, rel)) for rel in files}
+    if INIT_MANIFEST:
+        save_manifest(files, hashes)
+        print(f" ✓ Manifest diinisialisasi ({len(files)} file)")
+        return 0
+
+    manifest = load_manifest()
+    changed = [rel for rel in files if manifest.get(rel) != hashes[rel]]
+    in_changed = set(changed)
+    missing = []
+
+    if VERIFY_REMOTE:
+        check_dirs = sorted({os.path.dirname(r) or "." for r in files})
+        print(f"==> Verifikasi keberadaan file di FTP ({len(check_dirs)} direktori) ...")
+        try:
+            remote_set = fetch_remote_files(check_dirs)
+            for rel in files:
+                if rel not in remote_set and rel not in in_changed:
+                    changed.append(rel)
+                    missing.append(rel)
+                    in_changed.add(rel)
+            if missing:
+                print(f" ⚠ {len(missing)} file ada di manifest tapi hilang di FTP (akan di-upload ulang)")
+        except Exception as e:
+            if STRICT_VERIFY:
+                print(f" ✗ Verifikasi FTP gagal (--verify aktif): {e}", file=sys.stderr)
+                return 1
+            print(f" ⚠ Verifikasi FTP gagal ({e}); lanjut dengan manifest lokal saja")
+
+    if not changed:
+        print(" ✓ Semua file sinkron (manifest + FTP)")
+        return 0
+
+    if DRY_RUN:
+        conn = f"Paralel ({JOBS} koneksi)" if JOBS > 1 else "Sekuensial (1 koneksi)"
+        print(f" ⚠ dry-run [{conn}]: {len(changed)} file akan di-upload ({len(missing)} hilang di FTP):")
+        for rel in changed:
+            print(f"    {rel}")
+        return 0
+
+    total_bytes = sum(os.path.getsize(os.path.join(REPO_DIR, r)) for r in changed)
+    tui = TUI(len(changed), total_bytes, JOBS, "FTP PUSH (atomik .synup)")
+    stop_requested = False
+
+    def handle_sigint(signum, frame):
+        nonlocal stop_requested
+        stop_requested = True
+        tui.log("warn", "Interupsi diterima, menghentikan worker...")
+
+    signal.signal(signal.SIGINT, handle_sigint)
+
+    q = queue.Queue()
+    for rel in changed:
+        q.put(rel)
+
+    manifest_lock = threading.Lock()
+    failed_for_gz = []
+    failed_lock = threading.Lock()
+    cb_lock = threading.Lock()
+    consecutive_errors = 0
+
+    tui.start()
+    try:
+        def worker_fn(wid):
+            ftp = None
+            known_dirs = set()
+            while not stop_requested:
+                try:
+                    rel = q.get_nowait()
+                except queue.Empty:
+                    break
+                local_path = os.path.join(REPO_DIR, rel)
+                if not os.path.isfile(local_path):
+                    tui.log("warn", f"Lewati (file lokal hilang): {rel}")
+                    tui.mark_done("fail", 0)
+                    q.task_done()
+                    continue
+
+                local_size = os.path.getsize(local_path)
+                rel_dir = os.path.dirname(rel)
+                remote_target = f"{FTP_ROOT}/{rel}"
+                remote_tmp = f"{remote_target}.synup"
+                uploaded = False
+
+                for attempt in range(1, RETRIES + 1):
+                    if stop_requested:
+                        break
+                    try:
+                        if ftp is None:
+                            tui.set_worker(wid, rel, "koneksi FTP", 0, local_size, 0.0)
+                            ftp = open_ftp(timeout=120)
+                        if rel_dir and rel_dir != "." and rel_dir not in known_dirs:
+                            ensure_remote_dirs(ftp, [rel_dir], known_dirs)
+
+                        phase = "upload .synup" if attempt == 1 else f"retry {attempt}/{RETRIES}"
+                        t_file = time.monotonic()
+                        upload_stream_verified(ftp, local_path, remote_tmp, remote_target, local_size, tui, wid, rel, phase)
+                        spd = local_size / max(0.001, time.monotonic() - t_file)
+                        tui.log("ok", f"{rel} ({fmt_bytes(local_size)}, {fmt_speed(spd)})")
+                        with manifest_lock:
+                            manifest[rel] = hashes[rel]
+                            save_manifest(files, manifest)
+                        with cb_lock:
+                            consecutive_errors = 0
+                        tui.mark_done("ok", local_size)
+                        uploaded = True
+                        break
+                    except Exception as e:
+                        tui.log("warn", f"[W{wid}] {rel} percobaan {attempt}/{RETRIES} gagal: {e}")
+                        try:
+                            if ftp is not None:
+                                ftp.close()
+                        except Exception:
+                            pass
+                        ftp = None
+                        if attempt < RETRIES:
+                            time.sleep(min(5, attempt * 1.5))
+
+                if not uploaded and not stop_requested:
+                    with cb_lock:
+                        consecutive_errors += 1
+                        if consecutive_errors >= 3:
+                            stop_requested = True
+                            tui.log("err", "Circuit breaker aktif (3 kegagalan berturut-turut) — upload dihentikan untuk menghemat FUP")
+                    with failed_lock:
+                        failed_for_gz.append(rel)
+                    tui.log("warn", f"{rel} masuk antrean fallback gz+restore")
+
+                tui.set_worker(wid, "-", "idle", 0, 0, 0.0)
+                q.task_done()
+
+            if ftp is not None:
+                try:
+                    ftp.quit()
+                except Exception:
+                    pass
+
+        threads = [threading.Thread(target=worker_fn, args=(i,), daemon=True) for i in range(1, JOBS + 1)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+
+        manual_url = None
+        manual_reason = None
+        if failed_for_gz and not stop_requested:
+            tui.log("info", f"Memulai fallback gz+restore aman untuk {len(failed_for_gz)} file...")
+            gz_uploaded = []
+            try:
+                ftp = open_ftp(timeout=120)
+                known_dirs = set()
+                for rel in failed_for_gz:
+                    local_path = os.path.join(REPO_DIR, rel)
+                    local_size = os.path.getsize(local_path)
+                    rel_dir = os.path.dirname(rel)
+                    if rel_dir and rel_dir != ".":
+                        ensure_remote_dirs(ftp, [rel_dir], known_dirs)
+                    gz_local = local_path + ".syn_tmp.gz"
+                    try:
+                        with open(local_path, "rb") as src, gzip.open(gz_local, "wb", compresslevel=9) as dst:
+                            shutil.copyfileobj(src, dst)
+                        gz_size = os.path.getsize(gz_local)
+                        remote_gz = f"{FTP_ROOT}/{rel}.gz"
+                        remote_gz_tmp = f"{remote_gz}.synup"
+                        upload_stream_verified(ftp, gz_local, remote_gz_tmp, remote_gz, gz_size, tui, 1, rel, "fallback gz")
+                        gz_uploaded.append(rel)
+                        tui.log("ok", f"Upload .gz terverifikasi: {rel}.gz ({fmt_bytes(gz_size)})")
+                    except Exception as e:
+                        tui.log("err", f"Fallback upload .gz gagal untuk {rel}: {e}")
+                        tui.mark_done("fail", local_size)
+                    finally:
+                        if os.path.exists(gz_local):
+                            os.remove(gz_local)
+                try:
+                    ftp.quit()
+                except Exception:
+                    pass
+            except Exception as e:
+                tui.log("err", f"Koneksi FTP fallback gagal: {e}")
+
+            if gz_uploaded:
+                tui.set_worker(1, f"{len(gz_uploaded)} file", "gz_restore HTTP", 0, 0, 0.0)
+                res_map, err_msg, manual_url = call_gz_restore(gz_uploaded)
+                if err_msg:
+                    manual_reason = err_msg
+                    tui.log("warn", f"gz_restore: {err_msg}")
+                    for rel in gz_uploaded:
+                        tui.mark_done("fail", os.path.getsize(os.path.join(REPO_DIR, rel)))
+                else:
+                    for rel in gz_uploaded:
+                        lsz = os.path.getsize(os.path.join(REPO_DIR, rel))
+                        st, detail = res_map.get(rel, ("fail", f"Tidak ada respons untuk {rel}"))
+                        if st == "ok":
+                            tui.log("ok", f"Restore OK: {rel}")
+                            with manifest_lock:
+                                manifest[rel] = hashes[rel]
+                                save_manifest(files, manifest)
+                            tui.mark_done("fallback", lsz)
+                        else:
+                            tui.log("err", f"Restore gagal: {detail}")
+                            tui.mark_done("fail", lsz)
+    finally:
+        tui.stop()
+
+    elapsed = time.monotonic() - tui.start_time
+    avg_spd = tui.bytes_committed / max(0.001, elapsed)
+    print(f"==> Ringkasan Deploy [{tui.conn_label()}]:")
+    print(f"    Sukses (.synup) : {tui.ok_files}")
+    print(f"    Fallback (gz)   : {tui.fallback_files}")
+    print(f"    Gagal           : {tui.fail_files}")
+    print(f"    Total Data      : {fmt_bytes(tui.bytes_committed)} dalam {elapsed:.1f}s ({fmt_speed(avg_spd)})")
+    if manual_url and manual_reason:
+        print(f" ⚠ {manual_reason}")
+        print(f"   Buka manual di browser: {manual_url}")
+    return 1 if tui.fail_files > 0 or stop_requested else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+PYEOF
 }
 
 do_ftp_fetch() {
@@ -359,8 +831,54 @@ do_ftp_fetch() {
   if timeout 300 lftp -f "$script"; then rm -f "$script"; ok "Fetch selesai"; else rm -f "$script"; die "Fetch gagal"; fi
 }
 
+do_sub_deploys() {
+  local deploy_scripts=()
+  if [ -f "$REPO_DIR/terpadu/terpadu-syn.sh" ]; then
+    deploy_scripts+=("$REPO_DIR/terpadu/terpadu-syn.sh")
+  fi
+  if [ -d "$REPO_DIR/terpadu" ]; then
+    while IFS= read -r s; do
+      [ -n "$s" ] && deploy_scripts+=("$s")
+    done < <(find "$REPO_DIR/terpadu" -type f -name "deploy.sh" | sort)
+  fi
+
+  if [ "${#deploy_scripts[@]}" -eq 0 ]; then
+    return 0
+  fi
+
+  log "Menjalankan semua script deploy subproyek (${#deploy_scripts[@]})"
+  local failed_scripts=()
+  for s in "${deploy_scripts[@]}"; do
+    local rel="${s#"$REPO_DIR/"}"
+    log "Deploy subproyek: $rel"
+    if [ "$DRY_RUN" = 1 ]; then
+      if bash "$s" --dry-run; then
+        ok "[dry-run] $rel OK"
+      else
+        warn "[dry-run] $rel gagal"
+        failed_scripts+=("$rel")
+      fi
+    else
+      if bash "$s"; then
+        ok "$rel selesai"
+      else
+        warn "$rel gagal"
+        failed_scripts+=("$rel")
+      fi
+    fi
+  done
+
+  if [ "${#failed_scripts[@]}" -gt 0 ]; then
+    warn "Sebagian script deploy subproyek gagal: ${failed_scripts[*]}"
+  fi
+}
+
 case "$MODE" in
-  push) [ "$DO_FTP" = 1 ] && do_ftp_push; [ "$DO_GIT" = 1 ] && do_git ;;
+  push)
+    [ "$DO_FTP" = 1 ] && do_ftp_push
+    [ "$DO_FTP" = 1 ] && [ "$DO_SUB_DEPLOY" = 1 ] && do_sub_deploys
+    [ "$DO_GIT" = 1 ] && do_git
+    ;;
   fetch) do_ftp_fetch ;;
 esac
 

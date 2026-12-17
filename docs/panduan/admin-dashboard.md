@@ -2,7 +2,7 @@
 title: "Panduan Panel Admin"
 description: "Panduan pengelolaan konten website, divisi kepengurusan, dan pemantauan insight bagi pengurus berwenang di ukmipolmed.my.id."
 permalink: /panduan/admin-dashboard/
-last_modified_at: 2026-12-15
+last_modified_at: 2026-12-17
 category: "Panduan Pengurus & Admin"
 order: 5
 schema_type: TechArticle
@@ -21,6 +21,7 @@ schema_type: TechArticle
 - **Manajemen Konten & Blog**: Menambah, menyunting, dan menerbitkan artikel atau informasi kegiatan.
 - **Data Kepengurusan**: Memperbarui informasi divisi dan struktur kepengurusan aktif.
 - **Pemantauan Insight**: Melihat statistik kunjungan dan aktivitas konten secara ringkas.
+- **Akun Penulis & AppStore**: Admin dapat mengatur izin per akun untuk mengakses Panel Penulis (`/menulis`) dan/atau UKMI AppStore (`/upload-aplikasi`). Akun yang sudah login dan membuka `/login` akan melihat halaman Portal Proyek sesuai izin aksesnya.
 
 ## Notifikasi & Konfirmasi
 

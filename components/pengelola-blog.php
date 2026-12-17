@@ -1,5 +1,9 @@
 <?php
 require_once __DIR__ . '/../s3_gc_helper.php';
+require_once __DIR__ . '/../assessments_store.php';
+if (!function_exists('seo_corrector_get_manual_notes')) {
+	require_once __DIR__ . '/../seo_corrector_helper.php';
+}
 if (($adminComponentMode ?? '') === 'handle') {
 	if ($loggedIn && isset($_POST['save_embed_script_allowlist'])) {
 		$rawAllow = (string) ($_POST['embed_script_allowlist_custom'] ?? '');
@@ -263,6 +267,9 @@ if (($adminComponentMode ?? '') === 'handle') {
 					$error = 'Gagal menyimpan postingan.';
 				} else {
 					if (!empty($oldRefs)) s3_gc_prune_keys(array_keys($oldRefs));
+					if (isset($_POST['pa_add'])) {
+						assessments_save_from_post($slug, $authorId, $title ?: 'Tanpa judul', $now, $_POST);
+					}
 					$message = 'Postingan disimpan.';
 					appendLog($config, $configPath, 'blog-updated', $maxLogs, $archiveLimitDays);
 					$blogEditingIdx = -1;
@@ -276,222 +283,428 @@ if (($adminComponentMode ?? '') === 'handle') {
 }
 ?>
 <div class="section" style="margin-top: 10px;">
-	<h2 style="margin:0 0 8px; font-size:16px;">Blog</h2>
 	<?php $totalCount = count($posts); $activeCount = count(array_filter($posts, function($p){ return empty($p['archived']); })); $blogLimitReached = ($totalCount >= $maxPosts && $blogEditingIdx === -1); ?>
+	<div class="cred-section-head">
+		<h2>Blog</h2>
+		<span class="cred-badge <?php echo $blogLimitReached ? 'cred-badge--warn' : 'cred-badge--accent'; ?>"><?php echo $totalCount; ?> / <?php echo $maxPosts; ?> Postingan</span>
+	</div>
 	<p class="muted-text" style="margin:0 0 10px; <?php echo $blogLimitReached ? 'color:#f87171;' : ''; ?>">Maksimal <?php echo $maxPosts; ?> postingan tersimpan. Saat ini tersimpan: <?php echo $totalCount; ?> (aktif: <?php echo $activeCount; ?>)<?php echo $blogLimitReached ? ' · Hapus posting lama sebelum menambah baru.' : ''; ?></p>
-	<form method="post" class="stack-sm" id="blog-form" data-autosave-key="blog"><?php echo ukmi_csrf_field(); ?>
-		<input type="hidden" name="blog_edit_idx" id="blog_edit_idx" value="<?php echo (int) $blogEditingIdx; ?>">
-		<div class="field-grid" style="grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));">
-			<div>
-				<label for="blog_title">Judul</label>
-				<input type="text" id="blog_title" name="blog_title" value="<?php echo htmlspecialchars($blogDraft['title'], ENT_QUOTES, 'UTF-8'); ?>" placeholder="Judul postingan" required>
-			</div>
-			<div>
-				<label for="blog_slug">Slug (opsional)</label>
-				<input type="text" id="blog_slug" name="blog_slug" value="<?php echo htmlspecialchars($blogDraft['slug'], ENT_QUOTES, 'UTF-8'); ?>" placeholder="otomatis dari judul">
-				<p class="muted-text" style="margin:4px 0 0;">Dipakai di URL /blog/&lt;slug&gt;</p>
-			</div>
-			<div>
-				<label for="blog_image">Gambar (opsional)</label>
-				<input type="text" id="blog_image" name="blog_image" value="<?php echo htmlspecialchars($blogDraft['image'], ENT_QUOTES, 'UTF-8'); ?>" placeholder="https://...jpg atau data:image/jpeg;base64,...">
-				<input type="file" id="blog_image_file" accept="image/*" style="margin-top:6px;">
-				<p class="muted-text" style="margin:4px 0 0;">Pilih file untuk diunggah (auto compress <=1MB) atau tempel URL gambar.</p>
-				<input type="hidden" id="blog_focal_x" name="blog_focal_x" value="<?php echo htmlspecialchars((string) ($blogDraft['focal_x'] ?? 50), ENT_QUOTES, 'UTF-8'); ?>">
-				<input type="hidden" id="blog_focal_y" name="blog_focal_y" value="<?php echo htmlspecialchars((string) ($blogDraft['focal_y'] ?? 50), ENT_QUOTES, 'UTF-8'); ?>">
-				<p class="muted-text" id="blog_focal_note" style="margin:4px 0 0;">Titik fokus sampul: otomatis dari deteksi wajah saat unggah.</p>
-				<div id="blog_focal_pick" style="position:relative; width:100%; max-width:420px; margin-top:8px; display:none; cursor:crosshair; border:1px solid var(--stroke); border-radius:10px; overflow:hidden;">
-					<img id="blog_focal_img" alt="Pratinjau titik fokus sampul" style="display:block; width:100%; height:auto;">
-					<span id="blog_focal_marker" style="position:absolute; width:18px; height:18px; border-radius:50%; border:2px solid #fff; background:rgba(56,189,248,0.75); transform:translate(-50%,-50%); pointer-events:none; box-shadow:0 0 0 2px rgba(0,0,0,0.45);"></span>
-				</div>
-				<p class="muted-text" style="margin:4px 0 0;">Klik pada pratinjau untuk menetapkan titik fokus sampul secara manual (berguna untuk postingan lama).</p>
-			</div>
-			<div>
-				<label for="blog_author_id">Penulis</label>
-				<select id="blog_author_id" name="blog_author_id">
-					<option value="">Admin UKMI POLMED</option>
-					<?php foreach ((authors_load()['authors'] ?? []) as $au): ?>
-						<option value="<?php echo htmlspecialchars((string) ($au['id'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>" <?php echo (($blogDraft['author_id'] ?? '') === ($au['id'] ?? '')) ? 'selected' : ''; ?>><?php echo htmlspecialchars((string) (($au['pen_name'] ?? '') !== '' ? $au['pen_name'] : ($au['username'] ?? '')), ENT_QUOTES, 'UTF-8'); ?></option>
-					<?php endforeach; ?>
-				</select>
-			</div>
-			<div class="full">
-				<label for="blog_summary">Ringkas</label>
-				<textarea id="blog_summary" name="blog_summary" style="min-height:90px;"><?php echo htmlspecialchars($blogDraft['summary'], ENT_QUOTES, 'UTF-8'); ?></textarea>
-				<p class="muted-text" style="margin:4px 0 0;">Kosongkan agar diringkas otomatis (180 karakter).</p>
-			</div>
-			<div class="full">
-				<label for="blog_body">Konten</label>
-				<textarea id="blog_body" name="blog_body" style="min-height:180px; resize: both;"><?php echo htmlspecialchars($blogDraft['body'], ENT_QUOTES, 'UTF-8'); ?></textarea>
-				<p class="muted-text" style="margin:4px 0 0;">Mendukung Markdown sederhana: judul (#), tebal (**bold**), miring (*italic*), kode (`inline`, ```blok```), dan tautan [teks](https://...).</p>
-			</div>
-		</div>
-		<div class="full" style="margin-top:6px;">
-			<label style="display:flex; align-items:center; gap:10px;">
-				<span>Mode embed HTML</span>
-				<label class="toggle">
-					<input type="checkbox" id="blog_embed_enabled" name="blog_embed_enabled" value="1" <?php echo !empty($blogDraft['embed_enabled']) ? 'checked' : ''; ?>>
-					<span class="slider"></span>
-				</label>
-			</label>
-			<div style="margin-top:10px;">
-				<label>Google Drive Folder (bisa lebih dari satu) — token [[GDRIVE0]], [[GDRIVE1]], ...</label>
-				<div id="gdrive_list">
-					<?php $__gd0 = (array) ($blogDraft['gdrive_folders'] ?? []); if (empty($__gd0) && !empty($blogDraft['gdrive_folder'])) { $__gd0 = [['id' => $blogDraft['gdrive_folder'], 'view' => $blogDraft['gdrive_view'] ?? 'grid']]; } if (empty($__gd0)) { $__gd0 = [['id' => '', 'view' => 'grid']]; } foreach ($__gd0 as $__gd): ?>
-					<div class="gdrive-item" style="display:flex; gap:8px; align-items:center; margin-top:6px;">
-						<input type="text" name="blog_gdrive_id[]" aria-label="Folder ID Google Drive" value="<?php echo htmlspecialchars((string) ($__gd['id'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>" placeholder="Folder ID" style="flex:1;padding:6px;border-radius:8px;">
-						<select name="blog_gdrive_view[]" aria-label="Tampilan Google Drive" style="padding:6px;border-radius:8px;">
-							<option value="grid" <?php echo (($__gd['view'] ?? 'grid') === 'grid') ? 'selected' : ''; ?>>Grid</option>
-							<option value="list" <?php echo (($__gd['view'] ?? 'grid') === 'list') ? 'selected' : ''; ?>>List</option>
-						</select>
-						<button type="button" class="remove-gdrive btn-danger-outline" style="border-radius:8px; padding:6px 10px;">Hapus</button>
-					</div>
-					<?php endforeach; ?>
-				</div>
-				<button type="button" id="add-gdrive" class="btn-secondary" style="margin-top:6px;">Tambah GDrive</button>
-				<p class="muted-text" style="margin:6px 0 0; line-height:1.55;">
-					Cara ambil Folder ID: Google Drive → klik kanan folder → <b>Share</b> → <b>General access</b> = <b>Anyone with the link</b> → <b>Copy link</b>; ambil bagian <b>FOLDER-ID</b> dari <code>https://drive.google.com/drive/folders/FOLDER-ID?usp=sharing</code>.
-					Tempatkan dengan token <code>[[GDRIVE0]]</code>, <code>[[GDRIVE1]]</code>, dst; tanpa token muncul di akhir.
-				</p>
-			</div>
-			<div id="blog_embed_wrap" style="margin-top:6px; <?php echo !empty($blogDraft['embed_enabled']) ? '' : 'display:none;'; ?>">
-				<div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:6px;">
-					<label style="margin:0;">Daftar embed (token: [[EMBED0]], [[EMBED1]], ... — Embed 1 memakai [[EMBED0]])</label>
-					<button type="button" id="add-embed" class="btn-secondary" style="max-width:180px;">Tambah embed</button>
-				</div>
-				<div id="blog_embed_list" class="stack-sm">
-					<?php
-					$embedsDraft = !empty($blogDraft['embeds']) && is_array($blogDraft['embeds']) ? $blogDraft['embeds'] : [];
-					if (empty($embedsDraft)) { $embedsDraft = ['']; }
-					foreach ($embedsDraft as $idx => $embHtml): ?>
-					<div class="embed-item" style="border:1px solid rgba(148,163,184,0.25); padding:10px; border-radius:10px; background: rgba(255,255,255,0.02);">
-						<label style="display:block; font-size:13px; color: var(--muted); margin:0 0 4px;">Embed <?php echo $idx + 1; ?></label>
-						<textarea name="blog_embed_html[]" aria-label="Kode HTML Embed" style="min-height:120px; font-family: 'SFMono-Regular', Consolas, monospace; width:100%; resize: vertical;" placeholder="&lt;iframe ...&gt;&lt;/iframe&gt;"><?php echo htmlspecialchars($embHtml, ENT_QUOTES, 'UTF-8'); ?></textarea>
-						<div style="text-align:right; margin-top:6px;">
-							<button type="button" class="remove-embed btn-danger-outline" style="min-width:90px;">Hapus</button>
-						</div>
-					</div>
-					<?php endforeach; ?>
-				</div>
-				<p class="muted-text" style="margin:4px 0 0;">Letakkan [[EMBED0]], [[EMBED1]], ... di konten sesuai posisi (Embed 1 → [[EMBED0]]). Embed tanpa token muncul di akhir.</p>
-			</div>
-		</div>
-		<div class="inline-actions" style="margin-top: 6px; align-items:center;">
-			<button type="submit" name="blog_save" value="1" <?php echo $blogLimitReached ? 'disabled' : ''; ?>>Simpan postingan</button>
-			<button type="button" id="blog_reset" class="btn-secondary">Bersihkan formulir</button>
-		</div>
-		<p class="muted-text" style="margin:4px 0 0;">Klik Edit pada daftar untuk memuat postingan ke formulir. Simpan akan overwrite entri terpilih atau menambah baru jika kosong.</p>
-	</form>
-	<?php
-	$defaultAllowlist = [];
-	$defaultJsonPath = __DIR__ . '/../default.json';
-	if (is_readable($defaultJsonPath)) {
-		$dTmp = json_decode((string) file_get_contents($defaultJsonPath), true);
-		if (is_array($dTmp) && !empty($dTmp['embed_script_allowlist']) && is_array($dTmp['embed_script_allowlist'])) {
-			$defaultAllowlist = $dTmp['embed_script_allowlist'];
-		}
-	}
-	$customAllowlist = is_array($config['embed_script_allowlist'] ?? null) ? $config['embed_script_allowlist'] : [];
-	?>
-	<div class="admin-box" style="margin-top:10px;">
-		<h3 style="margin:0 0 8px; font-size:15px;">Allowlist Script Embed</h3>
-		<div style="padding:10px 12px; border-radius:10px; border:1px solid rgba(245,158,11,0.45); background:rgba(245,158,11,0.10); color:#fde68a; font-size:13px; line-height:1.5; margin-bottom:10px;">
-			<strong>Peringatan Keamanan:</strong> Mengizinkan domain di daftar ini berarti skrip eksternal (<code>&lt;script src="https://..."&gt;</code>) dari domain tersebut akan dieksekusi di browser pengunjung blog. Hanya tambahkan domain platform terpercaya yang Anda yakini aman. Domain yang tidak terpercaya atau dikompromi dapat memicu <strong>XSS (Cross-Site Scripting)</strong>, pencurian sesi/cookie, atau perubahan konten halaman. Skrip inline tetap diblokir otomatis.
-		</div>
-		<details style="margin-bottom:10px;">
-			<summary style="cursor:pointer; font-size:13px; color:var(--muted);">Lihat daftar domain bawaan (<?php echo count($defaultAllowlist); ?> platform terpercaya)</summary>
-			<div style="margin-top:8px; display:flex; flex-wrap:wrap; gap:6px;">
-				<?php foreach ($defaultAllowlist as $dh): ?>
-					<code style="font-size:12px; padding:2px 6px; border-radius:6px; background:rgba(148,163,184,0.12);"><?php echo htmlspecialchars((string) $dh, ENT_QUOTES, 'UTF-8'); ?></code>
-				<?php endforeach; ?>
-			</div>
-		</details>
-		<form method="post">
-			<label for="embed_script_allowlist_custom" style="display:block; font-size:13px; margin-bottom:6px;">Domain tambahan admin (satu domain per baris, tanpa <code>https://</code> atau wildcard <code>*</code>)</label>
-			<textarea id="embed_script_allowlist_custom" name="embed_script_allowlist_custom" rows="4" placeholder="contoh.com&#10;cdn.contoh.com" style="width:100%; font-family:'SFMono-Regular', Consolas, monospace; padding:8px 10px; border-radius:8px; border:1px solid rgba(148,163,184,0.3); background:rgba(15,23,42,0.4); color:var(--text);"><?php echo htmlspecialchars(implode("\n", $customAllowlist), ENT_QUOTES, 'UTF-8'); ?></textarea>
-			<div style="margin-top:8px;">
-				<button type="submit" name="save_embed_script_allowlist" value="1">Simpan allowlist script</button>
-			</div>
-		</form>
+	<div class="inline-actions" style="margin:0 0 10px;">
+		<button type="button" id="open-blog-editor-modal" class="btn-secondary" <?php echo $blogLimitReached ? 'disabled' : ''; ?>>Tulis Postingan</button>
 	</div>
 	<div class="admin-box" style="margin-top:10px;">
-		<div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin:0 0 8px;">
+		<div class="cred-section-head">
 			<h3 style="margin:0; font-size:15px;">Daftar postingan</h3>
-			<?php if (!empty($posts)): ?>
-				<input type="search" id="blog_post_search" placeholder="Cari postingan..." autocomplete="off" style="max-width:320px; flex:1 1 220px; padding:8px 10px; border-radius:8px; border:1px solid rgba(148,163,184,0.3); background: rgba(15,23,42,0.4); color: var(--text);">
-			<?php endif; ?>
+			<span class="cred-badge cred-badge--accent"><?php echo $activeCount; ?> Aktif</span>
 		</div>
-		<?php if (empty($posts)): ?>
-			<p class="muted-text" style="margin:0;">Belum ada postingan.</p>
+		<?php if (empty($posts) || $activeCount === 0): ?>
+			<p class="muted-text" style="margin:0;">Belum ada postingan aktif.</p>
 		<?php else: ?>
-			<p class="muted-text" id="blog_post_search_info" style="margin:0 0 6px;"></p>
-			<ul class="logs" id="blog_post_list" style="margin-top:6px; max-height:260px; overflow:auto;">
-				<?php foreach ($posts as $pIdx => $post): ?>
-					<?php if (!empty($post['archived'])) continue; ?>
-					<?php $blogSearchBlob = strtolower(trim((string) ($post['title'] ?? '') . ' ' . ($post['slug'] ?? '') . ' ' . ($post['summary'] ?? ''))); ?>
-					<li class="blog-post-item" data-search="<?php echo htmlspecialchars($blogSearchBlob, ENT_QUOTES, 'UTF-8'); ?>" style="display:flex; justify-content:space-between; gap:8px; align-items:flex-start;">
-						<div>
-							<strong><?php echo htmlspecialchars($post['title'] ?? '-', ENT_QUOTES, 'UTF-8'); ?></strong>
-							<?php if (!empty($post['slug'])): ?><br><span style="color: var(--muted); font-size:12px;">Slug: <?php echo htmlspecialchars($post['slug'], ENT_QUOTES, 'UTF-8'); ?></span><?php endif; ?>
-							<?php if (!empty($post['summary'])): ?><br><span style="color: var(--muted); font-size:12px;">Ringkas: <?php echo htmlspecialchars($post['summary'], ENT_QUOTES, 'UTF-8'); ?></span><?php endif; ?>
-							<?php if (!empty($post['image'])): ?><br><span style="color: var(--muted); font-size:12px;">Gambar: <?php echo htmlspecialchars(strlen($post['image']) > 120 ? substr($post['image'], 0, 120) . '...' : $post['image'], ENT_QUOTES, 'UTF-8'); ?></span><?php endif; ?>
-							<?php if (!empty($post['embed_enabled'])): ?><br><span style="color: var(--muted); font-size:12px;">Embed aktif (<?php echo isset($post['embeds']) && is_array($post['embeds']) ? count($post['embeds']) : 0; ?>)</span><?php endif; ?>
-							<?php if (!empty($post['created_at'])): ?><br><span style="color: var(--muted); font-size:12px;">Dibuat: <?php echo htmlspecialchars($post['created_at'], ENT_QUOTES, 'UTF-8'); ?></span><?php endif; ?>
-						</div>
-						<div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
-							<form method="post" style="margin:0;"><?php echo ukmi_csrf_field(); ?>
-								<input type="hidden" name="blog_edit_idx" value="<?php echo $pIdx; ?>">
-								<button type="submit" class="btn-secondary" style="min-width:80px;">Edit</button>
-							</form>
-							<?php if (!empty($post['archived'])): ?>
-								<form method="post" style="margin:0;"><?php echo ukmi_csrf_field(); ?>
-										<input type="hidden" name="restore_post_idx" value="<?php echo $pIdx; ?>">
-										<button type="submit" style="min-width:90px; background: linear-gradient(135deg, #38bdf8, #0ea5e9); color: #0b1727; box-shadow: 0 10px 30px rgba(14,165,233,0.35); border: none;">Pulihkan</button>
-									</form>
-								<?php else: ?>
-									<form method="post" style="margin:0;"><?php echo ukmi_csrf_field(); ?>
-										<input type="hidden" name="archive_blog_idx" value="<?php echo $pIdx; ?>">
-										<button type="submit" class="btn-secondary" style="min-width:90px;">Arsipkan</button>
-									</form>
-								<?php endif; ?>
-							<form method="post" style="margin:0;" onsubmit="return uiConfirm(event, 'Hapus postingan ini?');"><?php echo ukmi_csrf_field(); ?>
-								<input type="hidden" name="delete_blog_idx" value="<?php echo $pIdx; ?>">
-								<button type="submit" class="btn-danger" style="min-width:90px; border: none;">Hapus</button>
-							</form>
-						</div>
-					</li>
-				<?php endforeach; ?>
-			</ul>
+			<div class="cred-toolbar">
+				<input type="search" id="blog_post_search" placeholder="Cari judul, slug, atau ringkasan..." autocomplete="off" aria-label="Cari postingan">
+				<label class="cred-per-page" for="blog_post_per_page">
+					<span>Tampilkan</span>
+					<select id="blog_post_per_page">
+						<option value="5">5</option>
+						<option value="10" selected>10</option>
+						<option value="25">25</option>
+						<option value="50">50</option>
+					</select>
+					<span>baris</span>
+				</label>
+			</div>
+			<div class="cred-table-wrap">
+				<table class="cred-table" id="blog_post_table">
+					<thead>
+						<tr>
+							<th style="width:44px;">#</th>
+							<th>Postingan</th>
+							<th style="width:155px;">Dibuat</th>
+							<th style="width:185px;">Aksi</th>
+						</tr>
+					</thead>
+					<tbody>
+						<?php $bRowNum = 0; foreach ($posts as $pIdx => $post): ?>
+							<?php if (!empty($post['archived'])) continue; $bRowNum++; ?>
+							<?php $blogSearchBlob = strtolower(trim((string) ($post['title'] ?? '') . ' ' . ($post['slug'] ?? '') . ' ' . ($post['summary'] ?? ''))); ?>
+							<tr class="cred-data-row" data-search="<?php echo htmlspecialchars($blogSearchBlob, ENT_QUOTES, 'UTF-8'); ?>">
+								<td class="cred-row-num muted-text"><?php echo $bRowNum; ?></td>
+								<td>
+									<div style="font-weight:600;"><?php echo htmlspecialchars($post['title'] ?? '-', ENT_QUOTES, 'UTF-8'); ?></div>
+									<?php if (!empty($post['slug'])): ?><div class="muted-text" style="font-size:11.5px;">/blog/<?php echo htmlspecialchars($post['slug'], ENT_QUOTES, 'UTF-8'); ?></div><?php endif; ?>
+									<?php if (!empty($post['summary'])): ?><div class="muted-text" style="font-size:12px; max-width:380px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"><?php echo htmlspecialchars($post['summary'], ENT_QUOTES, 'UTF-8'); ?></div><?php endif; ?>
+									<?php if (!empty($post['embed_enabled'])): ?><span class="cred-badge cred-badge--accent" style="margin-top:2px;">Embed (<?php echo isset($post['embeds']) && is_array($post['embeds']) ? count($post['embeds']) : 0; ?>)</span><?php endif; ?>
+								</td>
+								<td class="muted-text" style="font-size:12px;">
+									<?php if (!empty($post['created_at'])): ?>
+										<time class="ukmi-local-time" datetime="<?php echo htmlspecialchars($post['created_at'], ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($post['created_at'], ENT_QUOTES, 'UTF-8'); ?></time>
+									<?php else: ?>
+										-
+									<?php endif; ?>
+								</td>
+								<td>
+									<div class="cred-actions">
+										<form method="post" style="margin:0;"><?php echo ukmi_csrf_field(); ?>
+											<input type="hidden" name="blog_edit_idx" value="<?php echo $pIdx; ?>">
+											<button type="submit" class="btn-secondary cred-page-btn">Edit</button>
+										</form>
+										<form method="post" style="margin:0;"><?php echo ukmi_csrf_field(); ?>
+											<input type="hidden" name="archive_blog_idx" value="<?php echo $pIdx; ?>">
+											<button type="submit" class="btn-secondary cred-page-btn">Arsipkan</button>
+										</form>
+										<form method="post" style="margin:0;" onsubmit="return uiConfirm(event, 'Hapus postingan ini?');"><?php echo ukmi_csrf_field(); ?>
+											<input type="hidden" name="delete_blog_idx" value="<?php echo $pIdx; ?>">
+											<button type="submit" class="btn-danger-outline cred-page-btn">Hapus</button>
+										</form>
+									</div>
+								</td>
+							</tr>
+						<?php endforeach; ?>
+						<tr id="blog_post_empty" style="display:none;">
+							<td colspan="4" class="cred-empty-row">Tidak ada postingan yang cocok dengan pencarian.</td>
+						</tr>
+					</tbody>
+				</table>
+			</div>
+			<div id="blog_post_pagination" class="cred-pagination">
+				<span class="muted-text" id="blog_post_page_info" style="font-size:12px;"></span>
+				<div id="blog_post_page_controls" class="cred-page-controls">
+					<button type="button" id="blog_post_prev" class="btn-secondary cred-page-btn">Sebelumnya</button>
+					<span id="blog_post_page_numbers" class="cred-page-controls"></span>
+					<button type="button" id="blog_post_next" class="btn-secondary cred-page-btn">Berikutnya</button>
+				</div>
+			</div>
 		<?php endif; ?>
 	</div>
 
 	<div class="admin-box" style="margin-top:10px;">
-		<h3 style="margin:0 0 8px; font-size:15px;">Arsip postingan</h3>
 		<?php
 		$archivedEntries = is_array($config['posts_archived'] ?? null) ? array_values($config['posts_archived']) : [];
 		?>
+		<div class="cred-section-head">
+			<h3 style="margin:0; font-size:15px;">Arsip postingan</h3>
+			<span class="cred-badge"><?php echo count($archivedEntries); ?> Arsip</span>
+		</div>
 		<?php if (empty($archivedEntries)): ?>
 			<p class="muted-text" style="margin:0;">Belum ada arsip postingan.</p>
 		<?php else: ?>
-			<ul class="logs" style="margin-top:6px; max-height:220px; overflow:auto;">
-				<?php foreach ($archivedEntries as $idx => $item): ?>
-					<li style="display:flex; justify-content:space-between; gap:8px; align-items:flex-start;">
-						<div>
-							<strong><?php echo htmlspecialchars($item['title'] ?? '-', ENT_QUOTES, 'UTF-8'); ?></strong>
-							<?php if (!empty($item['slug'])): ?><br><span style="color: var(--muted); font-size:12px;">Slug: <?php echo htmlspecialchars($item['slug'], ENT_QUOTES, 'UTF-8'); ?></span><?php endif; ?>
-							<?php if (!empty($item['archived_at'])): ?><br><span style="font-size:12px; color: var(--muted);">Diarsipkan: <?php echo htmlspecialchars($item['archived_at'], ENT_QUOTES, 'UTF-8'); ?></span><?php endif; ?>
-						</div>
-						<form method="post" style="margin:0;"><?php echo ukmi_csrf_field(); ?>
-							<input type="hidden" name="restore_post_idx" value="<?php echo $idx; ?>">
-							<?php if (!empty($item['slug'])): ?>
-								<input type="hidden" name="restore_post_slug" value="<?php echo htmlspecialchars($item['slug'], ENT_QUOTES, 'UTF-8'); ?>">
-							<?php endif; ?>
-							<button type="submit" style="min-width:110px; background: linear-gradient(135deg, #22c55e, #16a34a); color: #06250f; box-shadow: 0 10px 24px rgba(34, 197, 94, 0.35); border: none;">Pulihkan</button>
-						</form>
-					</li>
-				<?php endforeach; ?>
-			</ul>
-			<p class="muted-text" style="margin:6px 0 0;">Menampilkan <?php echo count($archivedEntries); ?> arsip. Arsip ditandai pada daftar posting.</p>
+			<div class="cred-toolbar">
+				<input type="search" id="blog_archive_search" placeholder="Cari arsip postingan..." autocomplete="off" aria-label="Cari arsip postingan">
+				<label class="cred-per-page" for="blog_archive_per_page">
+					<span>Tampilkan</span>
+					<select id="blog_archive_per_page">
+						<option value="5">5</option>
+						<option value="10" selected>10</option>
+						<option value="25">25</option>
+						<option value="50">50</option>
+					</select>
+					<span>baris</span>
+				</label>
+			</div>
+			<div class="cred-table-wrap">
+				<table class="cred-table" id="blog_archive_table">
+					<thead>
+						<tr>
+							<th style="width:44px;">#</th>
+							<th>Postingan</th>
+							<th style="width:155px;">Diarsipkan</th>
+							<th style="width:110px;">Aksi</th>
+						</tr>
+					</thead>
+					<tbody>
+						<?php foreach ($archivedEntries as $idx => $item):
+							$archSearch = strtolower(trim((string) ($item['title'] ?? '') . ' ' . ($item['slug'] ?? '')));
+						?>
+							<tr class="cred-data-row" data-search="<?php echo htmlspecialchars($archSearch, ENT_QUOTES, 'UTF-8'); ?>">
+								<td class="cred-row-num muted-text"><?php echo $idx + 1; ?></td>
+								<td>
+									<div style="font-weight:600;"><?php echo htmlspecialchars($item['title'] ?? '-', ENT_QUOTES, 'UTF-8'); ?></div>
+									<?php if (!empty($item['slug'])): ?><div class="muted-text" style="font-size:11.5px;">/blog/<?php echo htmlspecialchars($item['slug'], ENT_QUOTES, 'UTF-8'); ?></div><?php endif; ?>
+								</td>
+								<td class="muted-text" style="font-size:12px;">
+									<?php if (!empty($item['archived_at'])): ?>
+										<time class="ukmi-local-time" datetime="<?php echo htmlspecialchars($item['archived_at'], ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($item['archived_at'], ENT_QUOTES, 'UTF-8'); ?></time>
+									<?php else: ?>
+										-
+									<?php endif; ?>
+								</td>
+								<td>
+									<div class="cred-actions">
+										<form method="post" style="margin:0;"><?php echo ukmi_csrf_field(); ?>
+											<input type="hidden" name="restore_post_idx" value="<?php echo $idx; ?>">
+											<?php if (!empty($item['slug'])): ?>
+												<input type="hidden" name="restore_post_slug" value="<?php echo htmlspecialchars($item['slug'], ENT_QUOTES, 'UTF-8'); ?>">
+											<?php endif; ?>
+											<button type="submit" class="btn-secondary cred-page-btn">Pulihkan</button>
+										</form>
+									</div>
+								</td>
+							</tr>
+						<?php endforeach; ?>
+						<tr id="blog_archive_empty" style="display:none;">
+							<td colspan="4" class="cred-empty-row">Tidak ada arsip postingan yang cocok dengan pencarian.</td>
+						</tr>
+					</tbody>
+				</table>
+			</div>
+			<div id="blog_archive_pagination" class="cred-pagination">
+				<span class="muted-text" id="blog_archive_page_info" style="font-size:12px;"></span>
+				<div id="blog_archive_page_controls" class="cred-page-controls">
+					<button type="button" id="blog_archive_prev" class="btn-secondary cred-page-btn">Sebelumnya</button>
+					<span id="blog_archive_page_numbers" class="cred-page-controls"></span>
+					<button type="button" id="blog_archive_next" class="btn-secondary cred-page-btn">Berikutnya</button>
+				</div>
+			</div>
 		<?php endif; ?>
+	</div>
+</div>
+
+<!-- Modal Tulis / Edit Postingan Blog -->
+<?php $blogModalAutoOpen = ($blogEditingIdx >= 0 || !empty($blogDraft['title']) || !empty($blogDraft['body'])); ?>
+<div id="blog_editor_modal" class="cred-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="blog_editor_modal_title" aria-hidden="true" data-auto-open="<?php echo $blogModalAutoOpen ? '1' : '0'; ?>">
+	<div class="cred-modal" style="max-width:780px; width:95vw;">
+		<div class="cred-modal-head">
+			<h3 id="blog_editor_modal_title"><?php echo $blogEditingIdx >= 0 ? 'Edit Postingan' : 'Tulis Postingan Baru'; ?></h3>
+		</div>
+		<form method="post" class="stack-sm" id="blog-form" data-autosave-key="blog"><?php echo ukmi_csrf_field(); ?>
+			<input type="hidden" name="blog_edit_idx" id="blog_edit_idx" value="<?php echo (int) $blogEditingIdx; ?>">
+			<?php $__blogManualNotes = ($blogEditingIdx >= 0 && !empty($blogDraft['slug']) && function_exists('seo_corrector_get_manual_notes')) ? seo_corrector_get_manual_notes((string) $blogDraft['slug']) : []; ?>
+			<?php if (!empty($__blogManualNotes)): ?>
+				<div style="padding:10px 12px; border-radius:10px; border:1px solid rgba(245,158,11,0.45); background:rgba(245,158,11,0.10); font-size:12.5px;">
+					<strong style="color:#fcd34d;">Catatan Manual E-E-A-T (belum terselesaikan di Analisis AI):</strong>
+					<ul style="margin:4px 0 0; padding-left:18px;">
+						<?php foreach ($__blogManualNotes as $__bmn): ?>
+							<li><?php echo htmlspecialchars((string) $__bmn, ENT_QUOTES, 'UTF-8'); ?></li>
+						<?php endforeach; ?>
+					</ul>
+				</div>
+			<?php endif; ?>
+			<div class="field-grid" style="grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));">
+				<div>
+					<label for="blog_title">Judul</label>
+					<input type="text" id="blog_title" name="blog_title" value="<?php echo htmlspecialchars($blogDraft['title'], ENT_QUOTES, 'UTF-8'); ?>" placeholder="Judul postingan" required>
+				</div>
+				<div>
+					<label for="blog_slug">Slug (opsional)</label>
+					<input type="text" id="blog_slug" name="blog_slug" value="<?php echo htmlspecialchars($blogDraft['slug'], ENT_QUOTES, 'UTF-8'); ?>" placeholder="otomatis dari judul">
+					<p class="muted-text" style="margin:4px 0 0;">Dipakai di URL /blog/&lt;slug&gt;</p>
+				</div>
+				<div>
+					<label for="blog_image">Gambar (opsional)</label>
+					<input type="text" id="blog_image" name="blog_image" value="<?php echo htmlspecialchars($blogDraft['image'], ENT_QUOTES, 'UTF-8'); ?>" placeholder="https://...jpg atau data:image/jpeg;base64,...">
+					<input type="file" id="blog_image_file" accept="image/*" style="margin-top:6px;">
+					<p class="muted-text" style="margin:4px 0 0;">Pilih file untuk diunggah (auto compress <=1MB) atau tempel URL gambar.</p>
+					<input type="hidden" id="blog_focal_x" name="blog_focal_x" value="<?php echo htmlspecialchars((string) ($blogDraft['focal_x'] ?? 50), ENT_QUOTES, 'UTF-8'); ?>">
+					<input type="hidden" id="blog_focal_y" name="blog_focal_y" value="<?php echo htmlspecialchars((string) ($blogDraft['focal_y'] ?? 50), ENT_QUOTES, 'UTF-8'); ?>">
+					<p class="muted-text" id="blog_focal_note" style="margin:4px 0 0;">Titik fokus sampul: otomatis dari deteksi wajah saat unggah.</p>
+					<div id="blog_focal_pick" style="position:relative; width:100%; max-width:420px; margin-top:8px; display:none; cursor:crosshair; border:1px solid var(--stroke); border-radius:10px; overflow:hidden;">
+						<img id="blog_focal_img" alt="Pratinjau titik fokus sampul" style="display:block; width:100%; height:auto;">
+						<span id="blog_focal_marker" style="position:absolute; width:18px; height:18px; border-radius:50%; border:2px solid #fff; background:rgba(56,189,248,0.75); transform:translate(-50%,-50%); pointer-events:none; box-shadow:0 0 0 2px rgba(0,0,0,0.45);"></span>
+					</div>
+					<p class="muted-text" style="margin:4px 0 0;">Klik pada pratinjau untuk menetapkan titik fokus sampul secara manual (berguna untuk postingan lama).</p>
+				</div>
+				<div>
+					<label for="blog_author_id">Penulis</label>
+					<select id="blog_author_id" name="blog_author_id">
+						<option value="">Admin UKMI POLMED</option>
+						<?php foreach ((authors_load()['authors'] ?? []) as $au): ?>
+							<option value="<?php echo htmlspecialchars((string) ($au['id'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>" <?php echo (($blogDraft['author_id'] ?? '') === ($au['id'] ?? '')) ? 'selected' : ''; ?>><?php echo htmlspecialchars((string) (($au['pen_name'] ?? '') !== '' ? $au['pen_name'] : ($au['username'] ?? '')), ENT_QUOTES, 'UTF-8'); ?></option>
+						<?php endforeach; ?>
+					</select>
+				</div>
+				<div class="full">
+					<label for="blog_summary">Ringkas</label>
+					<textarea id="blog_summary" name="blog_summary" style="min-height:90px;"><?php echo htmlspecialchars($blogDraft['summary'], ENT_QUOTES, 'UTF-8'); ?></textarea>
+					<p class="muted-text" style="margin:4px 0 0;">Kosongkan agar diringkas otomatis (180 karakter).</p>
+				</div>
+				<div class="full">
+					<label for="blog_body">Konten</label>
+					<textarea id="blog_body" name="blog_body" style="min-height:180px; resize: both;"><?php echo htmlspecialchars($blogDraft['body'], ENT_QUOTES, 'UTF-8'); ?></textarea>
+					<div class="inline-actions" style="margin-top:6px; align-items:center;">
+						<label class="btn-secondary" style="margin:0; cursor:pointer; width:auto; padding:6px 11px; font-size:12px;">Upload file .md / .docx<input type="file" id="blog_md_file" accept=".md,.markdown,.txt,.docx" style="display:none;"></label>
+						<button type="button" id="blog_md_preview_btn" class="btn-secondary" style="width:auto; padding:6px 11px; font-size:12px;">Preview</button>
+						<span id="blog_body_info" class="muted-text" style="font-size:12px;"></span>
+					</div>
+					<div id="blog_md_preview" style="display:none; margin-top:8px; padding:12px; border:1px solid var(--stroke); border-radius:10px; background:var(--panel-soft); max-height:320px; overflow:auto;"></div>
+					<p class="muted-text" style="margin:4px 0 0;">Mendukung Markdown sederhana: judul (#), tebal (**bold**), miring (*italic*), kode (`inline`, ```blok```), dan tautan [teks](https://...).</p>
+				</div>
+			</div>
+			<div class="full" style="margin-top:6px;">
+				<label style="display:flex; align-items:center; gap:10px;">
+					<span>Mode embed HTML</span>
+					<label class="toggle">
+						<input type="checkbox" id="blog_embed_enabled" name="blog_embed_enabled" value="1" <?php echo !empty($blogDraft['embed_enabled']) ? 'checked' : ''; ?>>
+						<span class="slider"></span>
+					</label>
+				</label>
+				<div style="margin-top:10px;">
+					<label>Google Drive Folder (bisa lebih dari satu) — token [[GDRIVE0]], [[GDRIVE1]], ...</label>
+					<div id="gdrive_list">
+						<?php $__gd0 = (array) ($blogDraft['gdrive_folders'] ?? []); if (empty($__gd0) && !empty($blogDraft['gdrive_folder'])) { $__gd0 = [['id' => $blogDraft['gdrive_folder'], 'view' => $blogDraft['gdrive_view'] ?? 'grid']]; } if (empty($__gd0)) { $__gd0 = [['id' => '', 'view' => 'grid']]; } foreach ($__gd0 as $__gd): ?>
+						<div class="gdrive-item" style="display:flex; gap:8px; align-items:center; margin-top:6px;">
+							<input type="text" name="blog_gdrive_id[]" aria-label="Folder ID Google Drive" value="<?php echo htmlspecialchars((string) ($__gd['id'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>" placeholder="Folder ID" style="flex:1;padding:6px;border-radius:8px;">
+							<select name="blog_gdrive_view[]" aria-label="Tampilan Google Drive" style="padding:6px;border-radius:8px;">
+								<option value="grid" <?php echo (($__gd['view'] ?? 'grid') === 'grid') ? 'selected' : ''; ?>>Grid</option>
+								<option value="list" <?php echo (($__gd['view'] ?? 'grid') === 'list') ? 'selected' : ''; ?>>List</option>
+							</select>
+							<button type="button" class="remove-gdrive btn-danger-outline" style="border-radius:8px; padding:6px 10px;">Hapus</button>
+						</div>
+						<?php endforeach; ?>
+					</div>
+					<button type="button" id="add-gdrive" class="btn-secondary" style="margin-top:6px;">Tambah GDrive</button>
+					<p class="muted-text" style="margin:6px 0 0; line-height:1.55;">
+						Cara ambil Folder ID: Google Drive → klik kanan folder → <b>Share</b> → <b>General access</b> = <b>Anyone with the link</b> → <b>Copy link</b>; ambil bagian <b>FOLDER-ID</b> dari <code>https://drive.google.com/drive/folders/FOLDER-ID?usp=sharing</code>.
+						Tempatkan dengan token <code>[[GDRIVE0]]</code>, <code>[[GDRIVE1]]</code>, dst; tanpa token muncul di akhir.
+					</p>
+				</div>
+				<div id="blog_embed_wrap" style="margin-top:6px; <?php echo !empty($blogDraft['embed_enabled']) ? '' : 'display:none;'; ?>">
+					<div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:6px;">
+						<label style="margin:0;">Daftar embed (token: [[EMBED0]], [[EMBED1]], ... — Embed 1 memakai [[EMBED0]])</label>
+						<button type="button" id="add-embed" class="btn-secondary" style="max-width:180px;">Tambah embed</button>
+					</div>
+					<div id="blog_embed_list" class="stack-sm">
+						<?php
+						$embedsDraft = !empty($blogDraft['embeds']) && is_array($blogDraft['embeds']) ? $blogDraft['embeds'] : [];
+						if (empty($embedsDraft)) { $embedsDraft = ['']; }
+						foreach ($embedsDraft as $idx => $embHtml): ?>
+						<div class="embed-item" style="border:1px solid rgba(148,163,184,0.25); padding:10px; border-radius:10px; background: rgba(255,255,255,0.02);">
+							<label style="display:block; font-size:13px; color: var(--muted); margin:0 0 4px;">Embed <?php echo $idx + 1; ?></label>
+							<textarea name="blog_embed_html[]" aria-label="Kode HTML Embed" style="min-height:120px; font-family: 'SFMono-Regular', Consolas, monospace; width:100%; resize: vertical;" placeholder="&lt;iframe ...&gt;&lt;/iframe&gt;"><?php echo htmlspecialchars($embHtml, ENT_QUOTES, 'UTF-8'); ?></textarea>
+							<div style="text-align:right; margin-top:6px;">
+								<button type="button" class="remove-embed btn-danger-outline" style="min-width:90px;">Hapus</button>
+							</div>
+						</div>
+						<?php endforeach; ?>
+					</div>
+					<p class="muted-text" style="margin:4px 0 0;">Letakkan [[EMBED0]], [[EMBED1]], ... di konten sesuai posisi (Embed 1 → [[EMBED0]]). Embed tanpa token muncul di akhir.</p>
+				</div>
+				<?php $__blogPostAssess = ($blogEditingIdx >= 0 && !empty($blogDraft['slug'])) ? assessments_for_post((string) $blogDraft['slug']) : []; ?>
+				<div style="margin-top:12px; border-top:1px dashed var(--stroke); padding-top:10px;">
+					<?php if (!empty($__blogPostAssess)): ?>
+						<div class="muted-text" style="font-size:12px; margin-bottom:6px;">Pretest/Posttest yang sudah ada:</div>
+						<?php foreach ($__blogPostAssess as $as): ?>
+							<div style="font-size:12.5px; margin-bottom:4px;"><?php echo htmlspecialchars((string) ($as['title'] ?? ''), ENT_QUOTES, 'UTF-8'); ?> (<?php echo count($as['key_cells'] ?? []); ?> sel kunci)</div>
+						<?php endforeach; ?>
+					<?php endif; ?>
+					<label for="blog_pa_xlsx">File Excel tugas &amp; kunci (opsional — beri Fill HITAM pada sel kunci)</label>
+					<input type="file" id="blog_pa_xlsx" class="pa_xlsx" accept=".xlsx,.xls,.csv" style="margin-top:6px;">
+					<input type="hidden" name="pa_add" value="1">
+					<input type="hidden" name="pa_key_cells" class="pa_key_cells" value="">
+					<input type="hidden" name="pa_clean_xlsx" class="pa_clean_xlsx" value="">
+					<div class="pa_task_preview" style="margin-top:8px;"></div>
+				</div>
+			</div>
+			<div class="inline-actions" style="margin-top:12px; justify-content:flex-end;">
+				<button type="button" class="btn-secondary" onclick="window.ukmiCloseCredModal && window.ukmiCloseCredModal('blog_editor_modal')" style="width:auto;">Batal</button>
+				<button type="button" id="blog_reset" class="btn-secondary" style="width:auto;">Bersihkan formulir</button>
+				<button type="submit" name="blog_save" value="1" <?php echo $blogLimitReached ? 'disabled' : ''; ?> style="width:auto;">Simpan</button>
+			</div>
+		</form>
+	</div>
+</div>
+
+<?php
+$defaultAllowlist = [];
+$defaultJsonPath = __DIR__ . '/../default.json';
+if (is_readable($defaultJsonPath)) {
+	$dTmp = json_decode((string) file_get_contents($defaultJsonPath), true);
+	if (is_array($dTmp) && !empty($dTmp['embed_script_allowlist']) && is_array($dTmp['embed_script_allowlist'])) {
+		$defaultAllowlist = $dTmp['embed_script_allowlist'];
+	}
+}
+$customAllowlist = is_array($config['embed_script_allowlist'] ?? null) ? $config['embed_script_allowlist'] : [];
+$activeAllowlistRows = [];
+$seenAllowlist = [];
+foreach ($customAllowlist as $ch) {
+	$chStr = strtolower(trim((string) $ch));
+	if ($chStr === '' || isset($seenAllowlist[$chStr])) continue;
+	$seenAllowlist[$chStr] = true;
+	$activeAllowlistRows[] = ['domain' => $chStr, 'source' => 'Tambahan'];
+}
+foreach ($defaultAllowlist as $dh) {
+	$dhStr = strtolower(trim((string) $dh));
+	if ($dhStr === '' || isset($seenAllowlist[$dhStr])) continue;
+	$seenAllowlist[$dhStr] = true;
+	$activeAllowlistRows[] = ['domain' => $dhStr, 'source' => 'Bawaan'];
+}
+?>
+<div class="section" style="margin-top: 10px;">
+	<div class="cred-section-head">
+		<h2>Allowlist Script Embed</h2>
+		<span class="cred-badge cred-badge--accent"><?php echo count($activeAllowlistRows); ?> Domain Aktif</span>
+	</div>
+	<div style="padding:10px 12px; border-radius:10px; border:1px solid rgba(245,158,11,0.45); background:rgba(245,158,11,0.10); color:#fde68a; font-size:13px; line-height:1.5; margin-bottom:10px;">
+		<strong>Peringatan Keamanan:</strong> Mengizinkan domain di daftar ini berarti skrip eksternal (<code>&lt;script src="https://..."&gt;</code>) dari domain tersebut akan dieksekusi di browser pengunjung blog. Hanya tambahkan domain platform terpercaya yang Anda yakini aman. Skrip inline tetap diblokir otomatis.
+	</div>
+	<div class="cred-toolbar">
+		<input type="search" id="allowlist_search" placeholder="Cari domain atau sumber (Tambahan/Bawaan)..." autocomplete="off" aria-label="Cari allowlist domain">
+		<label class="cred-per-page" for="allowlist_per_page">
+			<span>Tampilkan</span>
+			<select id="allowlist_per_page">
+				<option value="5">5</option>
+				<option value="10" selected>10</option>
+				<option value="25">25</option>
+				<option value="50">50</option>
+			</select>
+			<span>baris</span>
+		</label>
+	</div>
+	<div class="cred-table-wrap">
+		<table class="cred-table" id="allowlist_table">
+			<thead>
+				<tr>
+					<th style="width:44px;">#</th>
+					<th>Domain</th>
+					<th style="width:120px;">Sumber</th>
+				</tr>
+			</thead>
+			<tbody>
+				<?php foreach ($activeAllowlistRows as $aIdx => $aRow):
+					$aSearch = strtolower($aRow['domain'] . ' ' . $aRow['source']);
+				?>
+					<tr class="cred-data-row" data-search="<?php echo htmlspecialchars($aSearch, ENT_QUOTES, 'UTF-8'); ?>">
+						<td class="cred-row-num muted-text"><?php echo $aIdx + 1; ?></td>
+						<td><code><?php echo htmlspecialchars($aRow['domain'], ENT_QUOTES, 'UTF-8'); ?></code></td>
+						<td>
+							<span class="cred-badge <?php echo $aRow['source'] === 'Tambahan' ? 'cred-badge--accent' : ''; ?>"><?php echo htmlspecialchars($aRow['source'], ENT_QUOTES, 'UTF-8'); ?></span>
+						</td>
+					</tr>
+				<?php endforeach; ?>
+				<tr id="allowlist_empty" style="display:<?php echo empty($activeAllowlistRows) ? '' : 'none'; ?>;">
+					<td colspan="3" class="cred-empty-row">Tidak ada domain yang cocok dengan pencarian.</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	<div id="allowlist_pagination" class="cred-pagination">
+		<span class="muted-text" id="allowlist_page_info" style="font-size:12px;"></span>
+		<div id="allowlist_page_controls" class="cred-page-controls">
+			<button type="button" id="allowlist_prev" class="btn-secondary cred-page-btn">Sebelumnya</button>
+			<span id="allowlist_page_numbers" class="cred-page-controls"></span>
+			<button type="button" id="allowlist_next" class="btn-secondary cred-page-btn">Berikutnya</button>
+		</div>
+	</div>
+	<div class="inline-actions" style="margin-top:10px;">
+		<button type="button" id="open-allowlist-modal" class="btn-secondary">Edit Domain Tambahan</button>
+	</div>
+</div>
+
+<!-- Modal Edit Allowlist Script Embed -->
+<div id="allowlist_edit_modal" class="cred-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="allowlist_modal_title" aria-hidden="true">
+	<div class="cred-modal">
+		<div class="cred-modal-head">
+			<h3 id="allowlist_modal_title">Edit Domain Tambahan Allowlist</h3>
+		</div>
+		<form method="post" class="stack-sm"><?php echo ukmi_csrf_field(); ?>
+			<div>
+				<label for="embed_script_allowlist_custom">Domain tambahan admin (satu domain per baris, tanpa <code>https://</code> atau wildcard <code>*</code>)</label>
+				<textarea id="embed_script_allowlist_custom" name="embed_script_allowlist_custom" rows="6" placeholder="contoh.com&#10;cdn.contoh.com" style="font-family:'SFMono-Regular', Consolas, monospace;"><?php echo htmlspecialchars(implode("\n", $customAllowlist), ENT_QUOTES, 'UTF-8'); ?></textarea>
+			</div>
+			<div class="inline-actions" style="margin-top:12px; justify-content:flex-end;">
+				<button type="button" class="btn-secondary" onclick="window.ukmiCloseCredModal && window.ukmiCloseCredModal('allowlist_edit_modal')" style="width:auto;">Batal</button>
+				<button type="submit" name="save_embed_script_allowlist" value="1" style="width:auto;">Simpan</button>
+			</div>
+		</form>
 	</div>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js" integrity="sha384-gzn2n++arkvyhdNLmUf1s6F5NZ8iAbZ7FhIt+Zw7Jlf1n/vNTmZ3+cYr7S4ogyco" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
@@ -677,25 +890,133 @@ if (($adminComponentMode ?? '') === 'handle') {
 </script>
 <script>
 (function () {
-	const searchInput = document.getElementById('blog_post_search');
-	const postList = document.getElementById('blog_post_list');
-	if (!searchInput || !postList) return;
-	const items = Array.from(postList.querySelectorAll('.blog-post-item'));
-	const info = document.getElementById('blog_post_search_info');
-	const total = items.length;
-	function applyBlogSearch() {
-		const q = searchInput.value.trim().toLowerCase();
-		let shown = 0;
-		items.forEach((li) => {
-			const haystack = (li.getAttribute('data-search') || li.textContent || '').toLowerCase();
-			const match = q === '' || haystack.indexOf(q) !== -1;
-			li.style.display = match ? '' : 'none';
-			if (match) shown++;
-		});
-		if (info) info.textContent = q === '' ? '' : 'Menampilkan ' + shown + ' dari ' + total + ' postingan untuk "' + searchInput.value.trim() + '".';
+	function initBlogTables() {
+		if (!window.ukmiInitAdminTable) return;
+		if (document.getElementById('blog_post_table')) {
+			window.ukmiInitAdminTable({
+				tableId: 'blog_post_table',
+				searchId: 'blog_post_search',
+				perPageId: 'blog_post_per_page',
+				emptyRowId: 'blog_post_empty',
+				paginationId: 'blog_post_pagination',
+				pageInfoId: 'blog_post_page_info',
+				pageControlsId: 'blog_post_page_controls',
+				pageNumbersId: 'blog_post_page_numbers',
+				prevId: 'blog_post_prev',
+				nextId: 'blog_post_next',
+				emptyMessage: 'Tidak ada postingan yang cocok dengan pencarian.'
+			});
+		}
+		if (document.getElementById('blog_archive_table')) {
+			window.ukmiInitAdminTable({
+				tableId: 'blog_archive_table',
+				searchId: 'blog_archive_search',
+				perPageId: 'blog_archive_per_page',
+				emptyRowId: 'blog_archive_empty',
+				paginationId: 'blog_archive_pagination',
+				pageInfoId: 'blog_archive_page_info',
+				pageControlsId: 'blog_archive_page_controls',
+				pageNumbersId: 'blog_archive_page_numbers',
+				prevId: 'blog_archive_prev',
+				nextId: 'blog_archive_next',
+				emptyMessage: 'Tidak ada arsip postingan yang cocok dengan pencarian.'
+			});
+		}
+		if (document.getElementById('allowlist_table')) {
+			window.ukmiInitAdminTable({
+				tableId: 'allowlist_table',
+				searchId: 'allowlist_search',
+				perPageId: 'allowlist_per_page',
+				emptyRowId: 'allowlist_empty',
+				paginationId: 'allowlist_pagination',
+				pageInfoId: 'allowlist_page_info',
+				pageControlsId: 'allowlist_page_controls',
+				pageNumbersId: 'allowlist_page_numbers',
+				prevId: 'allowlist_prev',
+				nextId: 'allowlist_next',
+				emptyMessage: 'Tidak ada domain yang cocok dengan pencarian.'
+			});
+		}
+		var openAllowBtn = document.getElementById('open-allowlist-modal');
+		var allowModal = document.getElementById('allowlist_edit_modal');
+		if (openAllowBtn) {
+			openAllowBtn.onclick = function () {
+				if (window.ukmiOpenCredModal) window.ukmiOpenCredModal('allowlist_edit_modal');
+				var ta = document.getElementById('embed_script_allowlist_custom');
+				if (ta) setTimeout(function () { ta.focus(); }, 60);
+			};
+		}
+		if (allowModal) {
+			allowModal.addEventListener('click', function (e) {
+				if (e.target === allowModal && window.ukmiCloseCredModal) window.ukmiCloseCredModal('allowlist_edit_modal');
+			});
+			document.addEventListener('keydown', function (e) {
+				if (e.key === 'Escape' && allowModal.classList.contains('is-open') && window.ukmiCloseCredModal) {
+					window.ukmiCloseCredModal('allowlist_edit_modal');
+				}
+			});
+		}
+		var openBlogBtn = document.getElementById('open-blog-editor-modal');
+		var blogEditorModal = document.getElementById('blog_editor_modal');
+		if (openBlogBtn) {
+			openBlogBtn.onclick = function () {
+				var resetBtn = document.getElementById('blog_reset');
+				if (resetBtn) resetBtn.click();
+				var modalTitle = document.getElementById('blog_editor_modal_title');
+				if (modalTitle) modalTitle.textContent = 'Tulis Postingan Baru';
+				if (window.ukmiOpenCredModal) window.ukmiOpenCredModal('blog_editor_modal');
+				var titleInp = document.getElementById('blog_title');
+				if (titleInp) setTimeout(function () { titleInp.focus(); }, 60);
+			};
+		}
+		if (blogEditorModal) {
+			if (blogEditorModal.getAttribute('data-auto-open') === '1' && window.ukmiOpenCredModal) {
+				window.ukmiOpenCredModal('blog_editor_modal');
+			}
+			blogEditorModal.addEventListener('click', function (e) {
+				if (e.target === blogEditorModal && window.ukmiCloseCredModal) window.ukmiCloseCredModal('blog_editor_modal');
+			});
+			document.addEventListener('keydown', function (e) {
+				if (e.key === 'Escape' && blogEditorModal.classList.contains('is-open') && window.ukmiCloseCredModal) {
+					window.ukmiCloseCredModal('blog_editor_modal');
+				}
+			});
+		}
+		if (window.ukmiFormatLocalTimes) window.ukmiFormatLocalTimes();
 	}
-	searchInput.addEventListener('input', applyBlogSearch);
-	searchInput.addEventListener('search', applyBlogSearch);
-	applyBlogSearch();
+	if (document.readyState === 'loading') {
+		document.addEventListener('DOMContentLoaded', initBlogTables);
+	} else {
+		initBlogTables();
+	}
+	document.addEventListener('ukmi:soft-save-done', initBlogTables);
+})();
+</script>
+<script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js" integrity="sha384-Pqp51FUN2/qzfxZxBCtF0stpc9ONI6MYZpVqmo8m20SoaQCzf+arZvACkLkirlPz" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js" integrity="sha384-/cXAMbzovUIKbBERjPmR3SnPTh8siWr5lsvFYj1Uq4XP0yaJUZJmsh0YXyGv5P0y" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="https://cdn.jsdelivr.net/npm/turndown@7.2.0/dist/turndown.js" integrity="sha384-OGauEFaI5hnS8jXK4qdSGShAUAObMBKoLXgcL1ORhRh7ulx5jPZH35qVpacIEA4Z" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="https://cdn.jsdelivr.net/npm/turndown-plugin-gfm@1.0.2/dist/turndown-plugin-gfm.js" integrity="sha384-2TroN1N6OfLQ+K4qttptnIfMREzUlMa3hW/nZqDZXv7Sm9BkESfGEupDEqCbzyRl" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js" integrity="sha384-/TQbtLCAerC3jgaim+N78RZSDYV7ryeoBCVqTuzRrFec2akfBkHS7ACQ3PQhvMVi" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<?php $blogEditorExtrasOnly = true; require_once __DIR__ . '/penulis-panel-scripts.php'; ?>
+<script>
+(function () {
+	function bindAdminBlogExtras() {
+		if (window.ukmiInitBlogEditorExtras) {
+			window.ukmiInitBlogEditorExtras({
+				bodyId: 'blog_body',
+				bodyInfoId: 'blog_body_info',
+				mdFileId: 'blog_md_file',
+				previewBtnId: 'blog_md_preview_btn',
+				previewId: 'blog_md_preview',
+				embedSelector: 'textarea[name="blog_embed_html[]"]',
+				gdriveIdSelector: 'input[name="blog_gdrive_id[]"]',
+				gdriveViewSelector: 'select[name="blog_gdrive_view[]"]',
+				paXlsxSelector: '#blog_pa_xlsx'
+			});
+		}
+	}
+	if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bindAdminBlogExtras);
+	else bindAdminBlogExtras();
+	document.addEventListener('ukmi:soft-save-done', bindAdminBlogExtras);
 })();
 </script>

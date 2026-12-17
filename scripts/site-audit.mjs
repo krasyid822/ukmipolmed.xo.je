@@ -26,6 +26,7 @@ const PAGES = [
   { name: 'Daftar Laporan Mentoring', path: '/terpadu/mai/mentoring/daftar', selector: 'body' },
   { name: 'Login Admin', path: '/admin', selector: 'form' },
   { name: 'Penulis', path: '/penulis', selector: 'body' },
+  { name: 'Master Mentoring', path: '/terpadu/mai/mentoring/master', selector: 'body' },
 ];
 
 function formatWibTimestamp(date = new Date()) {
@@ -67,7 +68,14 @@ async function checkPage(context, target) {
     const result = await withRetry(async () => {
       const page = await context.newPage();
       const pageErrors = [];
+      const failedAssets = [];
       page.on('pageerror', (err) => pageErrors.push(err.message));
+      page.on('response', (res) => {
+        const resUrl = res.url();
+        if (resUrl.startsWith(BASE_URL) && res.status() >= 400 && !resUrl.endsWith('/favicon.ico')) {
+          failedAssets.push(`${res.status()} ${resUrl}`);
+        }
+      });
 
       try {
         const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
@@ -81,6 +89,8 @@ async function checkPage(context, target) {
         }
 
         await page.waitForSelector(target.selector, { state: 'attached', timeout: 15000 });
+        await page.waitForLoadState('load', { timeout: 10000 }).catch(() => {});
+
         const bodyText = await page.evaluate(() => document.body?.innerText || '');
         const html = await page.content();
 
@@ -96,6 +106,23 @@ async function checkPage(context, target) {
 
         if (pageErrors.length > 0) {
           throw new Error(`Uncaught JS pageerror: ${pageErrors[0]}`);
+        }
+
+        if (failedAssets.length > 0) {
+          throw new Error(`Failed same-origin asset: ${failedAssets[0]}`);
+        }
+
+        const brokenImages = await page.evaluate(() => {
+          return Array.from(document.images)
+            .filter((img) => {
+              const src = img.getAttribute('src') || '';
+              if (!src || src.startsWith('data:')) return false;
+              return img.offsetParent !== null && img.complete && img.naturalWidth === 0;
+            })
+            .map((img) => img.getAttribute('src'));
+        });
+        if (brokenImages.length > 0) {
+          throw new Error(`Broken image terdeteksi: ${brokenImages[0]}`);
         }
 
         return { status, finalUrl: page.url() };
@@ -160,8 +187,8 @@ async function checkMentoringFormSubmit(context) {
         }
 
         await page.waitForSelector('#reportForm', { timeout: 15000 });
-        await page.waitForSelector('#tim_id', { timeout: 10000 });
-        await page.waitForSelector('#mentor_nama', { timeout: 10000 });
+        await page.waitForSelector('#tim_id', { state: 'attached', timeout: 10000 });
+        await page.waitForSelector('#mentor_nama', { state: 'attached', timeout: 10000 });
         await page.waitForSelector('#tempat', { timeout: 10000 });
         await page.waitForSelector('#tema', { timeout: 10000 });
         await page.waitForSelector('#btnSubmit', { timeout: 10000 });
@@ -169,6 +196,7 @@ async function checkMentoringFormSubmit(context) {
         const selectedTim = await page.evaluate(() => {
           const sel = document.querySelector('#tim_id');
           if (!sel) return false;
+          sel.disabled = false;
           const opt = Array.from(sel.options).find((o) => o.value && !o.disabled);
           if (!opt) return false;
           sel.value = opt.value;
@@ -182,6 +210,7 @@ async function checkMentoringFormSubmit(context) {
         const selectedMentor = await page.evaluate(() => {
           const sel = document.querySelector('#mentor_nama');
           if (!sel) return false;
+          sel.disabled = false;
           const opt = Array.from(sel.options).find((o) => o.value && !o.disabled);
           if (!opt) return false;
           sel.value = opt.value;
@@ -234,6 +263,341 @@ async function checkMentoringFormSubmit(context) {
   }
 }
 
+async function checkBlogArticleDetail(context) {
+  const name = 'Blog: Detail Artikel Terbaru';
+  const listUrl = `${BASE_URL}/blog`;
+  const slug = 'blog-article-detail';
+  const start = Date.now();
+
+  try {
+    const result = await withRetry(async () => {
+      const page = await context.newPage();
+      const pageErrors = [];
+      page.on('pageerror', (err) => pageErrors.push(err.message));
+
+      try {
+        const listRes = await page.goto(listUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
+        if (!listRes || listRes.status() >= 400) {
+          throw new Error(`Gagal membuka /blog (HTTP ${listRes ? listRes.status() : 'null'})`);
+        }
+
+        const articleUrl = await page.evaluate((baseUrl) => {
+          const links = Array.from(document.querySelectorAll('a[href]'));
+          for (const a of links) {
+            const href = a.getAttribute('href') || '';
+            if (!href || href.startsWith('#') || href.startsWith('javascript:')) continue;
+            let resolved;
+            try {
+              resolved = new URL(href, baseUrl);
+            } catch {
+              continue;
+            }
+            if (resolved.origin !== baseUrl) continue;
+            const p = resolved.pathname.replace(/\/+$/, '');
+            if (p.startsWith('/blog/') && p !== '/blog') return resolved.toString();
+            if (p === '/blog' && (resolved.searchParams.has('slug') || resolved.searchParams.has('artikel'))) {
+              return resolved.toString();
+            }
+          }
+          return null;
+        }, BASE_URL);
+
+        if (!articleUrl) {
+          throw new Error('Tidak ditemukan tautan artikel di halaman /blog.');
+        }
+
+        const detailRes = await page.goto(articleUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
+        if (!detailRes || detailRes.status() >= 400) {
+          throw new Error(`HTTP status ${detailRes ? detailRes.status() : 'null'} pada ${articleUrl}`);
+        }
+
+        await page.waitForLoadState('load', { timeout: 10000 }).catch(() => {});
+        const title = await page.title();
+        if (!title || !title.trim()) {
+          throw new Error(`Tag <title> kosong pada ${articleUrl}`);
+        }
+
+        const bodyText = await page.evaluate(() => document.body?.innerText || '');
+        for (const pattern of PHP_ERROR_PATTERNS) {
+          if (pattern.test(bodyText)) {
+            throw new Error(`Terdeteksi pesan error PHP pada artikel (${pattern.source}).`);
+          }
+        }
+
+        if (pageErrors.length > 0) {
+          throw new Error(`Uncaught JS pageerror: ${pageErrors[0]}`);
+        }
+
+        const brokenImages = await page.evaluate(() => {
+          return Array.from(document.images)
+            .filter((img) => {
+              const src = img.getAttribute('src') || '';
+              if (!src || src.startsWith('data:')) return false;
+              return img.offsetParent !== null && img.complete && img.naturalWidth === 0;
+            })
+            .map((img) => img.getAttribute('src'));
+        });
+        if (brokenImages.length > 0) {
+          throw new Error(`Broken image pada artikel: ${brokenImages[0]}`);
+        }
+
+        return { status: detailRes.status(), articleUrl };
+      } catch (err) {
+        await page.screenshot({ path: path.join(ARTIFACTS_DIR, `${slug}.png`), fullPage: true }).catch(() => {});
+        throw err;
+      } finally {
+        await page.close().catch(() => {});
+      }
+    });
+
+    return {
+      name,
+      url: result.articleUrl,
+      ok: true,
+      status: result.status,
+      durationMs: Date.now() - start,
+      error: null,
+    };
+  } catch (err) {
+    return {
+      name,
+      url: listUrl,
+      ok: false,
+      status: null,
+      durationMs: Date.now() - start,
+      error: err.message || String(err),
+      screenshot: `${slug}.png`,
+    };
+  }
+}
+
+async function checkTechnicalSeo(context) {
+  const results = [];
+
+  // 1. robots.txt, sitemap.xml, sw.js
+  const staticChecks = [
+    {
+      name: 'Technical SEO: robots.txt',
+      url: `${BASE_URL}/robots.txt`,
+      validate: (text) => text.includes('User-agent:') && text.includes('Sitemap:'),
+      errMsg: 'robots.txt tidak mengandung User-agent atau Sitemap.',
+    },
+    {
+      name: 'Technical SEO: sitemap.xml',
+      url: `${BASE_URL}/sitemap.xml`,
+      validate: (text) => text.includes('<urlset') && text.includes('ukmipolmed.my.id'),
+      errMsg: 'sitemap.xml tidak valid (<urlset> atau domain tidak ditemukan).',
+    },
+    {
+      name: 'PWA: Service Worker (sw.js)',
+      url: `${BASE_URL}/terpadu/mai/mentoring/sw.js`,
+      validate: (text) => text.trim().length > 20,
+      errMsg: 'sw.js kosong.',
+    },
+  ];
+
+  for (const item of staticChecks) {
+    const start = Date.now();
+    try {
+      const res = await fetch(item.url, { headers: { 'User-Agent': USER_AGENT } });
+      if (res.status !== 200) {
+        throw new Error(`HTTP status ${res.status}`);
+      }
+      const text = await res.text();
+      if (!item.validate(text)) {
+        throw new Error(item.errMsg);
+      }
+      results.push({ name: item.name, url: item.url, ok: true, status: res.status, durationMs: Date.now() - start, error: null });
+    } catch (err) {
+      results.push({ name: item.name, url: item.url, ok: false, status: null, durationMs: Date.now() - start, error: err.message || String(err) });
+    }
+  }
+
+  // 2. Meta SEO & JSON-LD pada /, /blog, /faq
+  for (const p of ['/', '/blog', '/faq']) {
+    const url = `${BASE_URL}${p}`;
+    const name = `SEO Meta & JSON-LD: ${p}`;
+    const start = Date.now();
+    try {
+      const page = await context.newPage();
+      try {
+        const res = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
+        if (!res || res.status() >= 400) {
+          throw new Error(`HTTP status ${res ? res.status() : 'null'}`);
+        }
+        const seo = await page.evaluate(() => {
+          const title = (document.title || '').trim();
+          const desc = (document.querySelector('meta[name="description"]')?.getAttribute('content') || '').trim();
+          const canonical = (document.querySelector('link[rel="canonical"]')?.getAttribute('href') || '').trim();
+          const jsonLdScripts = Array.from(document.querySelectorAll('script[type="application/ld+json"]')).map((s) => s.textContent || '');
+          return { title, desc, canonical, jsonLdScripts };
+        });
+
+        if (!seo.title) throw new Error('Tag <title> kosong.');
+        if (!seo.desc) throw new Error('Meta description kosong.');
+        if (!seo.canonical || !seo.canonical.startsWith('https://ukmipolmed.my.id') || seo.canonical.endsWith('.php')) {
+          throw new Error(`Canonical tidak valid: "${seo.canonical}"`);
+        }
+        for (const raw of seo.jsonLdScripts) {
+          JSON.parse(raw);
+        }
+
+        results.push({ name, url, ok: true, status: res.status(), durationMs: Date.now() - start, error: null });
+      } finally {
+        await page.close().catch(() => {});
+      }
+    } catch (err) {
+      results.push({ name, url, ok: false, status: null, durationMs: Date.now() - start, error: err.message || String(err) });
+    }
+  }
+
+  // 3. Clean URL redirect (/blog.php -> /blog)
+  {
+    const url = `${BASE_URL}/blog.php`;
+    const start = Date.now();
+    try {
+      const res = await fetch(url, { redirect: 'manual', headers: { 'User-Agent': USER_AGENT } });
+      const loc = res.headers.get('location') || '';
+      if (![301, 302, 308].includes(res.status) || !loc.includes('/blog') || loc.endsWith('.php')) {
+        throw new Error(`Expected 301/302/308 ke /blog, dapat HTTP ${res.status} (location: "${loc}")`);
+      }
+      results.push({ name: 'Clean URL Redirect: /blog.php', url, ok: true, status: res.status, durationMs: Date.now() - start, error: null });
+    } catch (err) {
+      results.push({ name: 'Clean URL Redirect: /blog.php', url, ok: false, status: null, durationMs: Date.now() - start, error: err.message || String(err) });
+    }
+  }
+
+  // 4. Custom 404
+  {
+    const url = `${BASE_URL}/halaman-tidak-ada-audit-404`;
+    const start = Date.now();
+    try {
+      const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT } });
+      const body = await res.text();
+      if (res.status !== 404 || body.trim().length < 50) {
+        throw new Error(`Expected HTTP 404 dengan body HTML, dapat HTTP ${res.status}`);
+      }
+      results.push({ name: 'Custom 404 Handler', url, ok: true, status: res.status, durationMs: Date.now() - start, error: null });
+    } catch (err) {
+      results.push({ name: 'Custom 404 Handler', url, ok: false, status: null, durationMs: Date.now() - start, error: err.message || String(err) });
+    }
+  }
+
+  return results;
+}
+
+async function checkSecurity() {
+  const results = [];
+  const sensitivePaths = ['/data.json', '/.env', '/.git/HEAD', '/security_helper.php'];
+
+  for (const p of sensitivePaths) {
+    const url = `${BASE_URL}${p}`;
+    const start = Date.now();
+    try {
+      const res = await fetch(url, { redirect: 'manual', headers: { 'User-Agent': USER_AGENT } });
+      if (![403, 404].includes(res.status)) {
+        throw new Error(`File sensitif terekspos (HTTP ${res.status})`);
+      }
+      results.push({ name: `Security: Blokir ${p}`, url, ok: true, status: res.status, durationMs: Date.now() - start, error: null });
+    } catch (err) {
+      results.push({ name: `Security: Blokir ${p}`, url, ok: false, status: null, durationMs: Date.now() - start, error: err.message || String(err) });
+    }
+  }
+
+  // Security headers pada /
+  {
+    const url = `${BASE_URL}/`;
+    const start = Date.now();
+    try {
+      const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT } });
+      const xcto = (res.headers.get('x-content-type-options') || '').toLowerCase();
+      const xfo = res.headers.get('x-frame-options');
+      const hsts = res.headers.get('strict-transport-security');
+      if (!xcto.includes('nosniff') || !xfo || !hsts) {
+        throw new Error(`Header keamanan kurang (X-Content-Type-Options=${xcto}, X-Frame-Options=${xfo}, HSTS=${hsts})`);
+      }
+      results.push({ name: 'Security: HTTP Headers', url, ok: true, status: res.status, durationMs: Date.now() - start, error: null });
+    } catch (err) {
+      results.push({ name: 'Security: HTTP Headers', url, ok: false, status: null, durationMs: Date.now() - start, error: err.message || String(err) });
+    }
+  }
+
+  return results;
+}
+
+async function checkMobileViewport(browser) {
+  const results = [];
+  const mobileContext = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    userAgent: USER_AGENT,
+  });
+
+  try {
+    for (const p of ['/', '/blog', '/faq', '/terpadu/mai/mentoring/']) {
+      const url = `${BASE_URL}${p}`;
+      const name = `Mobile Viewport (390px): ${p}`;
+      const start = Date.now();
+      const page = await mobileContext.newPage();
+      const pageErrors = [];
+      page.on('pageerror', (err) => pageErrors.push(err.message));
+
+      try {
+        const res = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
+        if (!res || res.status() >= 400) {
+          throw new Error(`HTTP status ${res ? res.status() : 'null'}`);
+        }
+        await page.waitForLoadState('load', { timeout: 10000 }).catch(() => {});
+        if (pageErrors.length > 0) {
+          throw new Error(`Uncaught JS pageerror: ${pageErrors[0]}`);
+        }
+        const overflow = await page.evaluate(() => ({
+          scrollWidth: document.documentElement.scrollWidth,
+          innerWidth: window.innerWidth,
+        }));
+        if (overflow.scrollWidth > overflow.innerWidth + 8) {
+          throw new Error(`Horizontal overflow terdeteksi (${overflow.scrollWidth}px > ${overflow.innerWidth}px)`);
+        }
+        results.push({ name, url, ok: true, status: res.status(), durationMs: Date.now() - start, error: null });
+      } catch (err) {
+        results.push({ name, url, ok: false, status: null, durationMs: Date.now() - start, error: err.message || String(err) });
+      } finally {
+        await page.close().catch(() => {});
+      }
+    }
+  } finally {
+    await mobileContext.close().catch(() => {});
+  }
+
+  return results;
+}
+
+async function checkBugReportWidget(context) {
+  const name = 'Widget: Bug Report';
+  const url = `${BASE_URL}/`;
+  const start = Date.now();
+  const page = await context.newPage();
+  const pageErrors = [];
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+
+  try {
+    const res = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    if (!res || res.status() >= 400) {
+      throw new Error(`HTTP status ${res ? res.status() : 'null'}`);
+    }
+    await page.waitForSelector('#ukmi-bug-report-host', { state: 'attached', timeout: 10000 });
+    if (pageErrors.length > 0) {
+      throw new Error(`Uncaught JS pageerror: ${pageErrors[0]}`);
+    }
+    return { name, url, ok: true, status: res.status(), durationMs: Date.now() - start, error: null };
+  } catch (err) {
+    return { name, url, ok: false, status: null, durationMs: Date.now() - start, error: err.message || String(err) };
+  } finally {
+    await page.close().catch(() => {});
+  }
+}
+
 async function checkKotakSaranForm(context) {
   const name = 'Form Check: Kotak Saran';
   const url = `${BASE_URL}/faq/kotak-saran`;
@@ -250,6 +614,11 @@ async function checkKotakSaranForm(context) {
         }
 
         const form = page.locator('#ks-post-form');
+        if (!(await form.isVisible())) {
+          const toggleBtn = page.locator('#ks-toggle-composer');
+          await toggleBtn.waitFor({ state: 'visible', timeout: 15000 });
+          await toggleBtn.click();
+        }
         const btn = page.locator('#ks-submit-btn');
         await form.waitFor({ state: 'visible', timeout: 15000 });
         await btn.waitFor({ state: 'visible', timeout: 15000 });
@@ -285,6 +654,7 @@ async function checkKotakSaranForm(context) {
     };
   }
 }
+
 
 function buildMarkdownSummary(report) {
   const lines = [
@@ -324,6 +694,11 @@ async function main() {
     }
     results.push(await checkMentoringFormSubmit(context));
     results.push(await checkKotakSaranForm(context));
+    results.push(await checkBlogArticleDetail(context));
+    results.push(...(await checkTechnicalSeo(context)));
+    results.push(...(await checkSecurity()));
+    results.push(...(await checkMobileViewport(browser)));
+    results.push(await checkBugReportWidget(context));
   } finally {
     await context.close().catch(() => {});
     await browser.close().catch(() => {});

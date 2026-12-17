@@ -1121,6 +1121,75 @@ input.form-control[readonly] {
     background: rgba(245, 158, 11, 0.18);
 }
 
+.birthday-header-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.birthday-minimize-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 9px;
+    border-radius: 7px;
+    border: 1px solid rgba(245, 158, 11, 0.38);
+    background: rgba(15, 23, 42, 0.55);
+    color: #fde68a;
+    font-size: 0.76rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.birthday-minimize-btn:hover,
+.birthday-minimize-btn:focus-visible {
+    background: rgba(245, 158, 11, 0.18);
+    border-color: rgba(245, 158, 11, 0.65);
+    outline: none;
+}
+
+.birthday-balloon {
+    position: fixed;
+    right: 20px;
+    bottom: 88px;
+    z-index: 9500;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-width: 56px;
+    height: 56px;
+    padding: 0 14px;
+    border-radius: 999px;
+    border: 1.5px solid rgba(245, 158, 11, 0.65);
+    background: rgba(15, 23, 42, 0.92);
+    color: #fde68a;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45), 0 0 0 4px rgba(245, 158, 11, 0.14);
+    backdrop-filter: blur(8px);
+    cursor: grab;
+    user-select: none;
+    touch-action: none;
+    transition: box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+.birthday-balloon[hidden] {
+    display: none !important;
+}
+
+.birthday-balloon.is-dragging {
+    cursor: grabbing;
+    transform: scale(1.05);
+    transition: none;
+}
+
+.birthday-balloon-count {
+    font-size: 0.85rem;
+    font-weight: 800;
+    line-height: 1;
+}
+
 .birthday-list {
     display: flex;
     flex-direction: column;

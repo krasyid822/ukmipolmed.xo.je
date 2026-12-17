@@ -3,6 +3,9 @@ define('UKMI_ADMIN_BOOTSTRAP', true);
 
 require_once __DIR__ . '/security_helper.php';
 ukmi_session_start();
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+header('Pragma: no-cache');
+header('Expires: 0');
 
 // Validasi murah sebelum output agar kegagalan konfigurasi awal tidak terjadi
 // setelah header terkirim.
@@ -22,6 +25,7 @@ $__adminSessionAuth = !empty($_SESSION['admin_logged_in']) && !$__adminNonPanelR
 $__adminEarlyLoad = ($_SERVER['REQUEST_METHOD'] === 'GET')
 	&& empty($_GET['logout'])
 	&& !$__adminNonPanelRole
+	&& !preg_match('#^/login/?$#', (string) (parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/'))
 	&& $__adminDefaultReady;
 if (!$__adminEarlyLoad) {
 	require __DIR__ . '/components/bootstrap.php';
@@ -73,24 +77,117 @@ $__adminBodyClass = $__adminEarlyLoad
 	?>
 	<div class="admin-main">
 		<div class="admin-header">
-			<div class="brand-admin" style="margin-bottom:0;">
-				<img src="/logo-ukmi.png" alt="Logo UKMI POLMED">
-				<div class="title">UKMI POLMED · Admin</div>
+			<div class="admin-topbar-group admin-topbar-brand">
+				<span class="admin-topbar-brand-logo"><img src="/logo-ukmi.png" alt="Logo UKMI POLMED"></span>
+				<span class="admin-topbar-brand-title">UKMI POLMED &middot; Admin</span>
 			</div>
 			<div class="admin-header-actions">
-				<?php if ($loggedIn): ?>
-				<span class="admin-user-badge" title="Akun aktif"><?php echo htmlspecialchars((string) ($_SESSION['admin_user'] ?? $config['user'] ?? 'Admin'), ENT_QUOTES, 'UTF-8'); ?></span>
-				<a class="button-link btn-secondary" href="/" target="_blank" rel="noopener" style="width:auto; padding:8px 14px;">Lihat Situs</a>
-				<a class="button-link btn-secondary" href="?logout=1" style="width:auto; padding:8px 14px;">Keluar</a>
+				<?php if ($loggedIn && !empty($isLoginPortalRoute)): ?>
+			<?php
+			$portalCards = [];
+			if ($currentRole === 'admin') {
+				$portalCards[] = ['title' => 'Panel Admin Utama', 'desc' => 'Kelola seluruh konten, akun, SEO, dan pengaturan situs.', 'url' => '/admin', 'badge' => 'Admin'];
+				$portalCards[] = ['title' => 'UKMI AppStore', 'desc' => 'Unggah, perbarui, dan kelola aplikasi lintas platform OS.', 'url' => '/upload-aplikasi', 'badge' => 'AppStore'];
+				$portalCards[] = ['title' => 'Panel Mentoring', 'desc' => 'Kelola data master mentor, tim, mentee, dan laporan.', 'url' => admin_mentoring_master_url($projectRoot), 'badge' => 'Mentoring'];
+			} elseif ($currentRole === 'writer') {
+				$wAcc = authors_find_by_id($currentAuthorId);
+				if (is_array($wAcc)) {
+					if (author_can_write($wAcc)) {
+						$portalCards[] = ['title' => 'Panel Penulis', 'desc' => 'Tulis dan kelola artikel blog serta asesmen.', 'url' => '/menulis', 'badge' => 'Menulis'];
+					}
+					if (author_can_appstore($wAcc)) {
+						$portalCards[] = ['title' => 'UKMI AppStore', 'desc' => 'Unggah, perbarui, dan kelola aplikasi Anda.', 'url' => '/upload-aplikasi', 'badge' => 'AppStore'];
+					}
+				}
+			} elseif (in_array($currentRole, ['mentoring_ikhwan', 'mentoring_akhwat'], true)) {
+				$portalCards[] = ['title' => 'Panel Mentoring', 'desc' => 'Kelola data master mentoring sesuai cakupan akun Anda.', 'url' => admin_mentoring_master_url($projectRoot), 'badge' => 'Mentoring'];
+			}
+			?>
+			<h1>Portal Proyek</h1>
+			<p>Pilih proyek yang dapat diakses oleh akun Anda.</p>
+			<?php if (empty($portalCards)): ?>
+				<div class="section">
+					<p class="muted-text" style="margin:0;">Akun Anda belum memiliki izin akses ke proyek mana pun. Hubungi admin untuk mengaktifkan izin.</p>
+				</div>
+			<?php else: ?>
+				<div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap:14px; margin-top:14px;">
+					<?php foreach ($portalCards as $pc): ?>
+					<a href="<?php echo htmlspecialchars($pc['url'], ENT_QUOTES, 'UTF-8'); ?>" class="section" style="display:block; text-decoration:none; color:inherit; border:1px solid rgba(148,163,184,0.25); transition:transform 0.15s ease;">
+						<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
+							<strong style="font-size:16px;"><?php echo htmlspecialchars($pc['title'], ENT_QUOTES, 'UTF-8'); ?></strong>
+							<span style="font-size:11px; padding:2px 8px; border-radius:999px; background:rgba(56,189,248,0.16); color:#38bdf8;"><?php echo htmlspecialchars($pc['badge'], ENT_QUOTES, 'UTF-8'); ?></span>
+						</div>
+						<p class="muted-text" style="margin:0; font-size:13px;"><?php echo htmlspecialchars($pc['desc'], ENT_QUOTES, 'UTF-8'); ?></p>
+					</a>
+					<?php endforeach; ?>
+				</div>
+			<?php endif; ?>
+		<?php elseif ($loggedIn): ?>
+				<div class="admin-topbar-group">
+					<span class="admin-user-badge" title="Akun aktif"><?php echo htmlspecialchars((string) ($_SESSION['admin_user'] ?? $config['user'] ?? 'Admin'), ENT_QUOTES, 'UTF-8'); ?></span>
+					<a class="admin-topbar-icon-btn" href="/" target="_blank" rel="noopener" aria-label="Lihat Situs" title="Lihat Situs">
+						<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+					</a>
+					<a class="admin-topbar-icon-btn" href="https://github.com/krasyid822/ukmipolmed.xo.je" target="_blank" rel="noopener" aria-label="Repositori GitHub" title="Sisi belakang aplikasi ini!">
+						<svg aria-hidden="true" focusable="false" class="octicon octicon-mark-github" viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 1C5.923 1 1 5.923 1 12c0 4.867 3.149 8.979 7.521 10.436.55.096.756-.233.756-.522 0-.262-.013-1.128-.013-2.049-2.764.509-3.479-.674-3.699-1.292-.124-.317-.66-1.293-1.127-1.554-.385-.207-.936-.715-.014-.729.866-.014 1.485.797 1.691 1.128.99 1.663 2.571 1.196 3.204.907.096-.715.385-1.196.701-1.471-2.448-.275-5.005-1.224-5.005-5.432 0-1.196.426-2.186 1.128-2.956-.111-.275-.496-1.402.11-2.915 0 0 .921-.288 3.024 1.128a10.193 10.193 0 0 1 2.75-.371c.936 0 1.871.123 2.75.371 2.104-1.43 3.025-1.128 3.025-1.128.605 1.513.221 2.64.111 2.915.701.77 1.127 1.747 1.127 2.956 0 4.222-2.571 5.157-5.019 5.432.399.344.743 1.004.743 2.035 0 1.471-.014 2.654-.014 3.025 0 .289.206.632.756.522C19.851 20.979 23 16.854 23 12c0-6.077-4.922-11-11-11Z"></path></svg>
+					</a>
+					<a class="admin-topbar-icon-btn admin-topbar-logout" href="?logout=1" aria-label="Keluar" title="Keluar">
+						<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+					</a>
+				</div>
 				<?php else: ?>
-				<a class="button-link btn-secondary" href="/" target="_blank" rel="noopener" style="width:auto; padding:8px 14px;">Lihat Situs</a>
+				<div class="admin-topbar-group">
+					<a class="admin-topbar-icon-btn" href="/" target="_blank" rel="noopener" aria-label="Lihat Situs" title="Lihat Situs">
+						<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+					</a>
+					<a class="admin-topbar-icon-btn" href="https://github.com/krasyid822/ukmipolmed.xo.je" target="_blank" rel="noopener" aria-label="Repositori GitHub" title="Sisi belakang aplikasi ini!">
+						<svg aria-hidden="true" focusable="false" class="octicon octicon-mark-github" viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 1C5.923 1 1 5.923 1 12c0 4.867 3.149 8.979 7.521 10.436.55.096.756-.233.756-.522 0-.262-.013-1.128-.013-2.049-2.764.509-3.479-.674-3.699-1.292-.124-.317-.66-1.293-1.127-1.554-.385-.207-.936-.715-.014-.729.866-.014 1.485.797 1.691 1.128.99 1.663 2.571 1.196 3.204.907.096-.715.385-1.196.701-1.471-2.448-.275-5.005-1.224-5.005-5.432 0-1.196.426-2.186 1.128-2.956-.111-.275-.496-1.402.11-2.915 0 0 .921-.288 3.024 1.128a10.193 10.193 0 0 1 2.75-.371c.936 0 1.871.123 2.75.371 2.104-1.43 3.025-1.128 3.025-1.128.605 1.513.221 2.64.111 2.915.701.77 1.127 1.747 1.127 2.956 0 4.222-2.571 5.157-5.019 5.432.399.344.743 1.004.743 2.035 0 1.471-.014 2.654-.014 3.025 0 .289.206.632.756.522C19.851 20.979 23 16.854 23 12c0-6.077-4.922-11-11-11Z"></path></svg>
+					</a>
+				</div>
 				<?php endif; ?>
-				<a href="https://github.com/krasyid822/ukmipolmed.xo.je" target="_blank" rel="noopener" aria-label="Repositori GitHub" style="color:inherit; text-decoration:underline; font-size:13px;" title="Sisi belakang aplikasi ini!"><svg aria-hidden="true" focusable="false" class="octicon octicon-mark-github" viewBox="0 0 24 24" width="32" height="32" fill="currentColor" display="inline-block" overflow="visible" style="vertical-align:text-bottom"><path d="M12 1C5.923 1 1 5.923 1 12c0 4.867 3.149 8.979 7.521 10.436.55.096.756-.233.756-.522 0-.262-.013-1.128-.013-2.049-2.764.509-3.479-.674-3.699-1.292-.124-.317-.66-1.293-1.127-1.554-.385-.207-.936-.715-.014-.729.866-.014 1.485.797 1.691 1.128.99 1.663 2.571 1.196 3.204.907.096-.715.385-1.196.701-1.471-2.448-.275-5.005-1.224-5.005-5.432 0-1.196.426-2.186 1.128-2.956-.111-.275-.496-1.402.11-2.915 0 0 .921-.288 3.024 1.128a10.193 10.193 0 0 1 2.75-.371c.936 0 1.871.123 2.75.371 2.104-1.43 3.025-1.128 3.025-1.128.605 1.513.221 2.64.111 2.915.701.77 1.127 1.747 1.127 2.956 0 4.222-2.571 5.157-5.019 5.432.399.344.743 1.004.743 2.035 0 1.471-.014 2.654-.014 3.025 0 .289.206.632.756.522C19.851 20.979 23 16.854 23 12c0-6.077-4.922-11-11-11Z"></path></svg></a>
 			</div>
 		</div>
-		<?php if ($loggedIn): ?>
-			<h1>Panel Admin</h1>
-			<p>Kelola konten, akun, dan pengaturan situs UKMI POLMED.</p>
+		<?php if ($loggedIn && !empty($isLoginPortalRoute)): ?>
+			<?php
+			$portalCards = [];
+			if ($currentRole === 'admin') {
+				$portalCards[] = ['title' => 'Panel Admin Utama', 'desc' => 'Kelola seluruh konten, akun, SEO, dan pengaturan situs.', 'url' => '/admin', 'badge' => 'Admin'];
+				$portalCards[] = ['title' => 'UKMI AppStore', 'desc' => 'Unggah, perbarui, dan kelola aplikasi lintas platform OS.', 'url' => '/upload-aplikasi', 'badge' => 'AppStore'];
+				$portalCards[] = ['title' => 'Panel Mentoring', 'desc' => 'Kelola data master mentor, tim, mentee, dan laporan.', 'url' => admin_mentoring_master_url($projectRoot), 'badge' => 'Mentoring'];
+			} elseif ($currentRole === 'writer') {
+				$wAcc = authors_find_by_id($currentAuthorId);
+				if (is_array($wAcc)) {
+					if (author_can_write($wAcc)) {
+						$portalCards[] = ['title' => 'Panel Penulis', 'desc' => 'Tulis dan kelola artikel blog serta asesmen.', 'url' => '/menulis', 'badge' => 'Menulis'];
+					}
+					if (author_can_appstore($wAcc)) {
+						$portalCards[] = ['title' => 'UKMI AppStore', 'desc' => 'Unggah, perbarui, dan kelola aplikasi Anda.', 'url' => '/upload-aplikasi', 'badge' => 'AppStore'];
+					}
+				}
+			} elseif (in_array($currentRole, ['mentoring_ikhwan', 'mentoring_akhwat'], true)) {
+				$portalCards[] = ['title' => 'Panel Mentoring', 'desc' => 'Kelola data master mentoring sesuai cakupan akun Anda.', 'url' => admin_mentoring_master_url($projectRoot), 'badge' => 'Mentoring'];
+			}
+			?>
+			<h1>Portal Proyek</h1>
+			<p>Pilih proyek yang dapat diakses oleh akun Anda.</p>
+			<?php if (empty($portalCards)): ?>
+				<div class="section">
+					<p class="muted-text" style="margin:0;">Akun Anda belum memiliki izin akses ke proyek mana pun. Hubungi admin untuk mengaktifkan izin.</p>
+				</div>
+			<?php else: ?>
+				<div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap:14px; margin-top:14px;">
+					<?php foreach ($portalCards as $pc): ?>
+					<a href="<?php echo htmlspecialchars($pc['url'], ENT_QUOTES, 'UTF-8'); ?>" class="section" style="display:block; text-decoration:none; color:inherit; border:1px solid rgba(148,163,184,0.25); transition:transform 0.15s ease;">
+						<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
+							<strong style="font-size:16px;"><?php echo htmlspecialchars($pc['title'], ENT_QUOTES, 'UTF-8'); ?></strong>
+							<span style="font-size:11px; padding:2px 8px; border-radius:999px; background:rgba(56,189,248,0.16); color:#38bdf8;"><?php echo htmlspecialchars($pc['badge'], ENT_QUOTES, 'UTF-8'); ?></span>
+						</div>
+						<p class="muted-text" style="margin:0; font-size:13px;"><?php echo htmlspecialchars($pc['desc'], ENT_QUOTES, 'UTF-8'); ?></p>
+					</a>
+					<?php endforeach; ?>
+				</div>
+			<?php endif; ?>
+		<?php elseif ($loggedIn): ?>
 			<div class="admin-search-bar" role="search">
 				<label class="sr-only" for="admin-search-input">Cari modul atau pengaturan admin</label>
 				<div class="admin-search-input-wrap">
@@ -100,25 +197,6 @@ $__adminBodyClass = $__adminEarlyLoad
 				<div id="admin-search-status" class="admin-search-status muted-text" role="status" aria-live="polite" hidden></div>
 			</div>
 			<nav class="admin-quick-nav" id="admin-quick-nav" aria-label="Navigasi cepat modul admin"></nav>
-			<div class="section feature-visibility-panel" id="feature-visibility-panel">
-				<div class="feature-visibility-head">
-					<h2 style="margin:0; font-size:15px;">Tampilan fitur admin</h2>
-					<div class="feature-visibility-controls">
-						<div class="feature-toggle-actions">
-							<button type="button" id="feature-show-all">Tampilkan semua</button>
-							<button type="button" id="feature-hide-all">Sembunyikan semua</button>
-						</div>
-						<button type="button" class="feature-collapse-btn" id="feature-collapse-toggle" aria-expanded="true" aria-label="Ciutkan panel" title="Ciutkan panel">
-							<span class="icon" id="feature-collapse-icon" aria-hidden="true">▾</span>
-							<span class="sr-only">Alihkan panel</span>
-						</button>
-					</div>
-				</div>
-				<div class="feature-visibility-content" id="feature-visibility-content">
-					<p class="muted-text" style="margin:0; font-size:12px;">Centang untuk tampilkan fitur. Hilangkan centang untuk sembunyikan fiturnya dari halaman ini.</p>
-					<div class="feature-toggle-list" id="feature-toggle-list"></div>
-				</div>
-			</div>
 			<div class="section admin-search-empty" id="admin-search-empty" hidden>
 				<p class="muted-text" style="margin:0 0 10px;">Tidak ada modul atau pengaturan yang cocok dengan pencarian Anda.</p>
 				<button type="button" id="admin-search-reset" class="btn-secondary">Reset pencarian</button>
@@ -169,6 +247,24 @@ $__adminBodyClass = $__adminEarlyLoad
 				<?php require __DIR__ . '/components/korektor-seo.php'; ?>
 			</div>
 			<button type="button" class="admin-back-to-top btn-secondary" id="admin-back-to-top" aria-label="Kembali ke atas">↑ Ke atas</button>
+			<div id="admin_high_access_modal" class="cred-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="high_access_modal_title" aria-hidden="true">
+				<div class="cred-modal">
+					<div class="cred-modal-head">
+						<h3 id="high_access_modal_title">Mode Akses Tinggi</h3>
+					</div>
+					<p class="muted-text" id="high_access_modal_desc" style="margin:0 0 12px; font-size:13px;">Masukkan key admin saat ini untuk membuka mode akses tinggi.</p>
+					<form method="post" class="stack-sm" id="admin_high_access_form"><?php echo ukmi_csrf_field(); ?>
+						<div>
+							<label for="high_access_code_input">Key admin saat ini</label>
+							<input type="password" id="high_access_code_input" name="unlock_credential_code" required autocomplete="current-password" placeholder="Masukkan key admin saat ini">
+						</div>
+						<div class="inline-actions" style="margin-top:12px; justify-content:flex-end;">
+							<button type="button" class="btn-secondary" onclick="window.ukmiCloseCredModal && window.ukmiCloseCredModal('admin_high_access_modal')" style="width:auto;">Batal</button>
+							<button type="submit" style="width:auto;">Buka Akses Tinggi</button>
+						</div>
+					</form>
+				</div>
+			</div>
 		<?php else: ?>
 			<h1>Login Admin</h1>
 			<p>Masukkan user dan key untuk mengakses halaman admin.</p>
@@ -367,155 +463,84 @@ $__adminBodyClass = $__adminEarlyLoad
 
 		(function enableFeatureVisibilityToggle() {
 			if (!document.body.classList.contains('is-auth')) return;
-			const STORAGE_KEY = 'admin_feature_visibility_v1';
-			const STORAGE_COLLAPSE_KEY = 'admin_feature_visibility_panel_collapsed_v1';
 			const blocks = Array.from(document.querySelectorAll('.admin-feature-block[data-feature]'));
-			const panel = document.getElementById('feature-visibility-panel');
-			const collapseBtn = document.getElementById('feature-collapse-toggle');
-			const collapseIcon = document.getElementById('feature-collapse-icon');
-			const list = document.getElementById('feature-toggle-list');
-			const showAllBtn = document.getElementById('feature-show-all');
-			const hideAllBtn = document.getElementById('feature-hide-all');
 			const quickNav = document.getElementById('admin-quick-nav');
 			const searchInput = document.getElementById('admin-search-input');
 			const searchClear = document.getElementById('admin-search-clear');
 			const searchStatus = document.getElementById('admin-search-status');
 			const searchEmpty = document.getElementById('admin-search-empty');
 			const searchReset = document.getElementById('admin-search-reset');
-			if (!blocks.length || !list) return;
+			if (!blocks.length) return;
+
+			const STORAGE_KEY = 'admin_feature_visibility_v1';
+			let state = {};
+			try {
+				const raw = localStorage.getItem(STORAGE_KEY);
+				if (raw) {
+					const parsed = JSON.parse(raw);
+					if (parsed && typeof parsed === 'object') state = parsed;
+				}
+			} catch (_) {}
+
+			const hasSaved = blocks.some((b) => Object.prototype.hasOwnProperty.call(state, b.dataset.feature));
+			if (!hasSaved && blocks[0]) {
+				blocks.forEach((b, idx) => {
+					state[b.dataset.feature] = idx === 0;
+				});
+			}
+
+			function saveState() {
+				try {
+					localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+				} catch (_) {}
+			}
+
+			function applyVisibility() {
+				blocks.forEach((block) => {
+					const f = block.dataset.feature;
+					const visible = !!state[f];
+					block.classList.toggle('is-hidden', !visible);
+				});
+			}
 
 			function syncQuickNav() {
 				if (!quickNav) return;
 				const searchActive = document.body.classList.contains('has-admin-search');
 				quickNav.replaceChildren();
 				blocks.forEach((block) => {
-					if (searchActive ? block.classList.contains('is-search-hidden') : block.classList.contains('is-hidden')) return;
+					if (searchActive && block.classList.contains('is-search-hidden')) return;
 					const feature = block.dataset.feature;
 					const label = block.dataset.featureLabel || feature;
+					const active = !!state[feature];
 					const link = document.createElement('a');
 					link.href = '#feature-' + feature;
 					link.dataset.feature = feature;
 					link.textContent = label;
+					link.classList.toggle('is-active', active);
+					link.setAttribute('aria-pressed', active ? 'true' : 'false');
 					link.addEventListener('click', (e) => {
 						e.preventDefault();
-						block.scrollIntoView({ behavior: 'smooth', block: 'start' });
+						if (document.body.classList.contains('has-admin-search') && searchInput) {
+							searchInput.value = '';
+							document.body.classList.remove('has-admin-search');
+							blocks.forEach((b) => b.classList.remove('is-search-hidden'));
+							if (searchClear) searchClear.hidden = true;
+							if (searchStatus) { searchStatus.hidden = true; searchStatus.textContent = ''; }
+							if (searchEmpty) searchEmpty.hidden = true;
+							state[feature] = true;
+						} else {
+							state[feature] = !state[feature];
+						}
+						saveState();
+						applyVisibility();
+						syncQuickNav();
 					});
 					quickNav.appendChild(link);
 				});
 			}
 
-			if ('IntersectionObserver' in window && quickNav) {
-				const setActiveNav = (feature) => {
-					quickNav.querySelectorAll('a').forEach((a) => {
-						const active = a.dataset.feature === feature;
-						a.classList.toggle('is-active', active);
-						if (active) {
-							a.setAttribute('aria-current', 'location');
-						} else {
-							a.removeAttribute('aria-current');
-						}
-					});
-				};
-				const observer = new IntersectionObserver((entries) => {
-					const visible = entries.filter((e) => e.isIntersecting && !e.target.classList.contains('is-hidden'));
-					if (visible.length) {
-						visible.sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
-						setActiveNav(visible[0].target.dataset.feature || '');
-					}
-				}, { rootMargin: '-20% 0px -65% 0px' });
-				blocks.forEach((block) => observer.observe(block));
-			}
-
-			const readState = () => {
-				try {
-					const raw = localStorage.getItem(STORAGE_KEY);
-					return raw ? JSON.parse(raw) : {};
-				} catch (_) {
-					return {};
-				}
-			};
-
-			const writeState = (state) => {
-				try {
-					localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-				} catch (_) {}
-			};
-
-			const state = readState();
-
-			function setPanelCollapsed(collapsed) {
-				if (!panel) return;
-				panel.classList.toggle('is-collapsed', !!collapsed);
-				if (collapseBtn) {
-					const label = collapsed ? 'Bentangkan panel' : 'Ciutkan panel';
-					collapseBtn.setAttribute('aria-label', label);
-					collapseBtn.setAttribute('title', label);
-					collapseBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
-				}
-				if (collapseIcon) {
-					collapseIcon.textContent = collapsed ? '▸' : '▾';
-				}
-				try {
-					localStorage.setItem(STORAGE_COLLAPSE_KEY, collapsed ? '1' : '0');
-				} catch (_) {}
-			}
-
-			let collapsed = false;
-			try {
-				collapsed = localStorage.getItem(STORAGE_COLLAPSE_KEY) === '1';
-			} catch (_) {}
-			setPanelCollapsed(collapsed);
-			collapseBtn?.addEventListener('click', () => {
-				collapsed = !collapsed;
-				setPanelCollapsed(collapsed);
-			});
-
-			function setVisibility(feature, visible) {
-				const block = blocks.find((b) => b.dataset.feature === feature);
-				if (!block) return;
-				block.classList.toggle('is-hidden', !visible);
-				state[feature] = !!visible;
-				writeState(state);
-				syncQuickNav();
-			}
-
-			blocks.forEach((block) => {
-				const feature = block.dataset.feature;
-				const label = block.dataset.featureLabel || feature;
-				const checked = (feature in state) ? !!state[feature] : true;
-				block.classList.toggle('is-hidden', !checked);
-
-				const row = document.createElement('label');
-				row.className = 'feature-toggle-item';
-				const checkbox = document.createElement('input');
-				checkbox.type = 'checkbox';
-				checkbox.checked = checked;
-				checkbox.dataset.feature = feature;
-				const text = document.createElement('span');
-				text.textContent = label;
-				row.appendChild(checkbox);
-				row.appendChild(text);
-				list.appendChild(row);
-
-				checkbox.addEventListener('change', () => {
-					setVisibility(feature, checkbox.checked);
-				});
-			});
+			applyVisibility();
 			syncQuickNav();
-
-			showAllBtn?.addEventListener('click', () => {
-				list.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
-					cb.checked = true;
-					setVisibility(cb.dataset.feature, true);
-				});
-			});
-
-			hideAllBtn?.addEventListener('click', () => {
-				list.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
-					cb.checked = false;
-					setVisibility(cb.dataset.feature, false);
-				});
-			});
 
 			function applyAdminSearch(rawQuery) {
 				const trimmed = String(rawQuery || '').trim();
@@ -529,6 +554,7 @@ $__adminBodyClass = $__adminEarlyLoad
 						searchStatus.textContent = '';
 					}
 					if (searchEmpty) searchEmpty.hidden = true;
+					applyVisibility();
 					syncQuickNav();
 					return;
 				}
@@ -543,6 +569,7 @@ $__adminBodyClass = $__adminEarlyLoad
 					].join(' ').toLowerCase();
 					const matched = tokens.every((token) => haystack.includes(token));
 					block.classList.toggle('is-search-hidden', !matched);
+					block.classList.toggle('is-hidden', !matched);
 					if (matched) matchedCount += 1;
 				});
 
@@ -606,6 +633,332 @@ $__adminBodyClass = $__adminEarlyLoad
 			}
 		})();
 	})();
+
+	window.ukmiOpenCredModal = function (id) {
+		var el = document.getElementById(id);
+		if (!el) return;
+		el.classList.add('is-open');
+		el.setAttribute('aria-hidden', 'false');
+		setTimeout(function () {
+			el.querySelectorAll('form').forEach(function (f) {
+				if (typeof f.__ukmiResetDirty === 'function') {
+					f.__ukmiResetDirty();
+				}
+			});
+		}, 0);
+	};
+
+	window.ukmiCloseCredModal = function (id) {
+		var el = document.getElementById(id);
+		if (!el) return;
+		el.classList.remove('is-open');
+		el.setAttribute('aria-hidden', 'true');
+	};
+
+	window.ukmiRequestHighAccess = function (fieldName, title, desc) {
+		var input = document.getElementById('high_access_code_input');
+		var titleEl = document.getElementById('high_access_modal_title');
+		var descEl = document.getElementById('high_access_modal_desc');
+		if (!input) return;
+		input.name = fieldName || 'unlock_credential_code';
+		input.value = '';
+		if (titleEl) titleEl.textContent = title || 'Mode Akses Tinggi';
+		if (descEl) descEl.textContent = desc || 'Masukkan key admin saat ini untuk membuka mode akses tinggi.';
+		window.ukmiOpenCredModal('admin_high_access_modal');
+		setTimeout(function () { input.focus(); }, 40);
+	};
+
+	(function () {
+		var highModal = document.getElementById('admin_high_access_modal');
+		if (highModal) {
+			highModal.addEventListener('click', function (e) {
+				if (e.target === highModal) window.ukmiCloseCredModal('admin_high_access_modal');
+			});
+			document.addEventListener('keydown', function (e) {
+				if (e.key === 'Escape' && highModal.classList.contains('is-open')) {
+					window.ukmiCloseCredModal('admin_high_access_modal');
+				}
+			});
+		}
+	})();
+
+	window.ukmiInitAdminTable = function (cfg) {
+		var table = document.getElementById(cfg.tableId);
+		if (!table) return;
+		var searchInput = cfg.searchId ? document.getElementById(cfg.searchId) : null;
+		var perPageSelect = cfg.perPageId ? document.getElementById(cfg.perPageId) : null;
+		var emptyRow = cfg.emptyRowId ? document.getElementById(cfg.emptyRowId) : null;
+		var paginationEl = cfg.paginationId ? document.getElementById(cfg.paginationId) : null;
+		var pageInfoEl = cfg.pageInfoId ? document.getElementById(cfg.pageInfoId) : null;
+		var pageControlsEl = cfg.pageControlsId ? document.getElementById(cfg.pageControlsId) : null;
+		var pageNumbersEl = cfg.pageNumbersId ? document.getElementById(cfg.pageNumbersId) : null;
+		var prevBtn = cfg.prevId ? document.getElementById(cfg.prevId) : null;
+		var nextBtn = cfg.nextId ? document.getElementById(cfg.nextId) : null;
+		var itemLabel = cfg.itemLabel || 'item';
+
+		var rows = Array.prototype.slice.call(table.querySelectorAll(cfg.rowSelector || 'tbody tr.cred-data-row'));
+		var currentPage = 1;
+
+		if (perPageSelect) {
+			var perPageWrap = perPageSelect.closest('.cred-per-page');
+			if (perPageWrap && rows.length <= 5) {
+				perPageWrap.style.display = 'none';
+			}
+		}
+
+		function getPerPage() {
+			var v = perPageSelect ? parseInt(perPageSelect.value, 10) : 10;
+			return isNaN(v) || v < 1 ? 10 : v;
+		}
+
+		function getFilteredRows() {
+			var q = (searchInput && searchInput.value ? searchInput.value : '').trim().toLowerCase();
+			if (!q) return rows;
+			return rows.filter(function (tr) {
+				var hay = (tr.getAttribute('data-search') || tr.textContent || '').toLowerCase();
+				return hay.indexOf(q) !== -1;
+			});
+		}
+
+		function buildPageList(totalPages, current) {
+			if (totalPages <= 7) {
+				var list = [];
+				for (var i = 1; i <= totalPages; i++) list.push(i);
+				return list;
+			}
+			var pages = [1];
+			if (current > 3) pages.push('...');
+			var start = Math.max(2, current - 1);
+			var end = Math.min(totalPages - 1, current + 1);
+			for (var p = start; p <= end; p++) pages.push(p);
+			if (current < totalPages - 2) pages.push('...');
+			pages.push(totalPages);
+			return pages;
+		}
+
+		function renderTable() {
+			var perPage = getPerPage();
+			var filtered = getFilteredRows();
+			var total = filtered.length;
+			var totalPages = Math.max(1, Math.ceil(total / perPage));
+			if (currentPage > totalPages) currentPage = totalPages;
+			if (currentPage < 1) currentPage = 1;
+
+			var startIdx = (currentPage - 1) * perPage;
+			var endIdx = startIdx + perPage;
+
+			rows.forEach(function (tr) {
+				tr.style.display = 'none';
+			});
+			filtered.slice(startIdx, endIdx).forEach(function (tr, idx) {
+				tr.style.display = '';
+				var numCell = tr.querySelector('.cred-row-num');
+				if (numCell) numCell.textContent = String(startIdx + idx + 1);
+			});
+
+			if (emptyRow) emptyRow.style.display = total === 0 ? '' : 'none';
+			if (paginationEl) paginationEl.style.display = total === 0 ? 'none' : 'flex';
+			if (pageInfoEl) {
+				var from = total === 0 ? 0 : startIdx + 1;
+				var to = Math.min(endIdx, total);
+				pageInfoEl.textContent = 'Menampilkan ' + from + '\u2013' + to + ' dari ' + total + ' ' + itemLabel + ' (Hal. ' + currentPage + '/' + totalPages + ')';
+			}
+			if (pageControlsEl) pageControlsEl.style.display = totalPages <= 1 ? 'none' : 'flex';
+			if (prevBtn) prevBtn.disabled = currentPage <= 1;
+			if (nextBtn) nextBtn.disabled = currentPage >= totalPages;
+
+			if (pageNumbersEl) {
+				pageNumbersEl.innerHTML = '';
+				buildPageList(totalPages, currentPage).forEach(function (item) {
+					if (item === '...') {
+						var span = document.createElement('span');
+						span.className = 'muted-text';
+						span.style.padding = '0 4px';
+						span.textContent = '...';
+						pageNumbersEl.appendChild(span);
+						return;
+					}
+					var btn = document.createElement('button');
+					btn.type = 'button';
+					btn.className = 'btn-secondary cred-page-btn' + (item === currentPage ? ' is-active' : '');
+					btn.textContent = String(item);
+					btn.addEventListener('click', function () {
+						currentPage = item;
+						renderTable();
+					});
+					pageNumbersEl.appendChild(btn);
+				});
+			}
+		}
+
+		if (searchInput) {
+			searchInput.addEventListener('input', function () {
+				currentPage = 1;
+				renderTable();
+			});
+		}
+		if (perPageSelect) {
+			perPageSelect.addEventListener('change', function () {
+				currentPage = 1;
+				renderTable();
+			});
+		}
+		if (prevBtn) {
+			prevBtn.addEventListener('click', function () {
+				if (currentPage > 1) {
+					currentPage--;
+					renderTable();
+				}
+			});
+		}
+		if (nextBtn) {
+			nextBtn.addEventListener('click', function () {
+				var totalPages = Math.max(1, Math.ceil(getFilteredRows().length / getPerPage()));
+				if (currentPage < totalPages) {
+					currentPage++;
+					renderTable();
+				}
+			});
+		}
+
+		renderTable();
+	};
+
+	window.ukmiFormatLocalTimes = function () {
+		try {
+			if (typeof Intl !== 'undefined' && Intl.DateTimeFormat) {
+				var localFmt = new Intl.DateTimeFormat('id-ID', {
+					day: '2-digit',
+					month: 'short',
+					year: 'numeric',
+					hour: '2-digit',
+					minute: '2-digit',
+					timeZoneName: 'short'
+				});
+				document.querySelectorAll('time.ukmi-local-time[datetime]').forEach(function (tEl) {
+					var raw = tEl.getAttribute('datetime') || '';
+					if (!raw || raw === '-') return;
+					var d = new Date(raw);
+					if (isNaN(d.getTime())) return;
+					if (!tEl.title) tEl.title = raw;
+					tEl.textContent = localFmt.format(d);
+				});
+			}
+		} catch (_) {}
+	};
+
+	document.addEventListener('DOMContentLoaded', function () {
+		window.ukmiFormatLocalTimes();
+
+		function syncTopbarMarquee() {
+			document.querySelectorAll('.admin-topbar-brand-title, .admin-user-badge').forEach(function (el) {
+				var inner = el.querySelector('.admin-topbar-marquee-inner');
+				if (!inner) {
+					inner = document.createElement('span');
+					inner.className = 'admin-topbar-marquee-inner';
+					inner.textContent = el.textContent;
+					el.textContent = '';
+					el.appendChild(inner);
+				}
+				el.classList.remove('is-marquee');
+				var cs = window.getComputedStyle(el);
+				var padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+				var contentWidth = Math.max(0, el.clientWidth - padX);
+				var overflow = inner.scrollWidth - contentWidth;
+				if (overflow > 2) {
+					el.style.setProperty('--marquee-shift', '-' + Math.ceil(overflow + 8) + 'px');
+					el.style.setProperty('--marquee-dur', Math.max(4, Math.min(12, Math.round(overflow / 18) + 4)) + 's');
+					el.classList.add('is-marquee');
+				}
+			});
+		}
+		syncTopbarMarquee();
+		window.addEventListener('resize', syncTopbarMarquee, { passive: true });
+		window.addEventListener('orientationchange', syncTopbarMarquee);
+
+		function getFormSnapshot(form) {
+			var parts = [];
+			var els = form.querySelectorAll('input, textarea, select');
+			for (var i = 0; i < els.length; i++) {
+				var el = els[i];
+				if (el.disabled) continue;
+				var type = (el.type || '').toLowerCase();
+				if (type === 'submit' || type === 'button' || type === 'reset') continue;
+				if (el.name === 'csrf_token') continue;
+				if (type === 'file') {
+					parts.push((el.name || '') + '=file:' + (el.files ? el.files.length : 0));
+					continue;
+				}
+				if (type === 'checkbox' || type === 'radio') {
+					parts.push((el.name || '') + '=' + (el.checked ? '1' : '0') + ':' + el.value);
+				} else {
+					parts.push((el.name || '') + '=' + el.value);
+				}
+			}
+			return parts.join('\u0001');
+		}
+
+		window.ukmiInitDirtyForms = function () {
+			var forms = document.querySelectorAll('.admin-feature-block form[method="post"], .cred-modal form[method="post"]');
+			forms.forEach(function (form) {
+				if (form.id === 'admin_high_access_form' || form.__ukmiDirtyBound) return;
+				var hasEditable = form.querySelector('input:not([type="hidden"]):not([type="submit"]):not([type="button"]), textarea, select');
+				if (!hasEditable) return;
+
+				var saveBtns = Array.prototype.slice.call(
+					form.querySelectorAll('button[type="submit"], button:not([type])')
+				).filter(function (btn) {
+					if (btn.classList.contains('btn-danger') || btn.classList.contains('btn-danger-outline')) return false;
+					if (btn.name === 'registration_reset' || btn.name === 'seo_ai_analyze_slug') return false;
+					return true;
+				});
+				if (!saveBtns.length) return;
+				form.__ukmiDirtyBound = true;
+
+			var cancelBtn = null;
+			if (!form.closest('.cred-modal')) {
+				cancelBtn = document.createElement('button');
+				cancelBtn.type = 'button';
+				cancelBtn.className = 'btn-secondary ukmi-cancel-dirty-btn';
+				cancelBtn.textContent = 'Batal';
+				cancelBtn.hidden = true;
+				saveBtns[0].parentNode.insertBefore(cancelBtn, saveBtns[0]);
+				cancelBtn.addEventListener('click', function () {
+					form.reset();
+					syncSaveButtons();
+					if (getFormSnapshot(form) !== initialSnap) {
+						window.location.reload();
+					}
+				});
+			}
+
+			var initialSnap = getFormSnapshot(form);
+			function syncSaveButtons() {
+				var dirty = getFormSnapshot(form) !== initialSnap;
+				saveBtns.forEach(function (btn) {
+					btn.hidden = !dirty;
+				});
+				if (cancelBtn) {
+					cancelBtn.hidden = !dirty;
+				}
+			}
+
+			form.__ukmiResetDirty = function () {
+				initialSnap = getFormSnapshot(form);
+				syncSaveButtons();
+			};
+
+			form.addEventListener('input', syncSaveButtons);
+			form.addEventListener('change', syncSaveButtons);
+			if ('MutationObserver' in window) {
+				var mo = new MutationObserver(syncSaveButtons);
+				mo.observe(form, { childList: true, subtree: true });
+			}
+			syncSaveButtons();
+		});
+		};
+		window.ukmiInitDirtyForms();
+	});
 	</script>
 	<?php require __DIR__ . '/components/soft-save.php'; ?>
 <?php require __DIR__ . '/components/bug-report-inject.php'; ?>

@@ -526,30 +526,117 @@
 
         let offset = 0;
         let lastTs = 0;
-        let paused = false;
+        let isHovered = false;
+        let isFocused = false;
+        let pointerActive = false;
+
+        function normalizeOffset(val) {
+            if (singleSetWidth <= 0) return 0;
+            return ((val % singleSetWidth) + singleSetWidth) % singleSetWidth;
+        }
+
+        function applyOffset() {
+            track.style.transform = 'translate3d(' + (-offset) + 'px, 0, 0)';
+        }
 
         function step(ts) {
             if (!lastTs) lastTs = ts;
             const dt = Math.min(0.1, (ts - lastTs) / 1000);
             lastTs = ts;
-            if (!paused && singleSetWidth > 0) {
-                offset = (offset + dt * speed) % singleSetWidth;
-                track.style.transform = 'translate3d(' + (-offset) + 'px, 0, 0)';
+            if (!(isHovered || isFocused || pointerActive) && singleSetWidth > 0) {
+                offset = normalizeOffset(offset + dt * speed);
+                applyOffset();
             }
             window.requestAnimationFrame(step);
         }
 
-        marquee.addEventListener('mouseenter', () => { paused = true; });
-        marquee.addEventListener('mouseleave', () => { paused = false; });
-        marquee.addEventListener('focusin', () => { paused = true; });
-        marquee.addEventListener('focusout', () => { paused = false; });
-        marquee.addEventListener('touchstart', () => { paused = true; }, { passive: true });
-        marquee.addEventListener('touchend', () => { paused = false; }, { passive: true });
+        marquee.addEventListener('mouseenter', () => { isHovered = true; });
+        marquee.addEventListener('mouseleave', () => { isHovered = false; });
+        marquee.addEventListener('focusin', () => { isFocused = true; });
+        marquee.addEventListener('focusout', () => { isFocused = false; });
+        marquee.addEventListener('dragstart', (e) => { e.preventDefault(); });
+
+        let isPointerDown = false;
+        let isDragging = false;
+        let suppressClick = false;
+        let activePointerId = null;
+        let startX = 0;
+        let startY = 0;
+        let startOffset = 0;
+
+        marquee.addEventListener('pointerdown', (e) => {
+            if (e.pointerType === 'mouse' && e.button !== 0) return;
+            isPointerDown = true;
+            isDragging = false;
+            pointerActive = true;
+            activePointerId = e.pointerId;
+            startX = e.clientX;
+            startY = e.clientY;
+            startOffset = offset;
+        });
+
+        marquee.addEventListener('pointermove', (e) => {
+            if (!isPointerDown || e.pointerId !== activePointerId) return;
+            const dx = e.clientX - startX;
+            const dy = e.clientY - startY;
+            if (!isDragging && Math.abs(dx) > 6 && Math.abs(dx) > Math.abs(dy)) {
+                isDragging = true;
+                suppressClick = true;
+                marquee.classList.add('is-dragging');
+                try {
+                    marquee.setPointerCapture(e.pointerId);
+                } catch (_) {}
+            }
+            if (isDragging) {
+                offset = normalizeOffset(startOffset - dx);
+                applyOffset();
+            }
+        });
+
+        function endPointerDrag(e) {
+            if (!isPointerDown || e.pointerId !== activePointerId) return;
+            isPointerDown = false;
+            pointerActive = false;
+            activePointerId = null;
+            marquee.classList.remove('is-dragging');
+            try {
+                if (marquee.hasPointerCapture(e.pointerId)) {
+                    marquee.releasePointerCapture(e.pointerId);
+                }
+            } catch (_) {}
+            if (isDragging) {
+                isDragging = false;
+                setTimeout(() => { suppressClick = false; }, 0);
+            }
+        }
+
+        marquee.addEventListener('pointerup', endPointerDrag);
+        marquee.addEventListener('pointercancel', endPointerDrag);
+
+        marquee.addEventListener('click', (e) => {
+            if (!suppressClick) return;
+            e.preventDefault();
+            e.stopPropagation();
+            suppressClick = false;
+        }, true);
+
+        marquee.addEventListener('wheel', (e) => {
+            const isHorizontalSwipe = Math.abs(e.deltaX) > Math.abs(e.deltaY);
+            const isShiftWheel = e.shiftKey && e.deltaY !== 0;
+            if (!isHorizontalSwipe && !isShiftWheel) return;
+            const delta = isHorizontalSwipe ? e.deltaX : e.deltaY;
+            if (delta === 0) return;
+            e.preventDefault();
+            offset = normalizeOffset(offset + delta);
+            applyOffset();
+        }, { passive: false });
+
         window.addEventListener('resize', () => {
             const w = measureSetWidth();
             if (w > 0) {
                 singleSetWidth = w;
-                offset = offset % singleSetWidth;
+                offset = normalizeOffset(offset);
+                applyOffset();
             }
         });
 

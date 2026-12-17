@@ -230,6 +230,9 @@ if (!defined('UKMI_SOFT_SAVE')) {
 			return;
 		}
 		var y = window.scrollY;
+		if (typeof window.ukmiHideLoadingOverlay === 'function') {
+			window.ukmiHideLoadingOverlay();
+		}
 		document.body.className = doc.body.className;
 		if (doc.body.id) document.body.id = doc.body.id;
 		document.body.innerHTML = doc.body.innerHTML;
@@ -302,10 +305,11 @@ if (!defined('UKMI_SOFT_SAVE')) {
 
 		var controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
 		var abortTimer = null;
+		var timeoutMs = parseInt(form.getAttribute('data-soft-save-timeout') || '', 10) || (fd.has('seo_ai_analyze_slug') ? 90000 : 20000);
 		if (controller) {
 			abortTimer = setTimeout(function () {
 				try { controller.abort(); } catch (e) {}
-			}, 20000);
+			}, timeoutMs);
 		}
 
 		fetch(action, {
@@ -338,7 +342,6 @@ if (!defined('UKMI_SOFT_SAVE')) {
 					form.dispatchEvent(new CustomEvent('ukmi:softsave-failed', { bubbles: true }));
 					return;
 				}
-				var isUnlockForm = !!form.querySelector('input[name="unlock_credential_code"], input[name="unlock_division_code"], input[name="unlock_insights_code"]');
 				var isAuthTransition = !!(form.querySelector('input[name="logout_all"], input[name="recover_credentials"]') || (form.querySelector('input[name="user"]') && form.querySelector('input[name="key"]')));
 				var toastEl = doc.getElementById('ukmi-toast-payload');
 				var toastMsg = toastEl ? (toastEl.getAttribute('data-message') || '') : '';
@@ -358,25 +361,13 @@ if (!defined('UKMI_SOFT_SAVE')) {
 					return;
 				}
 
-				if (isUnlockForm && doc.body.classList.contains('is-auth') && toastKind !== 'danger') {
-					syncCsrfTokens(doc);
-					var nextForm = form.nextElementSibling;
-					if (nextForm && nextForm.tagName === 'FORM') {
-						nextForm.removeAttribute('inert');
-						nextForm.style.opacity = '';
-						nextForm.style.pointerEvents = '';
-					}
-					var codeInput = form.querySelector('input[name="unlock_credential_code"], input[name="unlock_division_code"], input[name="unlock_insights_code"]');
-					if (codeInput) codeInput.value = '';
-					window.ukmiNotify(toastMsg || 'Mode akses tinggi aktif.', 'success');
-					return;
-				}
-
 				form.dispatchEvent(new CustomEvent('ukmi:softsave-success', {
 					bubbles: true,
 					detail: { autosaveKey: form.getAttribute('data-autosave-key') || '' }
 				}));
 				swapBody(payload.html, payload.url);
+				if (window.ukmiInitDirtyForms) window.ukmiInitDirtyForms();
+				if (window.ukmiFormatLocalTimes) window.ukmiFormatLocalTimes();
 			})
 			.catch(function (err) {
 				if (err && err.name === 'AbortError') {

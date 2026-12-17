@@ -27,6 +27,22 @@ if (preg_match('#^/menulis/?$#', $uri)) {
     require __DIR__ . '/penulis-panel.php';
     return true;
 }
+if (preg_match('#^/upload-aplikasi/api/?$#', $uri)) {
+    require __DIR__ . '/terpadu/tools/appstore/api.php';
+    return true;
+}
+if (preg_match('#^/upload-aplikasi/([^/]+)/?$#', $uri, $m)) {
+    $_GET['app'] = rawurldecode($m[1]);
+    require __DIR__ . '/terpadu/tools/appstore/index.php';
+    return true;
+}
+if (preg_match('#^/upload-aplikasi/?$#', $uri)) {
+    require __DIR__ . '/terpadu/tools/appstore/index.php';
+    return true;
+}
+if (preg_match('#^/terpadu/tools/appstore(?:/|$)#', $uri)) {
+    return (bool) require __DIR__ . '/terpadu/tools/appstore/router.php';
+}
 if (preg_match('#^/asesmen/?$#', $uri)) {
     require __DIR__ . '/asesmen.php';
     return true;

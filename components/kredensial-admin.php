@@ -72,11 +72,16 @@ if (($adminComponentMode ?? '') === 'handle') {
 					isset($_POST['feat_assessment']) ? ['assessment'] : [],
 					isset($_POST['feat_embed']) ? ['embed'] : []
 				)),
+				'allow_write' => isset($_POST['allow_write']),
+				'allow_appstore' => isset($_POST['allow_appstore']),
+				'status' => 'active',
 				'created_at' => date('c'),
+				'updated_at' => date('c'),
 			];
 			if (authors_save($d)) {
+				authors_sync_appstore_accounts($d);
 				appendLog($config, $configPath, 'author-created', $maxLogs, $archiveLimitDays);
-				$message = 'Akun penulis dibuat.';
+				$message = 'Akun dibuat.';
 			} else {
 				$error = 'Gagal menyimpan akun penulis.';
 			}
@@ -95,8 +100,9 @@ if (($adminComponentMode ?? '') === 'handle') {
 			return true;
 		}));
 		if ($found && authors_save($d)) {
+			authors_sync_appstore_accounts($d);
 			appendLog($config, $configPath, 'author-deleted', $maxLogs, $archiveLimitDays);
-			$message = 'Akun penulis dihapus.';
+			$message = 'Akun dihapus.';
 		} else {
 			$error = 'Gagal menghapus / akun tidak ditemukan.';
 		}
@@ -130,9 +136,13 @@ if (($adminComponentMode ?? '') === 'handle') {
 					isset($_POST['edit_feat_assessment']) ? ['assessment'] : [],
 					isset($_POST['edit_feat_embed']) ? ['embed'] : []
 				));
+				$d['authors'][$idx]['allow_write'] = isset($_POST['edit_allow_write']);
+				$d['authors'][$idx]['allow_appstore'] = isset($_POST['edit_allow_appstore']);
+				$d['authors'][$idx]['updated_at'] = date('c');
 				if (authors_save($d)) {
+					authors_sync_appstore_accounts($d);
 					appendLog($config, $configPath, 'author-updated', $maxLogs, $archiveLimitDays);
-					$message = 'Akun penulis diperbarui.';
+					$message = 'Akun diperbarui.';
 				} else {
 					$error = 'Gagal menyimpan perubahan akun.';
 				}
@@ -208,104 +218,296 @@ if (($adminComponentMode ?? '') === 'handle') {
 }
 ?>
 <div class="section" style="margin-top: 10px;">
-	<h2 style="margin:0 0 8px; font-size:15px;">Kredensial admin</h2>
-	<form method="post" class="stack-sm" style="margin-bottom:10px;"><?php echo ukmi_csrf_field(); ?>
-		<div class="inline-actions" style="align-items:center; gap:10px;">
-			<input type="password" name="unlock_credential_code" placeholder="Masukkan key admin saat ini untuk mengubah" style="flex:1; padding:12px 14px; border-radius:10px; border:1px solid rgba(148,163,184,0.3); background: rgba(15,23,42,0.4); color: var(--text);" autocomplete="current-password">
-			<button type="submit" style="max-width:180px;">Buka</button>
+	<div class="cred-section-head">
+		<h2>Kredensial admin</h2>
+		<div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+			<span class="cred-badge <?php echo $credentialUnlocked ? 'cred-badge--active' : 'cred-badge--warn'; ?>">
+				<?php echo $credentialUnlocked ? 'Mode Akses Tinggi Aktif' : 'Terkunci'; ?>
+			</span>
+			<?php if ($credentialUnlocked): ?>
+				<form method="post" style="margin:0;"><?php echo ukmi_csrf_field(); ?>
+					<input type="hidden" name="lock_high_access" value="credential_unlocked">
+					<button type="submit" class="btn-secondary" style="width:auto; padding:4px 9px; font-size:11px;">Kunci</button>
+				</form>
+			<?php endif; ?>
 		</div>
-	</form>
-	<form method="post" class="stack-sm" style="<?php echo $credentialUnlocked ? '' : 'opacity:0.6; pointer-events:none;'; ?>" <?php echo $credentialUnlocked ? '' : 'inert'; ?>><?php echo ukmi_csrf_field(); ?>
-		<input type="hidden" name="update_credentials" value="1">
-		<div class="field-grid" style="grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));">
-			<div>
-				<label for="new_user">User baru</label>
-				<input type="text" id="new_user" name="new_user" required placeholder="admin" style="min-width:220px;">
-			</div>
-			<div>
-				<label for="new_key">Key baru</label>
-				<input type="password" id="new_key" name="new_key" required autocomplete="new-password" placeholder="********" style="min-width:220px;">
-			</div>
-			<div>
-				<label for="new_key_confirm">Konfirmasi key</label>
-				<input type="password" id="new_key_confirm" name="new_key_confirm" required autocomplete="new-password" placeholder="ulang key" style="min-width:220px;">
-			</div>
-		</div>
-		<div class="inline-actions" style="margin-top:6px; align-items:center;">
-			<button type="submit">Simpan user & key</button>
-			<p class="muted-text" style="margin:0;">Menyimpan akan mengganti user/key, memaksa logout semua sesi, dan tercatat di log.</p>
-		</div>
-	</form>
+	</div>
 	<?php $hasRecoveryKey = function_exists('admin_recovery_key') && admin_recovery_key($defaultData ?? []) !== ''; ?>
-	<p class="muted-text" style="margin:10px 0 0; font-size:12px;">
-		Pemulihan darurat: <?php echo $hasRecoveryKey ? '<span style="color:#38bdf8;">Master Key aktif di <code>default.json</code></span> (telah digunakan <strong>' . (int) ($recoveryCount ?? 0) . ' kali</strong>; dapat dipakai di halaman login &rarr; <em>Lupa kredensial / Pemulihan darurat?</em> untuk reset ke <code>default.json</code>).' : '<span style="color:#f87171;">Master Key belum diatur</span> (tambahkan <code>recovery_key</code> di <code>default.json</code>).'; ?>
-	</p>
+	<div class="cred-toolbar">
+		<input type="search" id="cred_main_search" placeholder="Cari pengaturan kredensial..." aria-label="Cari pengaturan kredensial">
+		<label class="cred-per-page" for="cred_main_per_page">
+			<span>Tampilkan</span>
+			<select id="cred_main_per_page">
+				<option value="5">5</option>
+				<option value="10" selected>10</option>
+				<option value="25">25</option>
+				<option value="50">50</option>
+			</select>
+			<span>baris</span>
+		</label>
+	</div>
+	<div class="cred-table-wrap">
+		<table class="cred-table" id="cred_main_table">
+			<thead>
+				<tr>
+					<th style="width:44px;">#</th>
+					<th>Item</th>
+					<th>Detail</th>
+					<th>Status</th>
+					<th style="width:160px;">Aksi</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr class="cred-data-row" data-search="akun admin utama user key password <?php echo htmlspecialchars(strtolower((string) ($config['user'] ?? 'admin')), ENT_QUOTES, 'UTF-8'); ?>">
+					<td class="cred-row-num muted-text">1</td>
+					<td>
+						<div style="font-weight:600;">Akun Admin Utama</div>
+						<div class="muted-text" style="font-size:12px;">User aktif: <code>@<?php echo htmlspecialchars((string) ($config['user'] ?? 'admin'), ENT_QUOTES, 'UTF-8'); ?></code></div>
+					</td>
+					<td class="muted-text" style="font-size:12px;">Menyimpan user/key baru akan memaksa logout semua sesi dan tercatat di log.</td>
+					<td>
+						<span class="cred-badge <?php echo $credentialUnlocked ? 'cred-badge--active' : 'cred-badge--warn'; ?>">
+							<?php echo $credentialUnlocked ? 'Terbuka' : 'Terkunci'; ?>
+						</span>
+					</td>
+					<td>
+						<div class="cred-actions">
+							<?php if ($credentialUnlocked): ?>
+								<button type="button" class="btn-secondary" onclick="window.ukmiOpenCredModal && window.ukmiOpenCredModal('cred_admin_edit_modal')">Ubah User &amp; Key</button>
+							<?php else: ?>
+								<button type="button" class="btn-secondary" onclick="window.ukmiRequestHighAccess && window.ukmiRequestHighAccess('unlock_credential_code', 'Mode Akses Tinggi — Kredensial Admin', 'Masukkan key admin saat ini untuk mengubah user &amp; key admin.')">Ubah User &amp; Key</button>
+							<?php endif; ?>
+						</div>
+					</td>
+				</tr>
+				<tr class="cred-data-row" data-search="pemulihan darurat master key default.json recovery">
+					<td class="cred-row-num muted-text">2</td>
+					<td>
+						<div style="font-weight:600;">Pemulihan Darurat (Master Key)</div>
+						<div class="muted-text" style="font-size:12px;">Telah digunakan <strong><?php echo (int) ($recoveryCount ?? 0); ?> kali</strong></div>
+					</td>
+					<td class="muted-text" style="font-size:12px;">
+						<?php echo $hasRecoveryKey ? 'Master Key aktif di <code>default.json</code>; dapat dipakai di halaman login &rarr; <em>Lupa kredensial / Pemulihan darurat?</em>.' : 'Tambahkan <code>recovery_key</code> di <code>default.json</code> untuk mengaktifkan.'; ?>
+					</td>
+					<td>
+						<span class="cred-badge <?php echo $hasRecoveryKey ? 'cred-badge--active' : 'cred-badge--muted'; ?>">
+							<?php echo $hasRecoveryKey ? 'Aktif' : 'Belum diatur'; ?>
+						</span>
+					</td>
+					<td>
+						<span class="muted-text" style="font-size:12px;">Via /login</span>
+					</td>
+				</tr>
+				<tr id="cred_main_empty" style="display:none;">
+					<td colspan="5" class="muted-text" style="text-align:center; padding:16px;">Tidak ada item yang cocok dengan pencarian.</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	<div id="cred_main_pagination" class="cred-pagination">
+		<span class="muted-text" id="cred_main_page_info" style="font-size:12px;"></span>
+		<div id="cred_main_page_controls" class="cred-page-controls">
+			<button type="button" id="cred_main_prev" class="btn-secondary cred-page-btn">Sebelumnya</button>
+			<span id="cred_main_page_numbers" class="cred-page-controls"></span>
+			<button type="button" id="cred_main_next" class="btn-secondary cred-page-btn">Berikutnya</button>
+		</div>
+	</div>
 </div>
 
 <div class="section" style="margin-top: 10px;">
-	<h2 style="margin:0 0 8px; font-size:15px;">Yel-yel UKMI (bio admin)</h2>
-	<form method="post" class="stack-sm"><?php echo ukmi_csrf_field(); ?>
-		<input type="hidden" name="save_yel_yel" value="1">
-		<textarea name="yel_yel" rows="3" placeholder="Yel-yel / tagline UKMI POLMED" style="width:100%; padding:10px 12px; border-radius:10px; border:1px solid rgba(148,163,184,0.3); background: rgba(15,23,42,0.4); color: var(--text);"><?php echo htmlspecialchars((string) ($config['yel_yel'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></textarea>
-		<div class="inline-actions" style="margin-top:6px; align-items:center;">
-			<button type="submit">Simpan yel-yel</button>
-			<p class="muted-text" style="margin:0;">Dipakai sebagai bio pada profil admin di artikel blog.</p>
+	<?php $yelYelVal = trim((string) ($config['yel_yel'] ?? '')); ?>
+	<div class="cred-section-head">
+		<h2>Yel-yel UKMI (bio admin)</h2>
+		<span class="cred-badge <?php echo $yelYelVal !== '' ? 'cred-badge--active' : 'cred-badge--muted'; ?>">
+			<?php echo $yelYelVal !== '' ? 'Terisi' : 'Kosong'; ?>
+		</span>
+	</div>
+	<div class="cred-toolbar">
+		<input type="search" id="cred_yelyel_search" placeholder="Cari yel-yel / bio admin..." aria-label="Cari yel-yel UKMI">
+		<label class="cred-per-page" for="cred_yelyel_per_page">
+			<span>Tampilkan</span>
+			<select id="cred_yelyel_per_page">
+				<option value="5">5</option>
+				<option value="10" selected>10</option>
+				<option value="25">25</option>
+				<option value="50">50</option>
+			</select>
+			<span>baris</span>
+		</label>
+	</div>
+	<div class="cred-table-wrap">
+		<table class="cred-table" id="cred_yelyel_table">
+			<thead>
+				<tr>
+					<th style="width:44px;">#</th>
+					<th>Item</th>
+					<th>Isi Saat Ini</th>
+					<th>Penggunaan</th>
+					<th style="width:110px;">Aksi</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr class="cred-data-row" data-search="yel-yel tagline ukmi bio admin <?php echo htmlspecialchars(strtolower($yelYelVal), ENT_QUOTES, 'UTF-8'); ?>">
+					<td class="cred-row-num muted-text">1</td>
+					<td><div style="font-weight:600;">Yel-yel / Tagline UKMI</div></td>
+					<td style="max-width:340px; word-break:break-word;">
+						<?php echo $yelYelVal !== '' ? htmlspecialchars($yelYelVal, ENT_QUOTES, 'UTF-8') : '<span class="muted-text">-</span>'; ?>
+					</td>
+					<td class="muted-text" style="font-size:12px;">Bio pada profil admin di artikel blog</td>
+					<td>
+						<div class="cred-actions">
+							<button type="button" class="btn-secondary" onclick="window.ukmiOpenCredModal && window.ukmiOpenCredModal('cred_yelyel_edit_modal')">Edit</button>
+						</div>
+					</td>
+				</tr>
+				<tr id="cred_yelyel_empty" style="display:none;">
+					<td colspan="5" class="muted-text" style="text-align:center; padding:16px;">Tidak ada item yang cocok dengan pencarian.</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	<div id="cred_yelyel_pagination" class="cred-pagination">
+		<span class="muted-text" id="cred_yelyel_page_info" style="font-size:12px;"></span>
+		<div id="cred_yelyel_page_controls" class="cred-page-controls">
+			<button type="button" id="cred_yelyel_prev" class="btn-secondary cred-page-btn">Sebelumnya</button>
+			<span id="cred_yelyel_page_numbers" class="cred-page-controls"></span>
+			<button type="button" id="cred_yelyel_next" class="btn-secondary cred-page-btn">Berikutnya</button>
 		</div>
-	</form>
+	</div>
 </div>
 
 <div class="section" style="margin-top: 10px;">
-	<h2 style="margin:0 0 8px; font-size:15px;">Akun penulis blog</h2>
-	<form method="post" class="field-grid" style="grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); align-items:end;"><?php echo ukmi_csrf_field(); ?>
-		<input type="hidden" name="create_author" value="1">
-		<div><label for="author_username">Username</label><input type="text" id="author_username" name="author_username" required placeholder="penulis1" autocomplete="off"></div>
-		<div><label for="author_password">Password</label><input type="password" id="author_password" name="author_password" required placeholder="kata sandi" autocomplete="new-password"></div>
-		<div><label for="author_pen_name">Nama pena</label><input type="text" id="author_pen_name" name="author_pen_name" placeholder="Nama Pena"></div>
-		<div style="grid-column:1/-1; display:flex; gap:16px; flex-wrap:wrap;">
-			<label style="display:flex; align-items:center; gap:8px;"><input type="checkbox" name="feat_assessment" value="1"> Asesmen Excel</label>
-			<label style="display:flex; align-items:center; gap:8px;"><input type="checkbox" name="feat_embed" value="1"> Embed Master (GDrive folder + perbaikan IG)</label>
-		</div>
-		<div><button type="submit">Buat akun</button></div>
-	</form>
 	<?php $authList = authors_load()['authors'] ?? []; ?>
+	<div class="cred-section-head">
+		<h2>Akun Penulis &amp; AppStore</h2>
+		<span class="cred-badge cred-badge--accent"><?php echo count($authList); ?> Akun</span>
+	</div>
+
+	<details class="cred-create-box">
+		<summary>+ Tambah Akun Baru</summary>
+		<form method="post" class="field-grid" style="grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); align-items:end; margin-top:10px;"><?php echo ukmi_csrf_field(); ?>
+			<input type="hidden" name="create_author" value="1">
+			<div><label for="author_username">Username</label><input type="text" id="author_username" name="author_username" required placeholder="penulis1" autocomplete="off"></div>
+			<div><label for="author_password">Password</label><input type="password" id="author_password" name="author_password" required placeholder="kata sandi" autocomplete="new-password"></div>
+			<div><label for="author_pen_name">Nama pena / Toko</label><input type="text" id="author_pen_name" name="author_pen_name" placeholder="Nama Pena / Toko"></div>
+			<div style="grid-column:1/-1; display:flex; gap:16px; flex-wrap:wrap;">
+				<label style="display:flex; align-items:center; gap:8px;"><input type="checkbox" name="allow_write" value="1" checked> Izinkan Menulis (Panel Penulis)</label>
+				<label style="display:flex; align-items:center; gap:8px;"><input type="checkbox" name="allow_appstore" value="1"> Izinkan AppStore (/upload-aplikasi)</label>
+				<label style="display:flex; align-items:center; gap:8px;"><input type="checkbox" name="feat_assessment" value="1"> Asesmen Excel</label>
+				<label style="display:flex; align-items:center; gap:8px;"><input type="checkbox" name="feat_embed" value="1"> Embed Master (GDrive folder + perbaikan IG)</label>
+			</div>
+			<div><button type="submit">Buat akun</button></div>
+		</form>
+	</details>
+
 	<?php if (empty($authList)): ?>
-		<p class="muted-text" style="margin:10px 0 0;">Belum ada akun penulis.</p>
+		<p class="muted-text" style="margin:10px 0 0;">Belum ada akun penulis/AppStore.</p>
 	<?php else: ?>
-		<ul style="margin:10px 0 0; padding:0; list-style:none;">
-			<?php foreach ($authList as $au): $auId = htmlspecialchars((string) ($au['id'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>
-			<li style="padding:8px 0; border-top:1px solid rgba(148,163,184,0.15);">
-				<div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
-					<span><?php echo htmlspecialchars((string) (($au['pen_name'] ?? '') !== '' ? $au['pen_name'] : ($au['username'] ?? '')), ENT_QUOTES, 'UTF-8'); ?> <span class="muted-text">@<?php echo htmlspecialchars((string) ($au['username'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></span></span>
-					<form method="post" style="margin:0;" onsubmit="return uiConfirm(event, 'Hapus akun penulis ini?');"><?php echo ukmi_csrf_field(); ?>
-						<input type="hidden" name="delete_author" value="<?php echo $auId; ?>">
-						<button type="submit" class="btn-danger-outline" style="width:auto; padding:6px 12px; font-size:13px;">Hapus</button>
-					</form>
-				</div>
-				<details style="margin-top:6px;">
-					<summary style="cursor:pointer;color:var(--accent);font-size:13px;">Edit</summary>
-					<form method="post" class="stack-sm" style="margin-top:8px;"><?php echo ukmi_csrf_field(); ?>
-						<input type="hidden" name="edit_author" value="<?php echo $auId; ?>">
-						<div class="field-grid" style="grid-template-columns: repeat(auto-fit, minmax(180px,1fr));">
-							<div><label for="edit_username_<?php echo $auId; ?>">Username</label><input type="text" id="edit_username_<?php echo $auId; ?>" name="edit_username" value="<?php echo htmlspecialchars((string) ($au['username'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>" required></div>
-							<div><label for="edit_pen_name_<?php echo $auId; ?>">Nama pena</label><input type="text" id="edit_pen_name_<?php echo $auId; ?>" name="edit_pen_name" value="<?php echo htmlspecialchars((string) ($au['pen_name'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>"></div>
-							<div><label for="edit_password_<?php echo $auId; ?>">Password baru (kosongkan = tetap)</label><input type="password" id="edit_password_<?php echo $auId; ?>" name="edit_password" placeholder="opsional" autocomplete="new-password"></div>
-						</div>
-						<?php $f = is_array($au['features'] ?? null) ? $au['features'] : null; ?>
-						<div style="display:flex; gap:16px; flex-wrap:wrap; margin-top:8px;">
-							<label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" name="edit_feat_assessment" value="1" <?php echo ($f === null || in_array('assessment', $f, true)) ? 'checked' : ''; ?>> Asesmen Excel</label>
-							<label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" name="edit_feat_embed" value="1" <?php echo ($f === null || in_array('embed', $f, true)) ? 'checked' : ''; ?>> Embed Master</label>
-						</div>
-						<div><button type="submit">Simpan perubahan</button></div>
-					</form>
-				</details>
-			</li>
-			<?php endforeach; ?>
-		</ul>
+		<div class="cred-toolbar">
+			<input type="search" id="cred_author_search" placeholder="Cari nama pena, username, atau akses..." aria-label="Cari akun penulis atau AppStore">
+			<label class="cred-per-page" for="cred_author_per_page">
+				<span>Tampilkan</span>
+				<select id="cred_author_per_page">
+					<option value="5">5</option>
+					<option value="10" selected>10</option>
+					<option value="25">25</option>
+					<option value="50">50</option>
+				</select>
+				<span>baris</span>
+			</label>
+		</div>
+
+		<div class="cred-table-wrap">
+			<table class="cred-table" id="cred_author_table">
+				<thead>
+					<tr>
+						<th style="width:44px;">#</th>
+						<th>Akun</th>
+						<th>Hak Akses</th>
+						<th>Fitur</th>
+						<th>Diperbarui</th>
+						<th style="width:130px;">Aksi</th>
+					</tr>
+				</thead>
+				<tbody>
+					<?php foreach ($authList as $idx => $au):
+						$auId = (string) ($au['id'] ?? '');
+						$auUsername = (string) ($au['username'] ?? '');
+						$auPenName = (string) (($au['pen_name'] ?? '') !== '' ? $au['pen_name'] : $auUsername);
+						$canWrite = author_can_write($au);
+						$canAppstore = author_can_appstore($au);
+						$f = is_array($au['features'] ?? null) ? $au['features'] : null;
+						$hasAssessment = ($f === null || in_array('assessment', $f, true));
+						$hasEmbed = ($f === null || in_array('embed', $f, true));
+						$updatedRaw = (string) ($au['updated_at'] ?? $au['created_at'] ?? '');
+						$updatedTs = $updatedRaw !== '' ? strtotime($updatedRaw) : false;
+						$updatedLabel = $updatedTs !== false ? date('d M Y H:i', $updatedTs) : '-';
+						$searchTokens = strtolower(trim($auPenName . ' ' . $auUsername . ' ' . ($canWrite ? 'menulis' : '') . ' ' . ($canAppstore ? 'appstore' : '') . ' ' . ($hasAssessment ? 'asesmen' : '') . ' ' . ($hasEmbed ? 'embed' : '')));
+					?>
+					<tr class="cred-author-row" data-search="<?php echo htmlspecialchars($searchTokens, ENT_QUOTES, 'UTF-8'); ?>">
+						<td class="cred-row-num muted-text"><?php echo $idx + 1; ?></td>
+						<td>
+							<div style="font-weight:600;"><?php echo htmlspecialchars($auPenName, ENT_QUOTES, 'UTF-8'); ?></div>
+							<div class="muted-text" style="font-size:12px;">@<?php echo htmlspecialchars($auUsername, ENT_QUOTES, 'UTF-8'); ?></div>
+						</td>
+						<td>
+							<div style="display:flex; gap:4px; flex-wrap:wrap;">
+								<?php if ($canWrite): ?><span class="cred-badge cred-badge--accent">Menulis</span><?php endif; ?>
+								<?php if ($canAppstore): ?><span class="cred-badge cred-badge--active">AppStore</span><?php endif; ?>
+								<?php if (!$canWrite && !$canAppstore): ?><span class="muted-text">-</span><?php endif; ?>
+							</div>
+						</td>
+						<td>
+							<div style="display:flex; gap:4px; flex-wrap:wrap;">
+								<?php if ($hasAssessment): ?><span class="cred-badge cred-badge--muted">Asesmen Excel</span><?php endif; ?>
+								<?php if ($hasEmbed): ?><span class="cred-badge cred-badge--muted">Embed Master</span><?php endif; ?>
+								<?php if (!$hasAssessment && !$hasEmbed): ?><span class="muted-text">-</span><?php endif; ?>
+							</div>
+						</td>
+						<td class="muted-text" style="white-space:nowrap;"><?php echo htmlspecialchars($updatedLabel, ENT_QUOTES, 'UTF-8'); ?></td>
+						<td>
+							<div class="cred-actions">
+								<button
+									type="button"
+									class="btn-secondary cred-edit-author-btn"
+									data-id="<?php echo htmlspecialchars($auId, ENT_QUOTES, 'UTF-8'); ?>"
+									data-username="<?php echo htmlspecialchars($auUsername, ENT_QUOTES, 'UTF-8'); ?>"
+									data-pen-name="<?php echo htmlspecialchars((string) ($au['pen_name'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>"
+									data-write="<?php echo $canWrite ? '1' : '0'; ?>"
+									data-appstore="<?php echo $canAppstore ? '1' : '0'; ?>"
+									data-assessment="<?php echo $hasAssessment ? '1' : '0'; ?>"
+									data-embed="<?php echo $hasEmbed ? '1' : '0'; ?>"
+								>Edit</button>
+								<form method="post" style="margin:0;" onsubmit="return uiConfirm(event, 'Hapus akun ini?');"><?php echo ukmi_csrf_field(); ?>
+									<input type="hidden" name="delete_author" value="<?php echo htmlspecialchars($auId, ENT_QUOTES, 'UTF-8'); ?>">
+									<button type="submit" class="btn-danger-outline">Hapus</button>
+								</form>
+							</div>
+						</td>
+					</tr>
+					<?php endforeach; ?>
+					<tr id="cred_author_empty" style="display:none;">
+						<td colspan="6" class="muted-text" style="text-align:center; padding:16px;">Tidak ada akun yang cocok dengan pencarian.</td>
+					</tr>
+				</tbody>
+			</table>
+		</div>
+
+		<div id="cred_author_pagination" class="cred-pagination">
+			<span class="muted-text" id="cred_author_page_info" style="font-size:12px;"></span>
+			<div id="cred_author_page_controls" class="cred-page-controls">
+				<button type="button" id="cred_author_prev" class="btn-secondary cred-page-btn">Sebelumnya</button>
+				<span id="cred_author_page_numbers" class="cred-page-controls"></span>
+				<button type="button" id="cred_author_next" class="btn-secondary cred-page-btn">Berikutnya</button>
+			</div>
+		</div>
 	<?php endif; ?>
 </div>
 
 <div class="section" style="margin-top: 10px;">
-	<h2 style="margin:0 0 8px; font-size:15px;">Akses Pengelola Mentoring (Ikhwan &amp; Akhwat)</h2>
+	<div class="cred-section-head">
+		<h2>Akses Pengelola Mentoring (Ikhwan &amp; Akhwat)</h2>
+	</div>
 	<p class="muted-text" style="margin:0 0 12px; font-size:12px;">
 		Akun ini login melalui halaman <code>/login</code> yang sama, tetapi hanya dapat mengakses data master mentoring sesuai gendernya dan tidak dapat mengakses panel admin utama, backup, maupun rollback.
 	</p>
@@ -316,43 +518,421 @@ if (($adminComponentMode ?? '') === 'handle') {
 		'akhwat' => ['label' => 'Akses Mentoring Akhwat', 'hint' => 'Hanya mengelola mentor, tim, mentee, laporan, dan pendaftar Akhwat (Perempuan).'],
 	];
 	?>
-	<div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap:12px;">
-		<?php foreach ($mentoringScopes as $mScope => $mMeta): ?>
-			<?php
-			$mAcc = is_array($mentoringAccounts[$mScope] ?? null) ? $mentoringAccounts[$mScope] : null;
-			$mHasAcc = $mAcc !== null && !empty($mAcc['username']) && !empty($mAcc['password_hash']);
-			?>
-			<div style="padding:12px; border-radius:10px; border:1px solid rgba(148,163,184,0.2); background:rgba(15,23,42,0.35);">
-				<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
-					<strong style="font-size:13px;"><?php echo htmlspecialchars($mMeta['label'], ENT_QUOTES, 'UTF-8'); ?></strong>
-					<span style="font-size:11px; padding:2px 8px; border-radius:999px; background:<?php echo $mHasAcc ? 'rgba(16,185,129,0.18)' : 'rgba(148,163,184,0.15)'; ?>; color:<?php echo $mHasAcc ? '#34d399' : '#94a3b8'; ?>;">
-						<?php echo $mHasAcc ? 'Aktif' : 'Belum diatur'; ?>
-					</span>
-				</div>
-				<p class="muted-text" style="margin:0 0 10px; font-size:12px;"><?php echo htmlspecialchars($mMeta['hint'], ENT_QUOTES, 'UTF-8'); ?></p>
-				<form method="post" class="stack-sm"><?php echo ukmi_csrf_field(); ?>
-					<input type="hidden" name="save_mentoring_account" value="1">
-					<input type="hidden" name="mentoring_scope" value="<?php echo htmlspecialchars($mScope, ENT_QUOTES, 'UTF-8'); ?>">
-					<div>
-						<label for="mentoring_username_<?php echo htmlspecialchars($mScope, ENT_QUOTES, 'UTF-8'); ?>">Username</label>
-						<input type="text" id="mentoring_username_<?php echo htmlspecialchars($mScope, ENT_QUOTES, 'UTF-8'); ?>" name="mentoring_username" required autocomplete="off" placeholder="mentoring_<?php echo htmlspecialchars($mScope, ENT_QUOTES, 'UTF-8'); ?>" value="<?php echo htmlspecialchars((string) ($mAcc['username'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
-					</div>
-					<div>
-						<label for="mentoring_password_<?php echo htmlspecialchars($mScope, ENT_QUOTES, 'UTF-8'); ?>">Password <?php echo $mHasAcc ? '(kosongkan jika tetap)' : ''; ?></label>
-						<input type="password" id="mentoring_password_<?php echo htmlspecialchars($mScope, ENT_QUOTES, 'UTF-8'); ?>" name="mentoring_password" <?php echo $mHasAcc ? '' : 'required'; ?> autocomplete="new-password" placeholder="<?php echo $mHasAcc ? '********' : 'kata sandi'; ?>">
-					</div>
-					<div style="display:flex; gap:8px; align-items:center;">
-						<button type="submit"><?php echo $mHasAcc ? 'Perbarui' : 'Aktifkan'; ?></button>
-					</div>
-				</form>
-				<?php if ($mHasAcc): ?>
-				<form method="post" style="margin-top:8px;" onsubmit="return uiConfirm(event, 'Nonaktifkan dan hapus akun <?php echo htmlspecialchars($mMeta['label'], ENT_QUOTES, 'UTF-8'); ?>?');"><?php echo ukmi_csrf_field(); ?>
-					<input type="hidden" name="delete_mentoring_account" value="1">
-					<input type="hidden" name="mentoring_scope" value="<?php echo htmlspecialchars($mScope, ENT_QUOTES, 'UTF-8'); ?>">
-					<button type="submit" class="btn-danger-outline">Hapus Akun</button>
-				</form>
-				<?php endif; ?>
+	<div class="cred-table-wrap">
+		<table class="cred-table">
+			<thead>
+				<tr>
+					<th>Scope</th>
+					<th>Status</th>
+					<th>Username</th>
+					<th>Diperbarui</th>
+					<th style="width:150px;">Aksi</th>
+				</tr>
+			</thead>
+			<tbody>
+				<?php foreach ($mentoringScopes as $mScope => $mMeta):
+					$mAcc = is_array($mentoringAccounts[$mScope] ?? null) ? $mentoringAccounts[$mScope] : null;
+					$mHasAcc = $mAcc !== null && !empty($mAcc['username']) && !empty($mAcc['password_hash']);
+					$mUpdatedRaw = (string) ($mAcc['updated_at'] ?? '');
+					$mUpdatedTs = $mUpdatedRaw !== '' ? strtotime($mUpdatedRaw) : false;
+					$mUpdatedLabel = $mUpdatedTs !== false ? date('d M Y H:i', $mUpdatedTs) : '-';
+				?>
+				<tr>
+					<td>
+						<div style="font-weight:600;"><?php echo htmlspecialchars($mMeta['label'], ENT_QUOTES, 'UTF-8'); ?></div>
+						<div class="muted-text" style="font-size:12px;"><?php echo htmlspecialchars($mMeta['hint'], ENT_QUOTES, 'UTF-8'); ?></div>
+					</td>
+					<td>
+						<span class="cred-badge <?php echo $mHasAcc ? 'cred-badge--active' : 'cred-badge--muted'; ?>">
+							<?php echo $mHasAcc ? 'Aktif' : 'Belum diatur'; ?>
+						</span>
+					</td>
+					<td>
+						<?php if ($mHasAcc): ?>
+							<code>@<?php echo htmlspecialchars((string) $mAcc['username'], ENT_QUOTES, 'UTF-8'); ?></code>
+						<?php else: ?>
+							<span class="muted-text">-</span>
+						<?php endif; ?>
+					</td>
+					<td class="muted-text" style="white-space:nowrap;"><?php echo htmlspecialchars($mUpdatedLabel, ENT_QUOTES, 'UTF-8'); ?></td>
+					<td>
+						<div class="cred-actions">
+							<button
+								type="button"
+								class="btn-secondary cred-edit-mentoring-btn"
+								data-scope="<?php echo htmlspecialchars($mScope, ENT_QUOTES, 'UTF-8'); ?>"
+								data-label="<?php echo htmlspecialchars($mMeta['label'], ENT_QUOTES, 'UTF-8'); ?>"
+								data-username="<?php echo htmlspecialchars((string) ($mAcc['username'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>"
+								data-active="<?php echo $mHasAcc ? '1' : '0'; ?>"
+							><?php echo $mHasAcc ? 'Edit' : 'Atur'; ?></button>
+							<?php if ($mHasAcc): ?>
+							<form method="post" style="margin:0;" onsubmit="return uiConfirm(event, 'Nonaktifkan dan hapus akun <?php echo htmlspecialchars($mMeta['label'], ENT_QUOTES, 'UTF-8'); ?>?');"><?php echo ukmi_csrf_field(); ?>
+								<input type="hidden" name="delete_mentoring_account" value="1">
+								<input type="hidden" name="mentoring_scope" value="<?php echo htmlspecialchars($mScope, ENT_QUOTES, 'UTF-8'); ?>">
+								<button type="submit" class="btn-danger-outline">Hapus</button>
+							</form>
+							<?php endif; ?>
+						</div>
+					</td>
+				</tr>
+				<?php endforeach; ?>
+			</tbody>
+		</table>
+	</div>
+</div>
+
+<!-- Modal Edit Akun Penulis & AppStore -->
+<div id="cred_author_edit_modal" class="cred-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="cred_author_modal_title" aria-hidden="true">
+	<div class="cred-modal">
+		<div class="cred-modal-head">
+			<h3 id="cred_author_modal_title">Edit Akun Penulis &amp; AppStore</h3>
+		</div>
+		<form method="post" class="stack-sm"><?php echo ukmi_csrf_field(); ?>
+			<input type="hidden" name="edit_author" id="modal_edit_author_id" value="">
+			<div>
+				<label for="modal_edit_username">Username</label>
+				<input type="text" id="modal_edit_username" name="edit_username" required>
 			</div>
-		<?php endforeach; ?>
+			<div>
+				<label for="modal_edit_pen_name">Nama pena / Toko</label>
+				<input type="text" id="modal_edit_pen_name" name="edit_pen_name">
+			</div>
+			<div>
+				<label for="modal_edit_password">Password baru (kosongkan = tetap)</label>
+				<input type="password" id="modal_edit_password" name="edit_password" placeholder="opsional" autocomplete="new-password">
+			</div>
+			<div style="display:flex; gap:14px; flex-wrap:wrap; margin-top:6px;">
+				<label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" id="modal_edit_allow_write" name="edit_allow_write" value="1"> Izinkan Menulis</label>
+				<label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" id="modal_edit_allow_appstore" name="edit_allow_appstore" value="1"> Izinkan AppStore</label>
+				<label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" id="modal_edit_feat_assessment" name="edit_feat_assessment" value="1"> Asesmen Excel</label>
+				<label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" id="modal_edit_feat_embed" name="edit_feat_embed" value="1"> Embed Master</label>
+			</div>
+			<div class="inline-actions" style="margin-top:12px; justify-content:flex-end;">
+				<button type="button" class="btn-secondary" data-close-modal="cred_author_edit_modal" style="width:auto;">Batal</button>
+				<button type="submit" style="width:auto;">Simpan</button>
+			</div>
+		</form>
+	</div>
+</div>
+
+<!-- Modal Edit Akun Mentoring -->
+<div id="cred_mentoring_edit_modal" class="cred-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="cred_mentoring_modal_title" aria-hidden="true">
+	<div class="cred-modal">
+		<div class="cred-modal-head">
+			<h3 id="cred_mentoring_modal_title">Atur Akses Mentoring</h3>
+		</div>
+		<form method="post" class="stack-sm"><?php echo ukmi_csrf_field(); ?>
+			<input type="hidden" name="save_mentoring_account" value="1">
+			<input type="hidden" name="mentoring_scope" id="modal_mentoring_scope" value="">
+			<div>
+				<label for="modal_mentoring_username">Username</label>
+				<input type="text" id="modal_mentoring_username" name="mentoring_username" required autocomplete="off">
+			</div>
+			<div>
+				<label for="modal_mentoring_password" id="modal_mentoring_password_label">Password</label>
+				<input type="password" id="modal_mentoring_password" name="mentoring_password" autocomplete="new-password" placeholder="kata sandi">
+			</div>
+			<div class="inline-actions" style="margin-top:12px; justify-content:flex-end;">
+				<button type="button" class="btn-secondary" data-close-modal="cred_mentoring_edit_modal" style="width:auto;">Batal</button>
+				<button type="submit" id="modal_mentoring_submit_btn" style="width:auto;">Simpan</button>
+			</div>
+		</form>
+	</div>
+</div>
+
+<script>
+(function () {
+	var table = document.getElementById('cred_author_table');
+	if (table) {
+		var searchInput = document.getElementById('cred_author_search');
+		var perPageSelect = document.getElementById('cred_author_per_page');
+		var emptyRow = document.getElementById('cred_author_empty');
+		var paginationEl = document.getElementById('cred_author_pagination');
+		var pageInfoEl = document.getElementById('cred_author_page_info');
+		var pageControlsEl = document.getElementById('cred_author_page_controls');
+		var pageNumbersEl = document.getElementById('cred_author_page_numbers');
+		var prevBtn = document.getElementById('cred_author_prev');
+		var nextBtn = document.getElementById('cred_author_next');
+
+		var rows = Array.prototype.slice.call(table.querySelectorAll('tbody tr.cred-author-row'));
+		var currentPage = 1;
+
+		if (perPageSelect) {
+			var perPageWrap = perPageSelect.closest('.cred-per-page');
+			if (perPageWrap && rows.length <= 5) {
+				perPageWrap.style.display = 'none';
+			}
+		}
+
+		function getPerPage() {
+			var v = perPageSelect ? parseInt(perPageSelect.value, 10) : 10;
+			return isNaN(v) || v < 1 ? 10 : v;
+		}
+
+		function getFilteredRows() {
+			var q = (searchInput && searchInput.value ? searchInput.value : '').trim().toLowerCase();
+			if (!q) return rows;
+			return rows.filter(function (tr) {
+				var hay = (tr.getAttribute('data-search') || tr.textContent || '').toLowerCase();
+				return hay.indexOf(q) !== -1;
+			});
+		}
+
+		function buildPageList(totalPages, current) {
+			if (totalPages <= 7) {
+				var list = [];
+				for (var i = 1; i <= totalPages; i++) list.push(i);
+				return list;
+			}
+			var pages = [1];
+			if (current > 3) pages.push('...');
+			var start = Math.max(2, current - 1);
+			var end = Math.min(totalPages - 1, current + 1);
+			for (var p = start; p <= end; p++) pages.push(p);
+			if (current < totalPages - 2) pages.push('...');
+			pages.push(totalPages);
+			return pages;
+		}
+
+		function renderTable() {
+			var perPage = getPerPage();
+			var filtered = getFilteredRows();
+			var total = filtered.length;
+			var totalPages = Math.max(1, Math.ceil(total / perPage));
+			if (currentPage > totalPages) currentPage = totalPages;
+			if (currentPage < 1) currentPage = 1;
+
+			var startIdx = (currentPage - 1) * perPage;
+			var endIdx = startIdx + perPage;
+
+			rows.forEach(function (tr) {
+				tr.style.display = 'none';
+			});
+			filtered.slice(startIdx, endIdx).forEach(function (tr, idx) {
+				tr.style.display = '';
+				var numCell = tr.querySelector('.cred-row-num');
+				if (numCell) numCell.textContent = String(startIdx + idx + 1);
+			});
+
+			if (emptyRow) emptyRow.style.display = total === 0 ? '' : 'none';
+			if (paginationEl) paginationEl.style.display = total === 0 ? 'none' : 'flex';
+			if (pageInfoEl) {
+				var from = total === 0 ? 0 : startIdx + 1;
+				var to = Math.min(endIdx, total);
+				pageInfoEl.textContent = 'Menampilkan ' + from + '\u2013' + to + ' dari ' + total + ' akun (Hal. ' + currentPage + '/' + totalPages + ')';
+			}
+			if (pageControlsEl) pageControlsEl.style.display = totalPages <= 1 ? 'none' : 'flex';
+			if (prevBtn) prevBtn.disabled = currentPage <= 1;
+			if (nextBtn) nextBtn.disabled = currentPage >= totalPages;
+
+			if (pageNumbersEl) {
+				pageNumbersEl.innerHTML = '';
+				buildPageList(totalPages, currentPage).forEach(function (item) {
+					if (item === '...') {
+						var span = document.createElement('span');
+						span.className = 'muted-text';
+						span.style.padding = '0 4px';
+						span.textContent = '...';
+						pageNumbersEl.appendChild(span);
+						return;
+					}
+					var btn = document.createElement('button');
+					btn.type = 'button';
+					btn.className = 'btn-secondary cred-page-btn' + (item === currentPage ? ' is-active' : '');
+					btn.textContent = String(item);
+					btn.addEventListener('click', function () {
+						currentPage = item;
+						renderTable();
+					});
+					pageNumbersEl.appendChild(btn);
+				});
+			}
+		}
+
+		if (searchInput) {
+			searchInput.addEventListener('input', function () {
+				currentPage = 1;
+				renderTable();
+			});
+		}
+		if (perPageSelect) {
+			perPageSelect.addEventListener('change', function () {
+				currentPage = 1;
+				renderTable();
+			});
+		}
+		if (prevBtn) {
+			prevBtn.addEventListener('click', function () {
+				if (currentPage > 1) {
+					currentPage--;
+					renderTable();
+				}
+			});
+		}
+		if (nextBtn) {
+			nextBtn.addEventListener('click', function () {
+				var totalPages = Math.max(1, Math.ceil(getFilteredRows().length / getPerPage()));
+				if (currentPage < totalPages) {
+					currentPage++;
+					renderTable();
+				}
+			});
+		}
+
+		renderTable();
+	}
+
+	function openModal(id) {
+		var el = document.getElementById(id);
+		if (!el) return;
+		el.classList.add('is-open');
+		el.setAttribute('aria-hidden', 'false');
+	}
+
+	function closeModal(id) {
+		var el = document.getElementById(id);
+		if (!el) return;
+		el.classList.remove('is-open');
+		el.setAttribute('aria-hidden', 'true');
+	}
+
+	document.querySelectorAll('.cred-edit-author-btn').forEach(function (btn) {
+		btn.addEventListener('click', function () {
+			document.getElementById('modal_edit_author_id').value = btn.getAttribute('data-id') || '';
+			document.getElementById('modal_edit_username').value = btn.getAttribute('data-username') || '';
+			document.getElementById('modal_edit_pen_name').value = btn.getAttribute('data-pen-name') || '';
+			document.getElementById('modal_edit_password').value = '';
+			document.getElementById('modal_edit_allow_write').checked = btn.getAttribute('data-write') === '1';
+			document.getElementById('modal_edit_allow_appstore').checked = btn.getAttribute('data-appstore') === '1';
+			document.getElementById('modal_edit_feat_assessment').checked = btn.getAttribute('data-assessment') === '1';
+			document.getElementById('modal_edit_feat_embed').checked = btn.getAttribute('data-embed') === '1';
+			openModal('cred_author_edit_modal');
+		});
+	});
+
+	document.querySelectorAll('.cred-edit-mentoring-btn').forEach(function (btn) {
+		btn.addEventListener('click', function () {
+			var scope = btn.getAttribute('data-scope') || '';
+			var label = btn.getAttribute('data-label') || 'Akses Mentoring';
+			var active = btn.getAttribute('data-active') === '1';
+			var passInput = document.getElementById('modal_mentoring_password');
+			var passLabel = document.getElementById('modal_mentoring_password_label');
+			var submitBtn = document.getElementById('modal_mentoring_submit_btn');
+
+			document.getElementById('cred_mentoring_modal_title').textContent = label;
+			document.getElementById('modal_mentoring_scope').value = scope;
+			document.getElementById('modal_mentoring_username').value = btn.getAttribute('data-username') || '';
+			document.getElementById('modal_mentoring_username').placeholder = 'mentoring_' + scope;
+			passInput.value = '';
+			passInput.required = !active;
+			passInput.placeholder = active ? '********' : 'kata sandi';
+			passLabel.textContent = active ? 'Password (kosongkan jika tetap)' : 'Password';
+			submitBtn.textContent = active ? 'Perbarui' : 'Aktifkan';
+			openModal('cred_mentoring_edit_modal');
+		});
+	});
+
+	document.querySelectorAll('[data-close-modal]').forEach(function (btn) {
+		btn.addEventListener('click', function () {
+			closeModal(btn.getAttribute('data-close-modal'));
+		});
+	});
+
+	document.querySelectorAll('.cred-modal-overlay').forEach(function (overlay) {
+		overlay.addEventListener('click', function (e) {
+			if (e.target === overlay) {
+				closeModal(overlay.id);
+			}
+		});
+	});
+
+	document.addEventListener('keydown', function (e) {
+		if (e.key === 'Escape') {
+			document.querySelectorAll('.cred-modal-overlay.is-open').forEach(function (overlay) {
+				closeModal(overlay.id);
+			});
+		}
+	});
+
+	document.addEventListener('DOMContentLoaded', function () {
+		if (window.ukmiInitAdminTable) {
+			window.ukmiInitAdminTable({
+				tableId: 'cred_main_table',
+				searchId: 'cred_main_search',
+				perPageId: 'cred_main_per_page',
+				emptyRowId: 'cred_main_empty',
+				paginationId: 'cred_main_pagination',
+				pageInfoId: 'cred_main_page_info',
+				pageControlsId: 'cred_main_page_controls',
+				pageNumbersId: 'cred_main_page_numbers',
+				prevId: 'cred_main_prev',
+				nextId: 'cred_main_next',
+				itemLabel: 'item'
+			});
+			window.ukmiInitAdminTable({
+				tableId: 'cred_yelyel_table',
+				searchId: 'cred_yelyel_search',
+				perPageId: 'cred_yelyel_per_page',
+				emptyRowId: 'cred_yelyel_empty',
+				paginationId: 'cred_yelyel_pagination',
+				pageInfoId: 'cred_yelyel_page_info',
+				pageControlsId: 'cred_yelyel_page_controls',
+				pageNumbersId: 'cred_yelyel_page_numbers',
+				prevId: 'cred_yelyel_prev',
+				nextId: 'cred_yelyel_next',
+				itemLabel: 'item'
+			});
+		}
+	});
+})();
+</script>
+
+<!-- Modal Edit Kredensial Admin -->
+<div id="cred_admin_edit_modal" class="cred-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="cred_admin_modal_title" aria-hidden="true">
+	<div class="cred-modal">
+		<div class="cred-modal-head">
+			<h3 id="cred_admin_modal_title">Ubah User &amp; Key Admin</h3>
+		</div>
+		<form method="post" class="stack-sm"><?php echo ukmi_csrf_field(); ?>
+			<input type="hidden" name="update_credentials" value="1">
+			<div>
+				<label for="new_user">User baru</label>
+				<input type="text" id="new_user" name="new_user" required placeholder="admin">
+			</div>
+			<div>
+				<label for="new_key">Key baru</label>
+				<input type="password" id="new_key" name="new_key" required autocomplete="new-password" placeholder="********">
+			</div>
+			<div>
+				<label for="new_key_confirm">Konfirmasi key</label>
+				<input type="password" id="new_key_confirm" name="new_key_confirm" required autocomplete="new-password" placeholder="ulang key">
+			</div>
+			<p class="muted-text" style="margin:4px 0 0; font-size:12px;">Menyimpan akan mengganti user/key, memaksa logout semua sesi, dan tercatat di log.</p>
+			<div class="inline-actions" style="margin-top:12px; justify-content:flex-end;">
+				<button type="button" class="btn-secondary" data-close-modal="cred_admin_edit_modal" style="width:auto;">Batal</button>
+				<button type="submit" style="width:auto;">Simpan</button>
+			</div>
+		</form>
+	</div>
+</div>
+
+<!-- Modal Edit Yel-yel UKMI -->
+<div id="cred_yelyel_edit_modal" class="cred-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="cred_yelyel_modal_title" aria-hidden="true">
+	<div class="cred-modal">
+		<div class="cred-modal-head">
+			<h3 id="cred_yelyel_modal_title">Edit Yel-yel UKMI (bio admin)</h3>
+		</div>
+		<form method="post" class="stack-sm"><?php echo ukmi_csrf_field(); ?>
+			<input type="hidden" name="save_yel_yel" value="1">
+			<div>
+				<label for="modal_yel_yel">Yel-yel / tagline UKMI POLMED</label>
+				<textarea id="modal_yel_yel" name="yel_yel" rows="4" placeholder="Yel-yel / tagline UKMI POLMED" style="width:100%; padding:10px 12px; border-radius:10px; border:1px solid rgba(148,163,184,0.3); background: rgba(15,23,42,0.4); color: var(--text);"><?php echo htmlspecialchars((string) ($config['yel_yel'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></textarea>
+			</div>
+			<p class="muted-text" style="margin:4px 0 0; font-size:12px;">Dipakai sebagai bio pada profil admin di artikel blog.</p>
+			<div class="inline-actions" style="margin-top:12px; justify-content:flex-end;">
+				<button type="button" class="btn-secondary" data-close-modal="cred_yelyel_edit_modal" style="width:auto;">Batal</button>
+				<button type="submit" style="width:auto;">Simpan</button>
+			</div>
+		</form>
 	</div>
 </div>

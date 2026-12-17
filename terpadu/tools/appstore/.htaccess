@@ -1,0 +1,32 @@
+Options -Indexes -MultiViews
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteBase /terpadu/tools/appstore/
+
+    # Blokir akses langsung ke file internal & dokumentasi
+    RewriteRule ^(bootstrap\.php|router\.php|AGENTS\.md|FOR-MAIN-PROJECT\.md)$ - [F,L]
+    RewriteRule ^lib/ - [F,L]
+
+    # Redirect 301 hanya untuk GET yang memanggil .php secara langsung
+    RewriteCond %{REQUEST_METHOD} =GET
+    RewriteCond %{THE_REQUEST} \s/+terpadu/tools/appstore/(index|detail|login|dashboard|api|asset)\.php[\s?] [NC]
+    RewriteRule ^index\.php$ /terpadu/tools/appstore/ [R=301,L]
+
+    RewriteCond %{REQUEST_METHOD} =GET
+    RewriteCond %{THE_REQUEST} \s/+terpadu/tools/appstore/(detail|login|dashboard|api|asset)\.php[\s?] [NC]
+    RewriteRule ^(detail|login|dashboard|api|asset)\.php$ /terpadu/tools/appstore/$1 [R=301,L]
+
+    # Aset statis langsung dilayani
+    RewriteCond %{REQUEST_FILENAME} -f
+    RewriteRule ^assets/ - [L]
+
+    # Routing URL bersih
+    RewriteRule ^$ index.php [L]
+    RewriteRule ^login/?$ login.php [L]
+    RewriteRule ^dashboard/?$ dashboard.php [L]
+    RewriteRule ^asset/?$ asset.php [L,QSA]
+    RewriteRule ^api/?$ api.php [L,QSA]
+    RewriteRule ^app/([a-zA-Z0-9_-]+)/?$ detail.php?slug=$1 [L,QSA]
+    RewriteRule ^api/([a-zA-Z0-9_-]+)/?$ api.php?action=$1 [L,QSA]
+</IfModule>

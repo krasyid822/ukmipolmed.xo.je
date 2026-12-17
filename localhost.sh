@@ -26,7 +26,7 @@ if command -v lsof >/dev/null 2>&1; then
         sleep 1
     fi
 fi
-pkill -f "php -S .*:${PORT}.*router.php" 2>/dev/null || true
+pkill -f "php .*-S .*:${PORT}.*router.php" 2>/dev/null || true
 
 # Server bawaan PHP hanya punya satu worker secara default, sehingga satu
 # request lambat (S3/lock) menahan semua request lain — termasuk aset CSS/JS —
@@ -77,4 +77,4 @@ echo "  S3 Mode: $([ "${UKMI_LOCAL_S3}" = "1" ] && echo "Local simulation (.loca
 echo "  Stop   : Ctrl+C"
 echo
 
-exec php -S "$HOST:$PORT" -t "$DIR" "$DIR/router.php"
+exec php -d opcache.enable=0 -d opcache.enable_cli=0 -d opcache.validate_timestamps=1 -d opcache.revalidate_freq=0 -S "$HOST:$PORT" -t "$DIR" "$DIR/router.php"

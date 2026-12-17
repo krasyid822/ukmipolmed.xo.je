@@ -192,6 +192,7 @@ function s3_get_object($key)
         ],
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_TIMEOUT => 30,
+        CURLOPT_CONNECTTIMEOUT => 5,
         CURLOPT_CONNECTTIMEOUT => 10,
     ]);
     $body = curl_exec($ch);
@@ -262,6 +263,7 @@ function s3_delete_object($key)
         ],
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_TIMEOUT => 30,
+        CURLOPT_CONNECTTIMEOUT => 5,
         CURLOPT_CONNECTTIMEOUT => 10,
     ]);
     curl_exec($ch);
@@ -402,6 +404,7 @@ function s3_put_binary($bin, $key, $mime = 'application/octet-stream', &$debug =
         CURLOPT_HTTPHEADER => $headers,
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_TIMEOUT => 180,
+        CURLOPT_CONNECTTIMEOUT => 5,
         CURLOPT_CONNECTTIMEOUT => 15,
     ]);
     $resp = curl_exec($ch);
@@ -617,6 +620,7 @@ function s3_list_objects($prefix = null)
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT => 20,
             CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_CONNECTTIMEOUT => 5,
         ]);
         $body = curl_exec($ch);
         $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -732,20 +736,34 @@ function s3_storage_pool(bool $allowFetch = true)
     if (array_key_exists($key, $memo)) return $memo[$key];
 
     $quota = s3_quota_bytes();
-    if ($quota <= 0) return $memo[$key] = null;
-
     $usage = $allowFetch ? s3_usage_stats() : s3_usage_cached();
     if (!is_array($usage) || !isset($usage['bytes_used'])) return $memo[$key] = null;
 
     $used = max(0, (int) $usage['bytes_used']);
+    $isTelegram = function_exists('storage_driver_mode') && storage_driver_mode() === 'telegram';
+    if ($quota <= 0) {
+        return $memo[$key] = [
+            'source' => $isTelegram ? 'telegram' : 'storage',
+            'mode' => 'fair_use',
+            'used_bytes' => $used,
+            'limit_bytes' => 0,
+            'remaining_bytes' => null,
+            'percent_used' => null,
+            'policy' => 'Telegram Fair Use (Upload ≤50 MB, Download ≤20 MB/file, ≤20 pesan/mnt/chat)',
+            'objects' => (int) ($usage['objects'] ?? 0),
+            'updated_at' => $usage['updated_at'] ?? null,
+        ];
+    }
+
     $remaining = max(0, $quota - $used);
     return $memo[$key] = [
-        'source' => 's3',
+        'source' => $isTelegram ? 'telegram' : 's3',
         'mode' => 'dynamic',
         'used_bytes' => $used,
         'limit_bytes' => $quota,
         'remaining_bytes' => $remaining,
         'percent_used' => $quota > 0 ? round(($used / $quota) * 100, 2) : null,
+        'policy' => null,
         'objects' => (int) ($usage['objects'] ?? 0),
         'updated_at' => $usage['updated_at'] ?? null,
     ];

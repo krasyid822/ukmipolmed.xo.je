@@ -670,7 +670,7 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
     <title>Kelola Data Master Mentoring MAI</title>
     <link rel="icon" type="image/jpeg" href="../public/assets/img/favicon.jpeg">
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="<?= htmlspecialchars(mentoring_base_path(dirname(__DIR__))) ?>public/assets/css/style.css?v=12">
+    <link rel="stylesheet" href="<?= htmlspecialchars(mentoring_base_path(dirname(__DIR__))) ?>public/assets/css/style.css?v=13">
     <style>
         .tabs { display: flex; gap: 8px; margin-bottom: 20px; border-bottom: 1px solid var(--card-border); padding-bottom: 12px; overflow-x: auto; -webkit-overflow-scrolling: touch; flex-wrap: nowrap; scrollbar-width: thin; }
         .tab-btn { background: none; border: none; color: var(--text-muted); font-size: 1rem; font-weight: 600; padding: 8px 16px; border-radius: 8px; cursor: pointer; white-space: nowrap; flex: 0 0 auto; }
@@ -764,7 +764,35 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
         }
 
         /* Aksi baris (ubah / hapus) */
-        .row-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+        .row-actions {
+            display: inline-flex;
+            align-items: stretch;
+            flex-wrap: nowrap;
+            white-space: nowrap;
+            gap: 0;
+            border-radius: 6px;
+            border: 1px solid #334155;
+            background: #1e293b;
+            overflow: hidden;
+            vertical-align: middle;
+        }
+        .row-actions .row-action {
+            display: inline-flex;
+            align-items: center;
+            flex-shrink: 0;
+            border: 0;
+            border-radius: 0;
+            padding: 5px 9px;
+            line-height: 1.2;
+        }
+        .row-actions .row-action + .row-action {
+            border-left: 1px solid #334155;
+        }
+        .row-actions .row-action.settings:hover,
+        .row-actions .row-action.bio-shortcut.bio-off:hover {
+            background: rgba(56, 189, 248, 0.12);
+            color: #38bdf8;
+        }
         .row-action {
             display: inline-block;
             white-space: nowrap;
@@ -1205,6 +1233,70 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
             .tab-split-desktop .recap-grid {
                 grid-template-columns: repeat(2, minmax(0, 1fr));
             }
+        }
+        .warning-summary-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            margin-bottom: 10px;
+            flex-wrap: wrap;
+        }
+        .warning-summary-minimize-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 5px 10px;
+            border-radius: 8px;
+            border: 1px solid rgba(245, 158, 11, 0.35);
+            background: rgba(15, 23, 42, 0.65);
+            color: #fbbf24;
+            font-size: 0.78rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.15s ease, border-color 0.15s ease;
+        }
+        .warning-summary-minimize-btn:hover,
+        .warning-summary-minimize-btn:focus-visible {
+            background: rgba(245, 158, 11, 0.16);
+            border-color: rgba(245, 158, 11, 0.65);
+            outline: none;
+        }
+        .warning-summary-balloon {
+            position: fixed;
+            right: 20px;
+            bottom: 20px;
+            z-index: 9500;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            min-width: 56px;
+            height: 56px;
+            padding: 0 14px;
+            border-radius: 999px;
+            border: 1.5px solid rgba(245, 158, 11, 0.65);
+            background: rgba(15, 23, 42, 0.92);
+            color: #fbbf24;
+            box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45), 0 0 0 4px rgba(245, 158, 11, 0.14);
+            backdrop-filter: blur(8px);
+            cursor: grab;
+            user-select: none;
+            touch-action: none;
+            transition: box-shadow 0.15s ease, transform 0.15s ease;
+        }
+        .warning-summary-balloon[hidden] {
+            display: none !important;
+        }
+        .warning-summary-balloon.is-dragging {
+            cursor: grabbing;
+            transform: scale(1.05);
+            transition: none;
+        }
+        .warning-summary-balloon-count {
+            font-size: 0.85rem;
+            font-weight: 800;
+            line-height: 1;
         }
     </style>
 </head>
@@ -1676,8 +1768,16 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
     <?php endif; ?>
 
     <?php if (!empty($warningSummaryItems)): ?>
-        <div class="card" style="border-color: rgba(245, 158, 11, 0.4); background: rgba(245, 158, 11, 0.06); margin-bottom: 18px;">
-            <h3 class="card-title" style="color: #fbbf24; margin-bottom: 10px;">Ringkasan Status Peringatan &amp; Tidak Aktif (<?= count($warningSummaryItems) ?>)</h3>
+        <div id="warning-summary-card" class="card" style="border-color: rgba(245, 158, 11, 0.4); background: rgba(245, 158, 11, 0.06); margin-bottom: 18px;">
+            <div class="warning-summary-header">
+                <h3 class="card-title" style="color: #fbbf24; margin-bottom: 0;">Ringkasan Status Peringatan &amp; Tidak Aktif (<?= count($warningSummaryItems) ?>)</h3>
+                <button type="button" id="warning-summary-minimize-btn" class="warning-summary-minimize-btn" aria-label="Minimize Ringkasan Status Peringatan &amp; Tidak Aktif" title="Minimize ke balon overlay">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
+                        <line x1="5" y1="12" x2="19" y2="12"></line>
+                    </svg>
+                    <span>Minimize</span>
+                </button>
+            </div>
             <div style="display: grid; gap: 8px;">
                 <?php foreach ($warningSummaryItems as $wItem): ?>
                     <?php $wBadge = $wItem['status'] === 'Peringatan' ? 'peringatan' : 'tidak_aktif'; ?>
@@ -1719,6 +1819,14 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
                 <?php endforeach; ?>
             </div>
         </div>
+        <button type="button" id="warning-summary-balloon" class="warning-summary-balloon" hidden aria-label="Buka Ringkasan Status Peringatan &amp; Tidak Aktif (<?= count($warningSummaryItems) ?>)" title="Klik untuk membuka ringkasan, geser untuk memindahkan">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+                <line x1="12" y1="9" x2="12" y2="13"></line>
+                <line x1="12" y1="17" x2="12.01" y2="17"></line>
+            </svg>
+            <span class="warning-summary-balloon-count"><?= count($warningSummaryItems) ?></span>
+        </button>
     <?php endif; ?>
 
     <div class="master-nav-row">
@@ -2071,8 +2179,17 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
                                 <?php
                                     $rowTanggal = (string)($row['tanggal'] !== '' ? $row['tanggal'] : substr((string)$row['created_at'], 0, 10));
                                     $rowTanggalText = $rowTanggal !== '' ? Watobot::formatTanggalIndonesia($rowTanggal) : '-';
-                                    $rowCreatedTs = !empty($row['created_at']) ? strtotime((string)$row['created_at']) : false;
-                                    $rowJamText = $rowCreatedTs !== false ? date('H:i', $rowCreatedTs) . ' WIB' : '';
+                                    $rowJamMulai = trim((string)($row['jam_mulai'] ?? ''));
+                                    $rowJamSelesai = trim((string)($row['jam_selesai'] ?? ''));
+                                    if ($rowJamMulai !== '' && $rowJamSelesai !== '') {
+                                        $rowJamText = $rowJamMulai . ' - ' . $rowJamSelesai . ' WIB';
+                                    } elseif ($rowJamMulai !== '') {
+                                        $rowJamText = $rowJamMulai . ' WIB';
+                                    } elseif ($rowJamSelesai !== '') {
+                                        $rowJamText = $rowJamSelesai . ' WIB';
+                                    } else {
+                                        $rowJamText = '';
+                                    }
                                 ?>
                                 <tr>
                                     <td><b><?= htmlspecialchars((string)$row['nama_tim']) ?></b><br><small><?= htmlspecialchars((string)$row['id']) ?></small></td>
@@ -3287,6 +3404,145 @@ document.addEventListener('DOMContentLoaded', () => {
     if (window.WaCopyHelper) {
         window.WaCopyHelper.upgradeDesktopLinks();
     }
+
+    (function initWarningSummaryOverlay() {
+        const card = document.getElementById('warning-summary-card');
+        const minimizeBtn = document.getElementById('warning-summary-minimize-btn');
+        const balloon = document.getElementById('warning-summary-balloon');
+        if (!card || !minimizeBtn || !balloon) return;
+
+        const STORAGE_MIN_KEY = 'mai_master_warning_minimized';
+        const STORAGE_POS_KEY = 'mai_master_warning_balloon_pos';
+
+        const clampBalloonPosition = (x, y) => {
+            const rect = balloon.getBoundingClientRect();
+            const width = rect.width || 64;
+            const height = rect.height || 56;
+            const maxLeft = Math.max(8, window.innerWidth - width - 8);
+            const maxTop = Math.max(8, window.innerHeight - height - 8);
+            const clampedX = Math.min(Math.max(8, x), maxLeft);
+            const clampedY = Math.min(Math.max(8, y), maxTop);
+            balloon.style.left = clampedX + 'px';
+            balloon.style.top = clampedY + 'px';
+            balloon.style.right = 'auto';
+            balloon.style.bottom = 'auto';
+            return { x: clampedX, y: clampedY };
+        };
+
+        const restoreSavedPosition = () => {
+            try {
+                const raw = localStorage.getItem(STORAGE_POS_KEY);
+                if (!raw) return;
+                const pos = JSON.parse(raw);
+                if (pos && typeof pos.x === 'number' && typeof pos.y === 'number') {
+                    clampBalloonPosition(pos.x, pos.y);
+                }
+            } catch (_) {}
+        };
+
+        const setMinimized = (minimized) => {
+            card.hidden = minimized;
+            balloon.hidden = !minimized;
+            try {
+                localStorage.setItem(STORAGE_MIN_KEY, minimized ? '1' : '0');
+            } catch (_) {}
+            if (minimized) {
+                restoreSavedPosition();
+            }
+            if (typeof window.recalcAllPaginatedCards === 'function') {
+                requestAnimationFrame(() => {
+                    window.recalcAllPaginatedCards();
+                });
+            }
+        };
+
+        minimizeBtn.addEventListener('click', () => {
+            setMinimized(true);
+        });
+
+        let activePointerId = null;
+        let startX = 0;
+        let startY = 0;
+        let startLeft = 0;
+        let startTop = 0;
+        let hasDragged = false;
+        let suppressNextClick = false;
+
+        balloon.addEventListener('pointerdown', (e) => {
+            if (e.pointerType === 'mouse' && e.button !== 0) return;
+            const rect = balloon.getBoundingClientRect();
+            activePointerId = e.pointerId;
+            startX = e.clientX;
+            startY = e.clientY;
+            startLeft = rect.left;
+            startTop = rect.top;
+            hasDragged = false;
+            try {
+                balloon.setPointerCapture(e.pointerId);
+            } catch (_) {}
+        });
+
+        balloon.addEventListener('pointermove', (e) => {
+            if (activePointerId !== e.pointerId) return;
+            const dx = e.clientX - startX;
+            const dy = e.clientY - startY;
+            if (!hasDragged && Math.hypot(dx, dy) > 6) {
+                hasDragged = true;
+                balloon.classList.add('is-dragging');
+            }
+            if (hasDragged) {
+                clampBalloonPosition(startLeft + dx, startTop + dy);
+            }
+        });
+
+        const endDrag = (e) => {
+            if (activePointerId !== e.pointerId) return;
+            try {
+                balloon.releasePointerCapture(e.pointerId);
+            } catch (_) {}
+            balloon.classList.remove('is-dragging');
+            if (hasDragged) {
+                const rect = balloon.getBoundingClientRect();
+                const saved = clampBalloonPosition(rect.left, rect.top);
+                try {
+                    localStorage.setItem(STORAGE_POS_KEY, JSON.stringify(saved));
+                } catch (_) {}
+                suppressNextClick = true;
+            }
+            activePointerId = null;
+            hasDragged = false;
+        };
+
+        balloon.addEventListener('pointerup', endDrag);
+        balloon.addEventListener('pointercancel', endDrag);
+
+        balloon.addEventListener('click', () => {
+            if (suppressNextClick) {
+                suppressNextClick = false;
+                return;
+            }
+            setMinimized(false);
+            if (typeof card.scrollIntoView === 'function') {
+                card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }
+        });
+
+        window.addEventListener('resize', () => {
+            if (!balloon.hidden && balloon.style.left) {
+                const currentX = parseFloat(balloon.style.left);
+                const currentY = parseFloat(balloon.style.top);
+                if (!Number.isNaN(currentX) && !Number.isNaN(currentY)) {
+                    clampBalloonPosition(currentX, currentY);
+                }
+            }
+        });
+
+        try {
+            if (localStorage.getItem(STORAGE_MIN_KEY) === '1') {
+                setMinimized(true);
+            }
+        } catch (_) {}
+    })();
 
 });
 <?php if ($botPendingCount > 0): ?>

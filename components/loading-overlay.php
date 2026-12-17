@@ -67,6 +67,8 @@ if (!defined('UKMI_LOADING_OVERLAY')) {
 	var lastStatusCheckAt = 0;
 	var statusCheckInFlight = false;
 	var shownAt = Date.now();
+	var visibleElapsedMs = 0;
+	var lastTickAt = Date.now();
 	var done = false;
 	var activeOverride = false;
 	var activeContext = { kind: 'initial', target: '' };
@@ -207,8 +209,19 @@ if (!defined('UKMI_LOADING_OVERLAY')) {
 	}
 
 	function updateDiagnostics() {
-		if (!detailEl || done || !el.classList.contains('is-visible')) return;
-		var elapsedMs = Date.now() - shownAt;
+		if (!el || !el.isConnected || done || !el.classList.contains('is-visible')) {
+			clearTimers();
+			return;
+		}
+		if (document.hidden === true) {
+			lastTickAt = Date.now();
+			return;
+		}
+		var now = Date.now();
+		visibleElapsedMs += Math.min(Math.max(0, now - lastTickAt), 2500);
+		lastTickAt = now;
+		if (!detailEl) return;
+		var elapsedMs = visibleElapsedMs;
 		if (elapsedMs < SLOW_THRESHOLD_MS) {
 			detailEl.hidden = true;
 			return;
@@ -277,6 +290,8 @@ if (!defined('UKMI_LOADING_OVERLAY')) {
 		el.classList.remove('is-hidden');
 		el.classList.add('is-visible');
 		shownAt = Date.now();
+		visibleElapsedMs = 0;
+		lastTickAt = shownAt;
 		startDiagTimer();
 	}
 
@@ -350,18 +365,29 @@ if (!defined('UKMI_LOADING_OVERLAY')) {
 			}
 		});
 
+		window.addEventListener('pagehide', clearTimers);
+
+		document.addEventListener('ukmi:softswap', function () {
+			if (typeof window.ukmiHideLoadingOverlay === 'function') {
+				window.ukmiHideLoadingOverlay();
+			}
+		});
+
 		document.addEventListener('submit', function (event) {
 			var form = event.target;
 			if (!form || form.tagName !== 'FORM') return;
 			if (event.defaultPrevented) return;
-			if (form.hasAttribute('data-no-loading')) return;
+			if (form.hasAttribute('data-no-loading') || form.hasAttribute('download')) return;
 			if (form.target && form.target !== '_self') return;
-			if (typeof window.ukmiShowLoadingOverlay === 'function') {
-				window.ukmiShowLoadingOverlay('Memproses permintaan, mohon tunggu...', {
-					kind: 'form',
-					target: form.getAttribute('action') || window.location.pathname
-				});
-			}
+			setTimeout(function () {
+				if (event.defaultPrevented) return;
+				if (typeof window.ukmiShowLoadingOverlay === 'function') {
+					window.ukmiShowLoadingOverlay('Memproses permintaan, mohon tunggu...', {
+						kind: 'form',
+						target: form.getAttribute('action') || window.location.pathname
+					});
+				}
+			}, 0);
 		});
 
 		document.addEventListener('click', function (event) {
@@ -374,7 +400,7 @@ if (!defined('UKMI_LOADING_OVERLAY')) {
 			var linkTarget = link.getAttribute('target');
 			if (linkTarget && linkTarget !== '_self') return;
 			var rawHref = (link.getAttribute('href') || '').trim();
-			if (!rawHref || rawHref.charAt(0) === '#' || /^(javascript|mailto|tel):/i.test(rawHref)) return;
+			if (!rawHref || rawHref.charAt(0) === '#' || /^(javascript|mailto|tel|blob|data):/i.test(rawHref)) return;
 			var nextPath = '';
 			try {
 				var nextUrl = new URL(link.href, window.location.href);
@@ -386,12 +412,15 @@ if (!defined('UKMI_LOADING_OVERLAY')) {
 			} catch (e) {
 				return;
 			}
-			if (typeof window.ukmiShowLoadingOverlay === 'function') {
-				window.ukmiShowLoadingOverlay('Memuat halaman, mohon tunggu...', {
-					kind: 'navigation',
-					target: nextPath
-				});
-			}
+			setTimeout(function () {
+				if (event.defaultPrevented) return;
+				if (typeof window.ukmiShowLoadingOverlay === 'function') {
+					window.ukmiShowLoadingOverlay('Memuat halaman, mohon tunggu...', {
+						kind: 'navigation',
+						target: nextPath
+					});
+				}
+			}, 0);
 		});
 	}
 })();

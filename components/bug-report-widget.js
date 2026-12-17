@@ -104,7 +104,7 @@
             '  cursor:pointer;padding:0;opacity:0.42;',
             '  backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);',
             '  box-shadow:0 2px 8px rgba(0,0,0,0.28);',
-            '  transition:opacity .18s ease,transform .18s ease,background .18s ease,border-color .18s ease;',
+            '  transition:bottom .22s ease,right .22s ease,left .22s ease,opacity .18s ease,transform .18s ease,background .18s ease,border-color .18s ease;',
             '}',
             '.trigger:hover,.trigger:focus-visible{',
             '  opacity:1;transform:scale(1.08);',
@@ -161,7 +161,7 @@
             '.status.err{display:block;background:rgba(239,68,68,0.14);border:1px solid rgba(239,68,68,0.4);color:#fecaca;}',
             '.status a{color:#38bdf8;font-weight:600;}',
             '</style>',
-            '<button type="button" class="trigger" aria-label="Laporkan Bug (Alt+Shift+B)" title="Laporkan Bug (Alt+Shift+B)">',
+            '<button type="button" class="trigger" aria-label="Laporkan Bug (Ctrl+Alt+B)" title="Laporkan Bug (Ctrl+Alt+B)">',
             '  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">',
             '    <path d="M8 2l1.88 1.88"/><path d="M14.12 3.88L16 2"/>',
             '    <path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1"/>',
@@ -177,7 +177,7 @@
             '    <div class="head">',
             '      <div class="title-wrap">',
             '        <h2 class="title" id="br-title">Laporkan Bug</h2>',
-            '        <span class="kbd">Alt+Shift+B</span>',
+            '        <span class="kbd">Ctrl+Alt+B</span>',
             '      </div>',
             '      <button type="button" class="close" aria-label="Tutup">&times;</button>',
             '    </div>',
@@ -333,15 +333,15 @@
             if (e.target === overlay) closeModal();
         });
 
-        document.addEventListener('keydown', function (e) {
-            if (e.altKey && e.shiftKey && (e.key === 'B' || e.key === 'b')) {
+        window.addEventListener('keydown', function (e) {
+            if (e.ctrlKey && e.altKey && !e.shiftKey && !e.metaKey && (e.code === 'KeyB' || e.key === 'B' || e.key === 'b')) {
                 e.preventDefault();
                 if (overlay.classList.contains('open')) closeModal();
                 else openModal();
             } else if (e.key === 'Escape' && overlay.classList.contains('open')) {
                 closeModal();
             }
-        });
+        }, true);
 
         [titleInput, catSelect, descInput, repInput].forEach(function (el) {
             el.addEventListener('input', function () {
@@ -421,6 +421,67 @@
                 submitBtn.textContent = 'Kirim Laporan';
             });
         });
+
+        var rafId = 0;
+        function repositionTrigger() {
+            rafId = 0;
+            if (!trigger) return;
+            var vw = window.innerWidth || document.documentElement.clientWidth || 0;
+            var vh = window.innerHeight || document.documentElement.clientHeight || 0;
+            if (!vw || !vh) return;
+            var size = 26;
+            var margin = 10;
+            var pad = 6;
+            var defRight = vw - margin;
+            var defLeft = defRight - size;
+            var defBottom = vh - margin;
+            var defTop = defBottom - size;
+
+            var candidates = document.querySelectorAll('button, a.button-link, .admin-back-to-top, input[type="submit"], input[type="button"]');
+            var minTop = Infinity;
+            for (var i = 0; i < candidates.length; i++) {
+                var el = candidates[i];
+                if (el === host || host.contains(el)) continue;
+                var cs = window.getComputedStyle(el);
+                if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) continue;
+                var r = el.getBoundingClientRect();
+                if (r.width <= 0 || r.height <= 0) continue;
+                if (r.right >= defLeft - pad && r.left <= defRight + pad && r.bottom >= defTop - pad && r.top <= defBottom + pad) {
+                    if (r.top < minTop) minTop = r.top;
+                }
+            }
+
+            if (minTop !== Infinity) {
+                var newBottom = Math.round(vh - minTop + 10);
+                if (newBottom > vh * 0.45) {
+                    trigger.style.right = 'auto';
+                    trigger.style.left = margin + 'px';
+                    trigger.style.bottom = margin + 'px';
+                } else {
+                    trigger.style.left = 'auto';
+                    trigger.style.right = margin + 'px';
+                    trigger.style.bottom = newBottom + 'px';
+                }
+            } else {
+                trigger.style.left = 'auto';
+                trigger.style.right = margin + 'px';
+                trigger.style.bottom = margin + 'px';
+            }
+        }
+        function scheduleReposition() {
+            if (!rafId) rafId = window.requestAnimationFrame(repositionTrigger);
+        }
+        window.addEventListener('scroll', scheduleReposition, { passive: true });
+        window.addEventListener('resize', scheduleReposition, { passive: true });
+        if (window.MutationObserver && document.body) {
+            new MutationObserver(scheduleReposition).observe(document.body, {
+                childList: true,
+                subtree: true,
+                attributes: true,
+                attributeFilter: ['class', 'style', 'hidden']
+            });
+        }
+        scheduleReposition();
     }
 
     if (document.readyState === 'loading') {

@@ -34,6 +34,10 @@ if ($meIdx < 0) {
     exit;
 }
 $me = $data['authors'][$meIdx];
+if (!author_can_write($me)) {
+    header('Location: /login');
+    exit;
+}
 $username = (string) ($me['username'] ?? '');
 $meFeatures = (isset($me['features']) && is_array($me['features'])) ? $me['features'] : null;
 $allowAssessment = $meFeatures === null ? true : in_array('assessment', $meFeatures, true);
@@ -157,6 +161,10 @@ if ($csrfOk && $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_profi
     $data['authors'][$meIdx]['social'] = $socArr[0] ?? '';
     if (authors_save($data)) {
         $me = $data['authors'][$meIdx];
+if (!author_can_write($me)) {
+    header('Location: /login');
+    exit;
+}
         $msg = 'Profil disimpan.';
         s3_gc_prune_keys([$oldAvatar]);
     } else {
@@ -276,96 +284,7 @@ if ($csrfOk && $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_post'
             ];
         }
         if ($allowAssessment && isset($_POST['pa_add'])) {
-            $paTitle = $title;
-            if (true) {
-                $paType = (($_POST['pa_type'] ?? 'pretest') === 'posttest') ? 'posttest' : 'pretest';
-                $paGrading = (($_POST['pa_grading'] ?? 'auto') === 'manual') ? 'manual' : 'auto';
-                $paQs = [];
-                foreach (preg_split('/\r?\n/', (string) ($_POST['pa_questions'] ?? '')) as $ln) {
-                    $ln = trim($ln);
-                    if ($ln === '') continue;
-                    $parts = array_map('trim', explode('|', $ln));
-                    if (count($parts) < 3) continue;
-                    $c = (int) array_pop($parts);
-                    $q = array_shift($parts);
-                    $opts = array_values(array_filter($parts, fn($x) => $x !== ''));
-                    $ci = $c - 1;
-                    if ($q === '' || count($opts) < 2 || $ci < 0 || $ci >= count($opts)) continue;
-                    $paQs[] = ['q' => $q, 'options' => $opts, 'correct' => $ci];
-                }
-                $paJson = (string) ($_POST['pa_questions_json'] ?? '');
-                if ($paJson !== '') {
-                    $pjq = json_decode($paJson, true);
-                    if (is_array($pjq)) {
-                        $pp2 = [];
-                        foreach ($pjq as $row) {
-                            if (!is_array($row)) continue;
-                            $qq = trim((string) ($row['q'] ?? ''));
-                            $opts = $row['options'] ?? null;
-                            $ci = isset($row['correct']) ? (int) $row['correct'] : -1;
-                            if ($qq === '' || !is_array($opts)) continue;
-                            $opts = array_values(array_filter(array_map('trim', $opts), fn($x) => $x !== ''));
-                            if (count($opts) < 2 || $ci < 0 || $ci >= count($opts)) continue;
-                            $pp2[] = ['q' => $qq, 'options' => $opts, 'correct' => $ci];
-                        }
-                        if (!empty($pp2)) $paQs = $pp2;
-                    }
-                }
-                $paCellsRaw = (string) ($_POST['pa_answer_cells'] ?? '');
-                $paCells = [];
-                if ($paCellsRaw !== '') {
-                    $pcj = json_decode($paCellsRaw, true);
-                    if (is_array($pcj)) {
-                        foreach ($pcj as $cc) {
-                            if (!is_array($cc)) continue;
-                            $paCells[] = ['s' => (string) ($cc['s'] ?? ''), 'r' => (int) ($cc['r'] ?? 0), 'c' => (int) ($cc['c'] ?? 0), 'key' => trim((string) ($cc['key'] ?? ''))];
-                        }
-                    }
-                }
-                $paKeyRaw = (string) ($_POST['pa_key_cells'] ?? '');
-                $paKeyCells = [];
-                if ($paKeyRaw !== '') {
-                    $pkj = json_decode($paKeyRaw, true);
-                    if (is_array($pkj)) {
-                        foreach ($pkj as $kc) {
-                            if (!is_array($kc)) continue;
-                            $addr = trim((string) ($kc['addr'] ?? ''));
-                            if ($addr === '') continue;
-                            $paKeyCells[] = ['s' => (string) ($kc['s'] ?? ''), 'addr' => $addr, 'key' => trim((string) ($kc['key'] ?? ''))];
-                        }
-                    }
-                }
-                $paFileKey = '';
-                $paCleanB64 = (string) ($_POST['pa_clean_xlsx'] ?? '');
-                if ($paCleanB64 !== '' && function_exists('s3_put_binary')) {
-                    $pbin = base64_decode($paCleanB64, true);
-                    if ($pbin !== false && $pbin !== '') {
-                        $pobj = s3_prefix() . 'assessments/' . bin2hex(random_bytes(6)) . '.xlsx';
-                        if (s3_put_binary($pbin, $pobj, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')) $paFileKey = $pobj;
-                    }
-                }
-                if (!empty($paQs) || !empty($paCells) || !empty($paKeyCells)) {
-                    $paTask = (string) ($_POST['pa_task_image'] ?? '');
-                    if (stripos($paTask, 'data:') === 0 && function_exists('s3_put_data_uri')) { $tu = s3_put_data_uri($paTask); if ($tu) $paTask = $tu; }
-                    $ad = assessments_load();
-                    $ad['assessments'][] = [
-                        'id' => bin2hex(random_bytes(6)),
-                        'post_slug' => $slug,
-                        'author_id' => $aid,
-                        'title' => $paTitle,
-                        'type' => $paType,
-                        'grading' => $paGrading,
-                        'questions' => $paQs,
-                        'answer_cells' => $paCells,
-                        'key_cells' => $paKeyCells,
-                        'file_key' => $paFileKey,
-                        'task_image' => $paTask,
-                        'responses' => [],
-                        'created_at' => gmdate('c'),
-                    ];
-                    assessments_save($ad);
-                }
-            }
+            assessments_save_from_post($slug, $aid, $title, $now, $_POST);
         }
         if (wp_save_config($configPath, $cfg)) {
             if (!empty($oldRefs)) s3_gc_prune_keys(array_keys($oldRefs));

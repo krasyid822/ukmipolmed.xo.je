@@ -29,6 +29,8 @@ class ReportRepository {
                 'nama_tim' => (string)($p['nama_tim'] ?? 'Tanpa Tim'),
                 'mentor' => (string)($p['mentor'] ?? ''),
                 'tanggal' => (string)($p['tanggal'] ?? ''),
+                'jam_mulai' => array_key_exists('jam_mulai', $p) ? (string)$p['jam_mulai'] : null,
+                'jam_selesai' => array_key_exists('jam_selesai', $p) ? (string)$p['jam_selesai'] : null,
                 'tema' => (string)($p['tema'] ?? ''),
                 'dokumentasi_path' => (string)($p['dokumentasi_path'] ?? ''),
                 'created_at' => (string)($p['created_at'] ?? ''),
@@ -257,6 +259,8 @@ class ReportRepository {
             'nama_tim' => (string)($report['nama_tim'] ?? ''),
             'mentor' => (string)($report['mentor'] ?? ''),
             'tanggal' => (string)($report['tanggal'] ?? ''),
+            'jam_mulai' => (string)($report['jam_mulai'] ?? ''),
+            'jam_selesai' => (string)($report['jam_selesai'] ?? ''),
             'tempat' => (string)($report['tempat'] ?? ''),
             'tema' => (string)($report['tema'] ?? ''),
             'hadir_count' => count($report['hadir'] ?? []),
@@ -329,14 +333,19 @@ class ReportRepository {
                 && $summary['hadir_count'] !== null
                 && $summary['izin_count'] !== null
                 && $summary['absen_count'] !== null;
+            $hasJam = isset($summary['jam_mulai'], $summary['jam_selesai'])
+                && $summary['jam_mulai'] !== null
+                && $summary['jam_selesai'] !== null;
 
             $hadir = 0;
             $izin = 0;
             $absen = 0;
             $mentor = (string)($summary['mentor'] ?? '');
             $teamKey = (string)($summary['nama_tim'] ?? 'Tanpa Tim');
+            $jamMulai = trim((string)($summary['jam_mulai'] ?? ''));
+            $jamSelesai = trim((string)($summary['jam_selesai'] ?? ''));
 
-            if ($hasCounts) {
+            if ($hasCounts && $hasJam) {
                 $hadir = (int)$summary['hadir_count'];
                 $izin = (int)$summary['izin_count'];
                 $absen = (int)$summary['absen_count'];
@@ -349,17 +358,25 @@ class ReportRepository {
                     $absen = count($report['absen'] ?? []);
                     $mentor = (string)($report['mentor'] ?? $mentor);
                     $teamKey = (string)($report['nama_tim'] ?? $teamKey);
+                    $jamMulai = trim((string)($report['jam_mulai'] ?? ''));
+                    $jamSelesai = trim((string)($report['jam_selesai'] ?? ''));
 
                     $pointer = Storage::findPointer('laporan', $id);
                     if (is_array($pointer)) {
                         Storage::savePointer('laporan', array_merge($pointer, [
                             'mentor' => $mentor,
+                            'jam_mulai' => $jamMulai,
+                            'jam_selesai' => $jamSelesai,
                             'hadir_count' => $hadir,
                             'izin_count' => $izin,
                             'absen_count' => $absen,
                         ]));
                     }
                 }
+            } elseif ($hasCounts) {
+                $hadir = (int)$summary['hadir_count'];
+                $izin = (int)$summary['izin_count'];
+                $absen = (int)$summary['absen_count'];
             }
 
             $recap['total_laporan']++;
@@ -372,6 +389,8 @@ class ReportRepository {
                 'izin' => $izin,
                 'absen' => $absen,
                 'mentor' => $mentor,
+                'jam_mulai' => $jamMulai,
+                'jam_selesai' => $jamSelesai,
             ]);
 
             if (!isset($recap['teams'][$teamKey])) {

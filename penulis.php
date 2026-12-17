@@ -51,6 +51,48 @@ if ($author !== null) {
     usort($posts, fn($x, $y) => (strtotime((string) ($y['created_at'] ?? '')) ?: 0) <=> (strtotime((string) ($x['created_at'] ?? '')) ?: 0));
 }
 
+$appstoreApps = [];
+if ($author !== null && is_file(__DIR__ . '/terpadu/data-gateway.php') && is_dir(__DIR__ . '/terpadu/tools/appstore')) {
+    require_once __DIR__ . '/terpadu/data-gateway.php';
+    try {
+        $s3Cfg = function_exists('ukmi_s3_config') ? (array) ukmi_s3_config() : [];
+        $gw = \Terpadu\DataGateway::fromDirectory(__DIR__ . '/terpadu/tools/appstore', $s3Cfg);
+        $rawApps = $gw->getObject('apps.json');
+        if (is_string($rawApps) && $rawApps !== '') {
+            $decodedApps = json_decode($rawApps, true);
+            $allApps = [];
+            if (is_array($decodedApps)) {
+                if (isset($decodedApps['apps']) && is_array($decodedApps['apps'])) {
+                    $allApps = $decodedApps['apps'];
+                } elseif (array_is_list($decodedApps)) {
+                    $allApps = $decodedApps;
+                }
+            }
+            foreach ($allApps as $appItem) {
+                if (!is_array($appItem)) continue;
+                $appOwnerId = (string) ($appItem['owner_id'] ?? '');
+                $appOwnerUser = (string) ($appItem['owner_username'] ?? '');
+                $matches = $isAdmin
+                    ? (strcasecmp($appOwnerUser, 'admin') === 0 || $appOwnerId === 'admin')
+                    : (($uid !== '' && $appOwnerId === $uid) || ($u !== '' && strcasecmp($appOwnerUser, $u) === 0));
+                if ($matches) {
+                    $appstoreApps[] = $appItem;
+                }
+            }
+            usort($appstoreApps, static fn(array $a, array $b): int => strcmp((string) ($b['updated_at'] ?? ''), (string) ($a['updated_at'] ?? '')));
+        }
+    } catch (\Throwable $e) {
+        $appstoreApps = [];
+    }
+}
+
+$requestedTab = strtolower(trim((string) ($_GET['tab'] ?? '')));
+if ($requestedTab === 'appstore' || $requestedTab === 'tulisan') {
+    $activeTab = $requestedTab;
+} else {
+    $activeTab = (empty($posts) && !empty($appstoreApps)) ? 'appstore' : 'tulisan';
+}
+
 $host = preg_replace('/:\d+$/', '', (string) ($_SERVER['HTTP_HOST'] ?? 'ukmipolmed.my.id'));
 $base = (PHP_SAPI === 'cli-server') ? ('http://' . ($_SERVER['HTTP_HOST'] ?? 'localhost:8000')) : 'https://ukmipolmed.my.id';
 $canonicalUrl = $base . ($isAdmin ? '/penulis/admin' : '/penulis/' . rawurlencode($u));
@@ -60,7 +102,7 @@ $metaDesc = $author
         ? mb_substr(preg_replace('/\s+/u', ' ', trim((string) $author['bio'])), 0, 155, 'UTF-8')
         : 'Profil dan daftar tulisan ' . $author['pen_name'] . ' di Blog UKMI Politeknik Negeri Medan.')
     : 'Profil penulis tidak tersedia.';
-$metaRobots = ($author && !empty($posts)) ? 'index, follow' : 'noindex, follow';
+$metaRobots = ($author && (!empty($posts) || !empty($appstoreApps))) ? 'index, follow' : 'noindex, follow';
 $metaImage = $author ? $author['avatar'] : '/logo-ukmi.png';
 $absMetaImage = (strpos($metaImage, 'http') === 0) ? $metaImage : ($base . $metaImage);
 ?><!doctype html>
@@ -138,8 +180,16 @@ $absMetaImage = (strpos($metaImage, 'http') === 0) ? $metaImage : ($base . $meta
         </div>
       </div>
     </div>
-    <h2 style="font-size:16px;margin:24px 0 10px;color:var(--muted);">Tulisan (<?php echo count($posts); ?>)</h2>
-    <div class="posts">
+    <div class="profile-tabs" role="tablist" aria-label="Konten Publik">
+      <a href="?tab=tulisan" role="tab" id="tab-tulisan" aria-controls="panel-tulisan" aria-selected="<?php echo $activeTab === 'tulisan' ? 'true' : 'false'; ?>" class="profile-tab<?php echo $activeTab === 'tulisan' ? ' is-active' : ''; ?>" data-tab="tulisan">
+        Tulisan (<?php echo count($posts); ?>)
+      </a>
+      <a href="?tab=appstore" role="tab" id="tab-appstore" aria-controls="panel-appstore" aria-selected="<?php echo $activeTab === 'appstore' ? 'true' : 'false'; ?>" class="profile-tab<?php echo $activeTab === 'appstore' ? ' is-active' : ''; ?>" data-tab="appstore">
+        AppStore (<?php echo count($appstoreApps); ?>)
+      </a>
+    </div>
+
+    <div id="panel-tulisan" role="tabpanel" aria-labelledby="tab-tulisan" class="posts"<?php echo $activeTab !== 'tulisan' ? ' hidden' : ''; ?>>
       <?php if (empty($posts)): ?>
         <p class="empty">Belum ada tulisan.</p>
       <?php else: foreach ($posts as $p): ?>
@@ -149,6 +199,69 @@ $absMetaImage = (strpos($metaImage, 'http') === 0) ? $metaImage : ($base . $meta
         </a>
       <?php endforeach; endif; ?>
     </div>
+
+    <div id="panel-appstore" role="tabpanel" aria-labelledby="tab-appstore" class="posts"<?php echo $activeTab !== 'appstore' ? ' hidden' : ''; ?>>
+      <?php if (empty($appstoreApps)): ?>
+        <p class="empty">Belum ada aplikasi di AppStore.</p>
+      <?php else: foreach ($appstoreApps as $app):
+        $appSlug = (string) ($app['slug'] ?? '');
+        $appLogoKey = (string) ($app['logo_key'] ?? '');
+        $appLogoSrc = '/terpadu/tools/appstore/asset?type=logo&key=' . rawurlencode($appLogoKey);
+        $appUrl = '/terpadu/tools/appstore/app/' . rawurlencode($appSlug);
+        $appOs = strtoupper((string) ($app['os'] ?? ''));
+        $appVer = (string) ($app['version'] ?? '1.0');
+        $appRating = number_format((float) ($app['rating_avg'] ?? 0), 1);
+        $appRatingCount = (int) ($app['rating_count'] ?? 0);
+        $appUpdated = substr((string) ($app['updated_at'] ?? ''), 0, 10);
+      ?>
+        <a class="pcard app-pcard" href="<?php echo htmlspecialchars($appUrl, ENT_QUOTES, 'UTF-8'); ?>">
+          <?php if ($appLogoKey !== ''): ?>
+            <img class="app-pcard__logo" src="<?php echo htmlspecialchars($appLogoSrc, ENT_QUOTES, 'UTF-8'); ?>" alt="Logo <?php echo htmlspecialchars((string) ($app['name'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>" width="48" height="48" loading="lazy">
+          <?php endif; ?>
+          <div class="app-pcard__body">
+            <h3><?php echo htmlspecialchars((string) ($app['name'] ?? 'Tanpa nama'), ENT_QUOTES, 'UTF-8'); ?></h3>
+            <?php if (!empty($app['short_desc'])): ?>
+              <p class="app-pcard__desc"><?php echo htmlspecialchars((string) $app['short_desc'], ENT_QUOTES, 'UTF-8'); ?></p>
+            <?php endif; ?>
+            <div class="m">
+              <?php echo htmlspecialchars($appOs, ENT_QUOTES, 'UTF-8'); ?> &bull; <?php echo htmlspecialchars($appVer, ENT_QUOTES, 'UTF-8'); ?>
+              &bull; &#9733; <?php echo $appRating; ?> (<?php echo $appRatingCount; ?>)
+              <?php if ($appUpdated !== ''): ?>&bull; <?php echo htmlspecialchars($appUpdated, ENT_QUOTES, 'UTF-8'); ?><?php endif; ?>
+            </div>
+          </div>
+        </a>
+      <?php endforeach; endif; ?>
+    </div>
+
+    <script>
+    (function () {
+      var tabs = document.querySelectorAll('.profile-tab[data-tab]');
+      var panels = {
+        tulisan: document.getElementById('panel-tulisan'),
+        appstore: document.getElementById('panel-appstore')
+      };
+      if (!tabs.length) return;
+      tabs.forEach(function (tab) {
+        tab.addEventListener('click', function (e) {
+          e.preventDefault();
+          var target = tab.getAttribute('data-tab');
+          tabs.forEach(function (t) {
+            var active = t.getAttribute('data-tab') === target;
+            t.classList.toggle('is-active', active);
+            t.setAttribute('aria-selected', active ? 'true' : 'false');
+          });
+          Object.keys(panels).forEach(function (key) {
+            if (panels[key]) panels[key].hidden = (key !== target);
+          });
+          if (window.history && window.history.replaceState) {
+            var url = new URL(window.location.href);
+            url.searchParams.set('tab', target);
+            window.history.replaceState(null, '', url.toString());
+          }
+        });
+      });
+    })();
+    </script>
   <?php endif; ?>
 </div>
 <?php require __DIR__ . '/components/bug-report-inject.php'; ?>

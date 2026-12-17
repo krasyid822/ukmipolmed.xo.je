@@ -280,7 +280,10 @@
     ],
     "session_version": 1,
     "s3": {
-        "max_bytes": 42949672960
+        "max_bytes": 0,
+        "policy": "telegram_fair_use",
+        "max_file_download_bytes": 20971520,
+        "max_file_upload_bytes": 52428800
     },
     "hosting": {
         "max_bytes": 5000000000,

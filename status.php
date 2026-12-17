@@ -112,6 +112,112 @@ function sumPrefixes(array $events, array $prefixes): int
 	return $total;
 }
 
+function buildDataFolderTree(): array
+{
+	$prefix = function_exists('s3_prefix') ? (string) s3_prefix() : '';
+	$res = function_exists('s3_list_objects') ? s3_list_objects($prefix) : ['ok' => false, 'objects' => []];
+	if (empty($res['ok']) || empty($res['objects'])) {
+		$res = function_exists('s3_list_objects') ? s3_list_objects('') : ['ok' => false, 'objects' => []];
+		$prefix = '';
+	}
+
+	$objects = is_array($res['objects'] ?? null) ? $res['objects'] : [];
+	$rootLabel = trim($prefix, '/');
+	if ($rootLabel === '') {
+		$rootLabel = 'storage';
+	}
+
+	$root = [
+		'name' => $rootLabel,
+		'path' => '',
+		'size_bytes' => 0,
+		'children' => [],
+	];
+	$folderPaths = [];
+	$totalObjects = 0;
+	$largestBytes = 0;
+	$downloadLimitBytes = 20971520; // 20 MB (Telegram Bot API getFile limit)
+	$uploadLimitBytes = 52428800;   // 50 MB (Telegram Bot API upload limit)
+	$overDownloadLimit = 0;
+
+	foreach ($objects as $obj) {
+		$key = ltrim(str_replace('\\', '/', (string) ($obj['key'] ?? '')), '/');
+		if ($key === '') {
+			continue;
+		}
+		if ($prefix !== '' && strpos($key, $prefix) === 0) {
+			$key = ltrim(substr($key, strlen($prefix)), '/');
+		}
+		$size = max(0, (int) ($obj['size'] ?? 0));
+		$root['size_bytes'] += $size;
+		$totalObjects++;
+		if ($size > $largestBytes) {
+			$largestBytes = $size;
+		}
+		if ($size > $downloadLimitBytes) {
+			$overDownloadLimit++;
+		}
+
+		$parts = array_values(array_filter(explode('/', $key), static fn($p) => $p !== ''));
+		if (count($parts) <= 1) {
+			// File langsung di root: hanya dihitung ke total root, tidak ditampilkan sebagai node file.
+			continue;
+		}
+		// Buang segmen terakhir (nama file) sehingga hanya folder yang dibangun.
+		array_pop($parts);
+
+		$cursor = &$root;
+		$accPath = '';
+		foreach ($parts as $folderName) {
+			$accPath = $accPath === '' ? $folderName : ($accPath . '/' . $folderName);
+			if (!isset($cursor['children'][$folderName])) {
+				$cursor['children'][$folderName] = [
+					'name' => $folderName,
+					'path' => $accPath,
+					'size_bytes' => 0,
+					'children' => [],
+				];
+				$folderPaths[$accPath] = true;
+			}
+			$cursor['children'][$folderName]['size_bytes'] += $size;
+			$cursor = &$cursor['children'][$folderName];
+		}
+		unset($cursor);
+	}
+
+	$finalize = static function (array $node) use (&$finalize): array {
+		$children = array_values($node['children']);
+		usort($children, static function ($a, $b) {
+			if ($a['size_bytes'] !== $b['size_bytes']) {
+				return $b['size_bytes'] <=> $a['size_bytes'];
+			}
+			return strcasecmp($a['name'], $b['name']);
+		});
+		$node['children'] = array_map($finalize, $children);
+		return $node;
+	};
+
+	$finalRoot = $finalize($root);
+	return [
+		'tree' => [
+			'root' => $finalRoot['name'],
+			'total_bytes' => $finalRoot['size_bytes'],
+			'folder_count' => count($folderPaths),
+			'children' => $finalRoot['children'],
+		],
+		'fair_use' => [
+			'total_objects' => $totalObjects,
+			'total_bytes' => $finalRoot['size_bytes'],
+			'avg_object_bytes' => $totalObjects > 0 ? (int) round($finalRoot['size_bytes'] / $totalObjects) : 0,
+			'largest_object_bytes' => $largestBytes,
+			'download_limit_bytes' => $downloadLimitBytes,
+			'upload_limit_bytes' => $uploadLimitBytes,
+			'objects_over_download_limit' => $overDownloadLimit,
+			'status' => $overDownloadLimit === 0 ? 'Wajar' : 'Perlu Perhatian',
+		],
+	];
+}
+
 function buildSummary(array $insights, string $todayKey, string $storeFile, float $start, bool $forceHostingScan = false): array
 {
 	$top = $insights['events'];
@@ -345,18 +451,24 @@ function buildSummary(array $insights, string $todayKey, string $storeFile, floa
 		'media_limit_source' => 's3_remaining',
 	];
 	$technical['s3_storage'] = $storagePool ? [
+		'source' => $storagePool['source'] ?? 'telegram',
+		'mode' => $storagePool['mode'] ?? 'fair_use',
 		'bytes_used' => $storagePool['used_bytes'],
 		'objects' => $storagePool['objects'],
 		'updated_at' => $storagePool['updated_at'],
 		'limit_bytes' => $storagePool['limit_bytes'],
 		'remaining_bytes' => $storagePool['remaining_bytes'],
 		'percent_used' => $storagePool['percent_used'],
+		'policy' => $storagePool['policy'] ?? null,
 	] : null;
 	if (session_status() !== PHP_SESSION_ACTIVE) @session_start();
 	$isAdminSession = !empty($_SESSION['admin_logged_in']) && ($_SESSION['role'] ?? '') === 'admin';
 	$technical['hosting_storage'] = ($isAdminSession && function_exists('hosting_storage_pool'))
 		? hosting_storage_pool($forceHostingScan)
 		: null;
+	$treeAndFairUse = buildDataFolderTree();
+	$technical['data_tree'] = $treeAndFairUse['tree'];
+	$technical['fair_use'] = $treeAndFairUse['fair_use'];
 
 	$orgSpecific = [
 		'agenda_updates' => ($insights['events']['agenda_admin_update'] ?? 0) + ($insights['events']['blog_admin_update'] ?? 0),
@@ -429,6 +541,7 @@ $summary = buildSummary($insights, $todayKey, $storeFile, $start, $forceHostingS
 if ($view === 'ui') {
 	// Simple BI-style dashboard UI.
 	header('Content-Type: text/html; charset=utf-8');
+	header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 	header('X-Robots-Tag: noindex, nofollow');
 	?><!doctype html>
 	<html lang="id">
@@ -437,6 +550,8 @@ if ($view === 'ui') {
 		<meta name="viewport" content="width=device-width, initial-scale=1.0">
 		<meta name="robots" content="noindex, nofollow">
 		<title>UKMI POLMED · BI Dashboard</title>
+		<link rel="icon" type="image/png" sizes="32x32" href="/logo-ukmi.png">
+		<link rel="icon" type="image/png" sizes="16x16" href="/logo-ukmi.png">
 		<link rel="preconnect" href="https://fonts.googleapis.com">
 		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 		<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Manrope:wght@400;500;600&display=swap" rel="stylesheet">
@@ -445,44 +560,81 @@ if ($view === 'ui') {
 	<body class="page-status">
 		<?php require __DIR__ . '/components/loading-overlay.php'; ?>
 		<main>
-			<div class="cards-2">
-				<div class="panel">
-					<h3><span class="pill">Traffic</span> Lifetime & Harian</h3>
-					<div class="kv" id="kv-traffic"></div>
+			<header class="status-header">
+				<div>
+					<h1>BI &amp; Health Dashboard</h1>
+					<p class="status-subtitle">Pemantauan trafik, interaksi, kesehatan sistem, dan struktur penyimpanan data.</p>
 				</div>
-				<div class="panel">
-					<h3><span class="pill">Engagement</span> Interaksi</h3>
-					<div class="kv" id="kv-engagement"></div>
+				<small id="status-updated">Memuat data...</small>
+			</header>
+
+			<section class="status-section">
+				<div class="status-metrics-grid">
+					<div class="metric-block">
+						<h3><span class="pill">Traffic</span> Lifetime &amp; Harian</h3>
+						<div class="kv" id="kv-traffic"></div>
+					</div>
+					<div class="metric-block">
+						<h3><span class="pill">Engagement</span> Interaksi</h3>
+						<div class="kv" id="kv-engagement"></div>
+					</div>
+					<div class="metric-block">
+						<h3><span class="pill">Conversion</span> Klik Daftar</h3>
+						<div class="kv" id="kv-conv"></div>
+					</div>
+					<div class="metric-block">
+						<h3><span class="pill">Org</span> Insight UKMI</h3>
+						<div class="kv" id="kv-org"></div>
+					</div>
+					<div class="metric-block metric-block-wide">
+						<h3><span class="pill">Tech/UX</span> Kesehatan &amp; Storage</h3>
+						<div class="kv" id="kv-tech"></div>
+					</div>
 				</div>
-			</div>
-			<div class="cards-2" style="margin-top:14px;">
-				<div class="panel">
-					<h3><span class="pill">Conversion</span> Klik Daftar</h3>
-					<div class="kv" id="kv-conv"></div>
+			</section>
+
+			<section class="status-section">
+				<div class="section-head">
+					<h2>Visualisasi Data</h2>
+					<small>4 variasi diagram: tren harian, distribusi interaksi, top events, dan penggunaan wajar.</small>
 				</div>
-				<div class="panel">
-					<h3><span class="pill">Tech/UX</span> Kesehatan</h3>
-					<div class="kv" id="kv-tech"></div>
+				<div class="status-charts-grid">
+					<div class="chart-item">
+						<h3><span class="pill">Line</span> Total Harian 14 Hari</h3>
+						<div class="chart-wrap"><canvas id="chart-trend"></canvas></div>
+						<div class="chart-note">Volume event per hari dari history yang tersimpan.</div>
+					</div>
+					<div class="chart-item">
+						<h3><span class="pill">Donut</span> Distribusi Interaksi &amp; Konversi</h3>
+						<div class="chart-wrap"><canvas id="chart-engagement"></canvas></div>
+						<div class="chart-note">Proporsi klik CTA, dokumentasi, agenda, bagikan, dan daftar.</div>
+					</div>
+					<div class="chart-item">
+						<h3><span class="pill">Bar</span> Top Events</h3>
+						<div class="chart-wrap"><canvas id="chart-top-events"></canvas></div>
+						<div class="chart-note">Peringkat event dengan jumlah hit tertinggi.</div>
+					</div>
+					<div class="chart-item">
+						<h3><span class="pill">Fair Use</span> Penggunaan Wajar Penyimpanan</h3>
+						<div class="chart-wrap"><canvas id="chart-storage"></canvas></div>
+						<div class="chart-note">Rasio ukuran file terbesar terhadap batas download 20 MB &amp; komposisi data.</div>
+					</div>
 				</div>
-			</div>
-			<div class="panel" style="margin-top:14px;">
-				<h3><span class="pill">Org</span> Insight UKMI</h3>
-				<div class="kv" id="kv-org"></div>
-			</div>
-			<div class="chart-grid" style="margin-top:14px;">
-				<div class="chart-box">
-					<h3><span class="pill">Trend</span> Total Harian 14 Hari</h3>
-					<div class="chart-wrap"><canvas id="chart-trend"></canvas></div>
-					<div class="chart-note">Grafik garis menunjukkan volume event per hari dari history yang tersimpan.</div>
+			</section>
+
+			<section class="status-section">
+				<div class="section-head">
+					<div>
+						<h2>Struktur Data</h2>
+						<small id="tree-summary-meta">Hanya menampilkan folder beserta total ukurannya.</small>
+					</div>
+					<div class="tree-actions">
+						<button type="button" class="btn-flat" id="btn-tree-expand">Buka Semua</button>
+						<button type="button" class="btn-flat" id="btn-tree-collapse">Tutup Semua</button>
+					</div>
 				</div>
-			</div>
-			<div class="panel" style="margin-top:14px;">
-				<h3>Top Events</h3>
-				<table class="table" id="tbl-top">
-					<thead><tr><th>Nama</th><th>Hit</th></tr></thead>
-					<tbody></tbody>
-				</table>
-			</div>
+				<div class="treeview" id="data-treeview"></div>
+			</section>
 		</main>
 		<?php require __DIR__ . '/components/status-scripts.php'; ?>
 <?php require __DIR__ . '/components/bug-report-inject.php'; ?>

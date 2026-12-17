@@ -6,6 +6,7 @@ Pilih slot yang dikerjakan pada PR ini:
 - [ ] Slot 4A: Terpadu — Kelola Kelompok Mentoring
 - [ ] Slot 4B: Terpadu — Kelola Pembentukan Mentor (mangkrak / butuh dilanjutkan)
 - [ ] Slot 4C: Terpadu — Tools Operasional
+- [ ] Slot 4D: Terpadu — AppStore
 - [ ] Slot 5: Dokumentasi (`docs/`)
 - [ ] Slot 6: UI & Styling
 - [ ] Core & Infrastruktur (khusus maintainer / koordinasi terlebih dahulu)

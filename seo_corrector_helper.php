@@ -255,18 +255,34 @@ function seo_corrector_audit_site(array $config, array $posts): array
     $agendas = (!empty($config['agendas']) && is_array($config['agendas'])) ? $config['agendas'] : [];
     foreach ($agendas as $idx => $ag) {
         if (is_array($ag) && trim((string) ($ag['start_date'] ?? '')) === '') {
-            $siteIssues[] = ['level' => 'P2', 'msg' => 'Agenda #' . ($idx + 1) . ' ("' . ($ag['title'] ?? '-') . '") belum memiliki start_date untuk schema Event.'];
+            $siteIssues[] = [
+                'level' => 'P2',
+                'type' => 'agenda',
+                'index' => $idx,
+                'title' => (string) ($ag['title'] ?? '-'),
+                'msg' => 'Agenda #' . ($idx + 1) . ' ("' . ($ag['title'] ?? '-') . '") belum memiliki start_date untuk schema Event.',
+            ];
         }
     }
     $heroCards = (!empty($config['hero_cards']) && is_array($config['hero_cards'])) ? $config['hero_cards'] : [];
     foreach ($heroCards as $idx => $hc) {
         if (is_array($hc) && ($hc['type'] ?? '') === 'image' && trim((string) ($hc['alt'] ?? '')) === '') {
-            $siteIssues[] = ['level' => 'P2', 'msg' => 'Hero card gambar #' . ($idx + 1) . ' belum memiliki alt text.'];
+            $siteIssues[] = [
+                'level' => 'P2',
+                'type' => 'hero_card',
+                'index' => $idx,
+                'title' => 'Hero card gambar #' . ($idx + 1),
+                'msg' => 'Hero card gambar #' . ($idx + 1) . ' belum memiliki alt text.',
+            ];
         }
     }
     $faqs = (!empty($config['faqs']) && is_array($config['faqs'])) ? $config['faqs'] : [];
     if (count($faqs) < 3) {
-        $siteIssues[] = ['level' => 'P2', 'msg' => 'Jumlah FAQ saat ini ' . count($faqs) . ' item (disarankan minimal 3 FAQ untuk AEO).'];
+        $siteIssues[] = [
+            'level' => 'P2',
+            'type' => 'faq',
+            'msg' => 'Jumlah FAQ saat ini ' . count($faqs) . ' item (disarankan minimal 3 FAQ untuk AEO).',
+        ];
     }
 
     $count = count($results);
@@ -636,9 +652,203 @@ function seo_corrector_extract_json(string $content): ?array
 }
 
 /**
- * Dapatkan saran Holistic SEO dari Agent AI OpenRouter dengan caching & rate-limit guard.
+ * Bangun prompt Holistic SEO terformat untuk disalin admin ke AI eksternal (tanpa OpenRouter).
+ */
+function seo_corrector_build_ai_prompt(array $post, array $allPosts = []): string
+{
+    $slug = trim((string) ($post['slug'] ?? 'unknown'));
+    $body = (string) ($post['body'] ?? '');
+    $internalTargets = ["- /blog (Daftar Artikel UKMI POLMED)", "- /faq (FAQ & Informasi UKMI POLMED)"];
+    foreach ($allPosts as $ap) {
+        if (!is_array($ap) || !empty($ap['archived'])) {
+            continue;
+        }
+        $apSlug = trim((string) ($ap['slug'] ?? ''));
+        $apTitle = trim((string) ($ap['title'] ?? ''));
+        if ($apSlug !== '' && $apSlug !== $slug && $apTitle !== '') {
+            $internalTargets[] = "- /blog/{$apSlug} — {$apTitle}";
+            if (count($internalTargets) >= 14) {
+                break;
+            }
+        }
+    }
+
+    return "Anda adalah pakar Holistic SEO (Technical SEO, Content SEO AEO/GEO, Authority E-E-A-T, UX/SXO) untuk situs organisasi dakwah kampus UKMI Politeknik Negeri Medan (ukmipolmed.my.id).\n\n"
+        . "ATURAN WAJIB (TIDAK BOLEH DILANGGAR):\n"
+        . "1. DILARANG membuat thin content, fluff, basa-basi, atau keyword stuffing.\n"
+        . "2. DILARANG mengarang fakta, tanggal, nama tokoh, kutipan narasumber, atau angka statistik baru.\n"
+        . "3. WAJIB mempertahankan seluruh URL gambar Markdown ![...](...) dan shortcode [[EMBED...]] / [[GDRIVE...]] yang sudah ada, namun perbaiki alt text gambar agar spesifik dan deskriptif.\n"
+        . "4. Kembalikan HANYA 1 objek JSON valid (tanpa kata pengantar, tanpa penjelasan di luar JSON, tanpa blok ```json) mengikuti skema persis di bawah ini:\n\n"
+        . "{\n"
+        . "  \"is_off_topic\": false,\n"
+        . "  \"off_topic_reason\": \"Alasan singkat relevansi topik dengan dakwah kampus/UKMI/Polmed/mahasiswa muslim\",\n"
+        . "  \"editorial_action\": \"keep | rewrite | archive\",\n"
+        . "  \"suggested_title\": \"Judul 30-65 karakter dengan long-tail keyword alami\",\n"
+        . "  \"suggested_meta_description\": \"Meta description maks 155 karakter, persuasif & akurat\",\n"
+        . "  \"aeo_opening_paragraph\": \"Paragraf pembuka 40-60 kata direct answer untuk Featured Snippets / AI Overviews\",\n"
+        . "  \"suggested_h2_outline\": [\"## Pertanyaan H2 1 (TOFU)\", \"## Pertanyaan H2 2 (MOFU)\"],\n"
+        . "  \"suggested_internal_links\": [{\"anchor\": \"teks tautan\", \"url\": \"/blog/...\", \"reason\": \"alasan kontekstual\"}],\n"
+        . "  \"suggested_body\": \"Naskah Markdown lengkap hasil perbaikan (paragraf pembuka AEO, struktur ## H2, >= 300 kata bila pendek tanpa fluff, internal link kontekstual, alt text spesifik)\",\n"
+        . "  \"eeat_checklist\": [\"Item verifikasi manual editor\"],\n"
+        . "  \"content_improvement_tips\": [\"Saran perbaikan konten\"]\n"
+        . "}\n\n"
+        . "Target internal link yang tersedia:\n" . implode("\n", $internalTargets) . "\n\n"
+        . "Judul saat ini: " . ($post['title'] ?? '') . "\n"
+        . "Slug: " . $slug . "\n"
+        . "Isi Markdown saat ini:\n" . $body;
+}
+
+/**
+ * Validasi ketat & simpan respon AI manual (copy-paste) ke cache.
+ */
+function seo_corrector_parse_manual_ai_response(string $rawResponse, array $post): array
+{
+    $raw = trim($rawResponse);
+    if ($raw === '') {
+        return ['ok' => false, 'error' => 'Respon AI masih kosong. Tempelkan JSON hasil AI terlebih dahulu.'];
+    }
+    if (strlen($raw) > 100000) {
+        return ['ok' => false, 'error' => 'Respon AI terlalu besar (maksimal 100 KB).'];
+    }
+    if (preg_match('/<\s*script\b|javascript\s*:|on[a-z]+\s*=/i', $raw)) {
+        return ['ok' => false, 'error' => 'Respon ditolak oleh guard keamanan karena mengandung pola skrip/XSS berbahaya.'];
+    }
+
+    $aiJson = seo_corrector_extract_json($raw);
+    if (!is_array($aiJson) || array_keys($aiJson) === range(0, count($aiJson) - 1)) {
+        return ['ok' => false, 'error' => 'Format respon AI tidak valid. Pastikan Anda menempelkan JSON objek sesuai format prompt.'];
+    }
+
+    $allowedKeys = [
+        'is_off_topic', 'off_topic_reason', 'editorial_action',
+        'suggested_title', 'suggested_meta_description', 'aeo_opening_paragraph',
+        'suggested_h2_outline', 'suggested_internal_links', 'suggested_body',
+        'eeat_checklist', 'content_improvement_tips',
+    ];
+    $matchedKeys = array_intersect($allowedKeys, array_keys($aiJson));
+    if (count($matchedKeys) < 2) {
+        return ['ok' => false, 'error' => 'JSON tidak sesuai skema Holistic SEO (minimal 2 field standar harus ada, mis. suggested_title / suggested_meta_description / suggested_body).'];
+    }
+
+    $action = strtolower(trim((string) ($aiJson['editorial_action'] ?? 'rewrite')));
+    if (!in_array($action, ['keep', 'rewrite', 'archive'], true)) {
+        $action = 'rewrite';
+    }
+
+    $cleanLinks = [];
+    if (is_array($aiJson['suggested_internal_links'] ?? null)) {
+        foreach ($aiJson['suggested_internal_links'] as $lnk) {
+            if (!is_array($lnk)) continue;
+            $url = trim((string) ($lnk['url'] ?? ''));
+            if ($url === '' || preg_match('/^\s*javascript:/i', $url)) continue;
+            $cleanLinks[] = [
+                'anchor' => trim((string) ($lnk['anchor'] ?? '')),
+                'url' => $url,
+                'reason' => trim((string) ($lnk['reason'] ?? '')),
+            ];
+            if (count($cleanLinks) >= 20) break;
+        }
+    }
+
+    $cleanStrList = static function ($val): array {
+        if (!is_array($val)) return [];
+        $out = [];
+        foreach ($val as $item) {
+            $s = trim((string) $item);
+            if ($s !== '') $out[] = $s;
+            if (count($out) >= 30) break;
+        }
+        return $out;
+    };
+
+    $clean = [
+        'is_off_topic' => !empty($aiJson['is_off_topic']),
+        'off_topic_reason' => trim((string) ($aiJson['off_topic_reason'] ?? '')),
+        'editorial_action' => $action,
+        'suggested_title' => trim((string) ($aiJson['suggested_title'] ?? '')),
+        'suggested_meta_description' => trim((string) ($aiJson['suggested_meta_description'] ?? '')),
+        'aeo_opening_paragraph' => trim((string) ($aiJson['aeo_opening_paragraph'] ?? '')),
+        'suggested_h2_outline' => $cleanStrList($aiJson['suggested_h2_outline'] ?? []),
+        'suggested_internal_links' => $cleanLinks,
+        'suggested_body' => trim((string) ($aiJson['suggested_body'] ?? '')),
+        'eeat_checklist' => $cleanStrList($aiJson['eeat_checklist'] ?? []),
+        'content_improvement_tips' => $cleanStrList($aiJson['content_improvement_tips'] ?? []),
+    ];
+
+    $slug = trim((string) ($post['slug'] ?? 'unknown'));
+    $updatedAt = trim((string) ($post['updated_at'] ?? ''));
+    $body = (string) ($post['body'] ?? '');
+    $cacheKey = sha1('v2|' . $slug . '|' . $updatedAt . '|' . $body);
+    $cacheFile = __DIR__ . '/seo-cache/seo-ai-' . $cacheKey . '.json';
+
+    $result = [
+        'ok' => true,
+        'cached_at' => time(),
+        'from_cache' => false,
+        'model' => 'Manual AI (Copy-Paste)',
+        'data' => $clean,
+    ];
+    if (!is_dir(__DIR__ . '/seo-cache')) {
+        @mkdir(__DIR__ . '/seo-cache', 0755, true);
+    }
+    @file_put_contents($cacheFile, json_encode($result, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+    seo_corrector_save_manual_notes($slug, $clean['eeat_checklist']);
+    return $result;
+}
+
+function seo_corrector_manual_notes_path(): string
+{
+    return __DIR__ . '/seo-cache/manual-notes.json';
+}
+
+function seo_corrector_load_manual_notes(): array
+{
+    $p = seo_corrector_manual_notes_path();
+    if (!is_readable($p)) return [];
+    $data = json_decode((string) @file_get_contents($p), true);
+    return is_array($data) ? $data : [];
+}
+
+function seo_corrector_save_manual_notes(string $slug, array $checklist): void
+{
+    $slug = trim($slug);
+    if ($slug === '' || $slug === 'unknown') return;
+    $all = seo_corrector_load_manual_notes();
+    if (empty($checklist)) {
+        unset($all[$slug]);
+    } else {
+        $all[$slug] = [
+            'items' => array_values($checklist),
+            'updated_at' => gmdate('c'),
+        ];
+    }
+    if (!is_dir(__DIR__ . '/seo-cache')) {
+        @mkdir(__DIR__ . '/seo-cache', 0755, true);
+    }
+    @file_put_contents(seo_corrector_manual_notes_path(), json_encode($all, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+}
+
+function seo_corrector_get_manual_notes(string $slug): array
+{
+    $slug = trim($slug);
+    if ($slug === '') return [];
+    $all = seo_corrector_load_manual_notes();
+    $items = $all[$slug]['items'] ?? [];
+    return is_array($items) ? $items : [];
+}
+
+/**
+ * Dapatkan saran Holistic SEO (koneksi OpenRouter dinonaktifkan; gunakan alur prompt manual).
  */
 function seo_corrector_ai_suggest(array $post, bool $forceRefresh = false, array $allPosts = []): array
+{
+    return [
+        'ok' => false,
+        'error' => 'Koneksi OpenRouter dinonaktifkan. Gunakan tombol Analisis AI untuk menyalin prompt dan menempelkan respon AI.',
+    ];
+}
+
+function seo_corrector_ai_suggest_disabled_legacy(array $post, bool $forceRefresh = false, array $allPosts = []): array
 {
     $cfg = seo_corrector_load_openrouter_config();
     $slug = trim((string) ($post['slug'] ?? 'unknown'));

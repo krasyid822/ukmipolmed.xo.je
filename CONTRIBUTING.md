@@ -15,7 +15,7 @@ Repositori ini mengikuti pola kerja **Pull-Request Driven** (ala Linus Torvalds)
 
 ## 2. Daftar Slot Kerja Terbuka
 
-Untuk mencegah dua orang mengedit file yang sama secara bersamaan, pekerjaan dibagi menjadi 6 domain (8 slot independen). Saat ini seluruh slot masih **terbuka (kosong)** dan siap diklaim.
+Untuk mencegah dua orang mengedit file yang sama secara bersamaan, pekerjaan dibagi menjadi 6 domain (9 slot independen). Saat ini seluruh slot masih **terbuka (kosong)** dan siap diklaim.
 
 | Slot | Area / Domain | Status | Cakupan File Utama |
 | :--- | :--- | :--- | :--- |
@@ -24,7 +24,8 @@ Untuk mencegah dua orang mengedit file yang sama secara bersamaan, pekerjaan dib
 | **Slot 3** | Layanan & Interaksi | Terbuka (Kosong) | `kotak-saran.php`, `kotak_saran_store.php`, `asesmen.php`, `assessments_*.php`, `bug-report.php`, `status.php`, `components/kotak-saran-scripts.php`, `components/kelola-kotak-saran.php`, `components/status-scripts.php`, `components/bug-report-*` |
 | **Slot 4A** | Terpadu — Kelola Kelompok Mentoring | Terbuka (Kosong) | `terpadu/mentoring-agama-islam/kelola-kelompok-mentoring/` |
 | **Slot 4B** | Terpadu — Kelola Pembentukan Mentor | Terbuka (Mangkrak — butuh dilanjutkan) | `terpadu/mentoring-agama-islam/kelola-pembentukan-mentor/` |
-| **Slot 4C** | Terpadu — Tools Operasional | Terbuka (Kosong) | `terpadu/tools/` |
+| **Slot 4C** | Terpadu — Tools Operasional | Terbuka (Kosong) | `terpadu/tools/` (selain `appstore/`) |
+| **Slot 4D** | Terpadu — AppStore | Terbuka (Kosong) | `terpadu/tools/appstore/` |
 | **Slot 5** | Dokumentasi | Terbuka (Kosong) | `docs/` |
 | **Slot 6** | UI & Styling | Terbuka (Kosong) | `style.css`, `components/ui-modal.js`, `components/loading-overlay.css`, `components/loading-overlay.php` |
 | **Core** | Core & Infrastruktur | Maintainer (`@krasyid822`) | `security_helper.php`, `storage_driver.php`, `s3_helper.php`, `hosting_storage_helper.php`, `.htaccess`, `router.php`, `syn.sh`, `header.php`, `AGENTS.md`, `.github/`, `terpadu/data-gateway.php`, `terpadu/terpadu-syn.sh` |
