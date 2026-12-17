@@ -1157,8 +1157,24 @@ def main():
             print(f"    [{ts}] {prefix} {msg}")
 
     if manual_url and manual_reason:
-        print(f" ⚠ {manual_reason}")
-        print(f"   Buka manual di browser: {manual_url}")
+        is_tty = sys.stdout.isatty()
+        y_bold = "\033[1;33m" if is_tty else ""
+        c_bold = "\033[1;36m" if is_tty else ""
+        reset = "\033[0m" if is_tty else ""
+        bar = "═" * 72
+        sep = "─" * 72
+        print("")
+        print(f"{y_bold}╔{bar}╗{reset}")
+        print(f"{y_bold}║ {'⚠  GZ_RESTORE MANUAL — BUKA DI BROWSER':<70} ║{reset}")
+        print(f"{y_bold}╠{sep}╣{reset}")
+        print(f"  {'Proyek':<14}: {PROJECT_NAME}")
+        print(f"  {'Alasan':<14}: {manual_reason}")
+        print(f"  {'Masa Berlaku':<14}: 30 menit (OTP sekali pakai)")
+        print(f"{y_bold}╟{sep}╢{reset}")
+        print(f"  {c_bold}Link Restore:{reset}")
+        print(f"  {manual_url}")
+        print(f"{y_bold}╚{bar}╝{reset}")
+        print("")
     return 1 if tui.fail_files > 0 or stop_requested or (tui.ok_files + tui.fallback_files) < len(changed) else 0
 
 
