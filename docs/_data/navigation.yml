@@ -22,6 +22,8 @@
       url: "/panduan/admin-dashboard/"
     - title: "Mode Akses Tinggi"
       url: "/panduan/mode-akses-tinggi/"
+    - title: "Status & BI Dashboard"
+      url: "/panduan/status-dan-bi/"
 
 - group: "Bantuan"
   items:

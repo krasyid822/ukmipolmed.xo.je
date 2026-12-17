@@ -124,9 +124,10 @@
 			const items = [
 				{ label: 'CTA Non-Daftar', value: Number(data.engagement?.cta_clicks) || 0, color: pal.colors[0] },
 				{ label: 'Dokumen', value: Number(data.engagement?.doc_opens) || 0, color: pal.colors[1] },
-				{ label: 'Agenda', value: Number(data.engagement?.agenda_views) || 0, color: pal.colors[2] },
-				{ label: 'Bagikan', value: Number(data.engagement?.share_clicks) || 0, color: pal.colors[3] },
-				{ label: 'CTA Daftar', value: Number(data.conversion?.form_clicks) || 0, color: pal.colors[4] }
+				{ label: 'Divisi', value: Number(data.engagement?.divisi_opens) || 0, color: pal.colors[2] },
+				{ label: 'Sosmed', value: Number(data.engagement?.social_clicks) || 0, color: pal.colors[3] },
+				{ label: 'Bagikan', value: Number(data.engagement?.share_clicks) || 0, color: pal.colors[4] },
+				{ label: 'CTA Daftar', value: Number(data.conversion?.form_clicks) || 0, color: pal.colors[0] }
 			];
 			const total = items.reduce((sum, it) => sum + it.value, 0);
 			if (total <= 0) {
@@ -368,13 +369,18 @@
 			kvFill('kv-engagement', [
 				['CTA non-daftar', fmt(data.engagement?.cta_clicks)],
 				['Dokumentasi dibuka', fmt(data.engagement?.doc_opens)],
-				['Agenda views', fmt(data.engagement?.agenda_views)],
+				['Modal divisi dibuka', fmt(data.engagement?.divisi_opens)],
+				['Klik sosial media', fmt(data.engagement?.social_clicks)],
+				['Klik navigasi blog', fmt(data.engagement?.nav_blog_clicks)],
+				['Komentar blog', fmt(data.engagement?.blog_comments)],
+				['Kiriman kotak saran', fmt(data.engagement?.saran_submits)],
 				['Bagikan artikel', fmt(data.engagement?.share_clicks)],
 			]);
 			kvFill('kv-conv', [
 				['Total CTA daftar', fmt(data.conversion?.form_clicks)],
 				['Nav daftar', fmt(data.conversion?.nav_daftar)],
-				['CTA daftar (banner)', fmt(data.conversion?.cta_daftar_banner)],
+				['Footer daftar', fmt(data.conversion?.footer_daftar)],
+				['Rasio konversi', (data.conversion?.conversion_rate_pct ?? 0) + '%'],
 			]);
 			const sm = data.technical?.sitemap || {};
 			const fu = data.technical?.fair_use || null;
@@ -416,6 +422,9 @@
 				['Artikel blog', fmt(data.org_specific?.blog_posts_published) + ' terbit · ' + fmt(data.org_specific?.blog_posts_archived) + ' arsip'],
 				['Blog dibuka (total)', fmt(data.org_specific?.blog_views_total)],
 				['Kunjungan halaman utama', fmt(data.org_specific?.home_views)],
+				['Kunjungan FAQ', fmt(data.org_specific?.faq_views)],
+				['Kunjungan Mentoring', fmt(data.org_specific?.mentoring_views)],
+				['Kunjungan Docs', fmt(data.org_specific?.docs_views)],
 			]);
 
 			const topRows = Object.entries(data.traffic?.top_events || {}).map(([k, v]) => [k, Number(v) || 0]);

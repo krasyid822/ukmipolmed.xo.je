@@ -400,6 +400,9 @@
 				})
 					.then(function (res) {
 						if (!res.ok) throw new Error('HTTP ' + res.status);
+						if (!isDelete && window.ukmiSendInsight) {
+							window.ukmiSendInsight('blog_comment_submit');
+						}
 						return res.text();
 					})
 					.then(refreshCard)

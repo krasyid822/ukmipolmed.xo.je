@@ -246,19 +246,27 @@ function buildSummary(array $insights, string $todayKey, string $storeFile, floa
 		}
 	}
 
+	$homeViews = sumPrefixes($insights['events'], ['home_view']);
 	$ctaDaftarTotal = sumPrefixes($insights['events'], ['cta_daftar', 'cta_daftar_', 'cta_daftar-']);
 	$engagement = [
 		// CTA non-daftar saja; klik daftar dihitung di panel Conversion agar tidak dobel.
 		'cta_clicks' => max(0, sumPrefixes($insights['events'], ['cta_']) - $ctaDaftarTotal),
 		'doc_opens' => sumPrefixes($insights['events'], ['doc_']),
-		'agenda_views' => sumPrefixes($insights['events'], ['agenda_view']),
+		'divisi_opens' => sumPrefixes($insights['events'], ['divisi_']),
+		'social_clicks' => sumPrefixes($insights['events'], ['social_']),
+		'nav_blog_clicks' => sumPrefixes($insights['events'], ['nav_blog']),
+		'blog_comments' => sumPrefixes($insights['events'], ['blog_comment_']),
+		'saran_submits' => sumPrefixes($insights['events'], ['saran_submit']),
 		'share_clicks' => sumPrefixes($insights['events'], ['share_']),
 	];
 
+	$formClicks = sumPrefixes($insights['events'], ['cta_daftar', 'cta_daftar_', 'cta_daftar-', 'form_', 'daftar_', 'daftar-']);
 	$conversion = [
-		'form_clicks' => sumPrefixes($insights['events'], ['cta_daftar', 'cta_daftar_', 'cta_daftar-', 'form_', 'daftar_', 'daftar-']),
+		'form_clicks' => $formClicks,
 		'nav_daftar' => $insights['events']['nav_daftar'] ?? 0,
+		'footer_daftar' => $insights['events']['footer_daftar'] ?? 0,
 		'cta_daftar_banner' => $insights['events']['cta_daftar_banner'] ?? 0,
+		'conversion_rate_pct' => $homeViews > 0 ? round(($formClicks / $homeViews) * 100, 1) : 0,
 	];
 
 	$insightCache = store_cache_actual_file('insights');
@@ -476,7 +484,10 @@ function buildSummary(array $insights, string $todayKey, string $storeFile, floa
 		'blog_posts_archived' => $blogArchived,
 		'blog_views_total' => array_sum($blogViewsBySlug),
 		'blog_views_by_slug' => $blogViewsBySlug,
-		'home_views' => sumPrefixes($insights['events'], ['home_view']),
+		'home_views' => $homeViews,
+		'faq_views' => sumPrefixes($insights['events'], ['faq_view']),
+		'mentoring_views' => sumPrefixes($insights['events'], ['mentoring_view']),
+		'docs_views' => sumPrefixes($insights['events'], ['docs_view']),
 	];
 
 	$traffic = [
@@ -607,7 +618,7 @@ if ($view === 'ui') {
 					<div class="chart-item">
 						<h3><span class="pill">Donut</span> Distribusi Interaksi &amp; Konversi</h3>
 						<div class="chart-wrap"><canvas id="chart-engagement"></canvas></div>
-						<div class="chart-note">Proporsi klik CTA, dokumentasi, agenda, bagikan, dan daftar.</div>
+						<div class="chart-note">Proporsi klik CTA, dokumentasi, divisi, sosmed, bagikan, dan daftar.</div>
 					</div>
 					<div class="chart-item">
 						<h3><span class="pill">Bar</span> Top Events</h3>

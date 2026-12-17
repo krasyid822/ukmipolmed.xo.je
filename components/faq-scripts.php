@@ -264,5 +264,8 @@
                 closeDocsModal();
             }
         });
+        window.addEventListener('load', () => {
+            fetch('/status?event=faq_view', { method: 'POST', keepalive: true }).catch(() => {});
+        });
     })();
     </script>

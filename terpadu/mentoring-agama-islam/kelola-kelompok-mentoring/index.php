@@ -1672,6 +1672,7 @@ document.addEventListener('DOMContentLoaded', () => {
             initialTeams: <?= json_encode($teams, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>
         });
     }
+    fetch('/status?event=mentoring_view', { method: 'POST', keepalive: true }).catch(() => {});
 });
 </script>
 </body>

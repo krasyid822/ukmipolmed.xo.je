@@ -28,7 +28,7 @@
 			<a class="nav-link" href="/#program" data-random-division="1">Program</a>
 			<a class="nav-link" href="/#divisi">Divisi</a>
 			<a class="nav-link" href="/#dokumentasi">Dokumentasi</a>
-			<a class="nav-link" href="/blog">Blog</a>
+			<a class="nav-link" href="/blog" data-insight="nav_blog">Blog</a>
 			<a class="btn primary" href="/#daftar" data-scroll-cta="cta-daftar-primary" data-insight="nav_daftar">Daftar sekarang</a>
 		</div>
 	</div>

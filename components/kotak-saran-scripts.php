@@ -1005,6 +1005,7 @@
             } else if (docRefsJsonInput) {
                 docRefsJsonInput.value = '';
             }
+            fetch('/status?event=saran_submit', { method: 'POST', keepalive: true }).catch(() => {});
         });
     }
 

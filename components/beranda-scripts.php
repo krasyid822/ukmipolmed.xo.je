@@ -141,7 +141,6 @@
         let agendaIndex = 0;
         function swapAgenda(next) {
             if (!tagEl || !titleEl || !detailEl || !agendaCard) return;
-            sendInsight('agenda_view');
             flipCard(agendaCard, () => {
                 tagEl.textContent = next.tag || '';
                 titleEl.textContent = next.title || '';
@@ -352,7 +351,6 @@
 
         window.addEventListener('load', () => {
             sendInsight('home_view');
-            sendInsight('agenda_view');
         });
 
         document.querySelectorAll('[data-insight]').forEach(el => {
@@ -396,6 +394,7 @@
         function openDivisionModal(index) {
             const div = divisionData[index];
             if (!div || !dpmOverlay || !dpmTitle || !dpmDesc || !dpmBody || !dpmAvatar) return;
+            sendInsight('divisi_open');
             dpmPreviousFocus = document.activeElement;
             dpmTitle.textContent = div.name || 'Divisi';
             dpmDesc.textContent = div.description || '';
