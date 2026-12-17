@@ -25,6 +25,10 @@ class Layout {
         $csrf = appstore_csrf_token();
         $base = APPSTORE_BASE_URL;
         $ver = APPSTORE_ASSET_VER;
+        $reqPath = (string)(parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) ?? '');
+        $scriptName = basename((string)($_SERVER['SCRIPT_NAME'] ?? ''));
+        $isDashboard = ($scriptName === 'dashboard.php') || (bool)preg_match('#/dashboard/?$#', $reqPath);
+        $isCatalog = !$isDashboard;
         ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -39,7 +43,7 @@ class Layout {
     <meta property="og:type" content="<?= appstore_e($ogType) ?>">
     <meta property="og:url" content="<?= appstore_e($canonical) ?>">
     <meta name="csrf-token" content="<?= appstore_e($csrf) ?>">
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f766e'/%3E%3Ctext x='16' y='21' font-family='system-ui,sans-serif' font-size='14' font-weight='700' fill='%23fff' text-anchor='middle'%3EAS%3C/text%3E%3C/svg%3E">
+    <link rel="icon" type="image/svg+xml" href="<?= appstore_e($base) ?>/assets/logo.svg?v=<?= appstore_e($ver) ?>">
     <script>
         (function () {
             try {
@@ -71,7 +75,7 @@ class Layout {
     <header class="topbar" id="appstore-topbar">
         <div class="container topbar__inner">
             <a href="<?= appstore_e($base) ?>/" class="brand">
-                <span class="brand__badge">AS</span>
+                <img src="<?= appstore_e($base) ?>/assets/logo.svg?v=<?= appstore_e($ver) ?>" alt="Logo AppStore UKMI Polmed" class="brand__logo" width="34" height="34">
                 <span class="brand__text">AppStore <strong>UKMI Polmed</strong></span>
             </a>
             <button type="button"
@@ -85,13 +89,12 @@ class Layout {
                 <span class="topbar__burger-line" aria-hidden="true"></span>
             </button>
             <nav id="appstore-topbar-nav" class="topbar__nav" aria-label="Navigasi Utama">
-                <a href="<?= appstore_e($base) ?>/" class="nav-link">Katalog</a>
-                <button type="button" id="btn-theme-toggle" class="btn btn--ghost btn--sm theme-toggle" aria-label="Ubah tema" title="Ubah tema"></button>
+                <a href="<?= appstore_e($base) ?>/" class="nav-link<?= $isCatalog ? ' is-active' : '' ?>"<?= $isCatalog ? ' aria-current="page"' : '' ?>>Katalog</a>
                 <?php if ($owner !== null): ?>
-                    <a href="<?= appstore_e($base) ?>/dashboard" class="nav-link nav-link--primary">Dashboard (<?= appstore_e($owner['store_name']) ?>)</a>
+                    <a href="<?= appstore_e($base) ?>/dashboard" class="nav-link<?= $isDashboard ? ' is-active' : '' ?>"<?= $isDashboard ? ' aria-current="page"' : '' ?>>Dashboard (<?= appstore_e($owner['store_name']) ?>)</a>
                     <button type="button" id="btn-logout" class="btn btn--ghost btn--sm">Keluar</button>
                 <?php else: ?>
-                    <a href="/login" class="nav-link nav-link--primary">Masuk Pemilik Toko</a>
+                    <a href="/login" class="nav-link">Masuk Pemilik Toko</a>
                 <?php endif; ?>
             </nav>
         </div>
@@ -104,13 +107,20 @@ class Layout {
     public static function footer(): void {
         $base = APPSTORE_BASE_URL;
         $ver = APPSTORE_ASSET_VER;
+        $reqPath = (string)(parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) ?? '');
+        $scriptName = basename((string)($_SERVER['SCRIPT_NAME'] ?? ''));
+        $isDashboard = ($scriptName === 'dashboard.php') || (bool)preg_match('#/dashboard/?$#', $reqPath);
+        $isCatalog = !$isDashboard;
         ?>
     </main>
 
     <footer class="site-footer">
         <div class="container site-footer__inner">
-            <p>&copy; <?= date('Y') ?> AppStore UKMI Polmed &mdash; Repositori Aplikasi Lintas Platform OS.</p>
-            <p class="site-footer__sub">Mendukung Android, iOS, Windows, macOS, dan Linux.</p>
+            <div class="site-footer__info">
+                <p>&copy; <?= date('Y') ?> AppStore UKMI Polmed &mdash; Repositori Aplikasi Lintas Platform OS.</p>
+                <p class="site-footer__sub">Mendukung Android, iOS, Windows, macOS, dan Linux.</p>
+            </div>
+            <button type="button" id="btn-theme-toggle" class="btn btn--ghost btn--sm theme-toggle" aria-label="Ubah tema" title="Ubah tema"></button>
         </div>
     </footer>
 

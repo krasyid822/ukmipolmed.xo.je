@@ -101,28 +101,28 @@ $sourceLabel = (string)($app['source_label'] ?? ($app['marketplace_name'] ?? 'Ri
 
 <section class="card">
     <div class="detail-header">
-        <div class="detail-header__left">
-            <img src="<?= appstore_e($logoSrc) ?>" alt="Logo aplikasi <?= appstore_e((string)$app['name']) ?>" class="detail-header__logo" width="80" height="80">
-            <div>
-                <h1 style="margin:0 0 4px;"><?= appstore_e((string)$app['name']) ?></h1>
-                <div style="color:var(--muted);font-size:0.92rem;">
-                    Oleh <?php if ($creatorProfileUrl !== ''): ?><a href="<?= appstore_e($creatorProfileUrl) ?>"><strong><?= appstore_e((string)$app['store_name']) ?></strong></a><?php else: ?><strong><?= appstore_e((string)$app['store_name']) ?></strong><?php endif; ?> &bull;
-                    <span class="badge badge--<?= appstore_e($osKey) ?>"><?= appstore_e($osLabel) ?></span> &bull;
-                    Versi <?= appstore_e((string)$app['version']) ?>
-                </div>
-                <div style="margin-top:6px;font-size:0.88rem;color:var(--muted);">
-                    &#9733; <strong><?= number_format((float)($app['rating_avg'] ?? 0), 1) ?></strong> (<?= (int)($app['rating_count'] ?? 0) ?> ulasan)
-                    &bull; Diperbarui <?= appstore_e(substr((string)($app['updated_at'] ?? ''), 0, 10)) ?>
-                    &bull; Sumber: <?= appstore_e($sourceLabel) ?>
-                </div>
-            </div>
-        </div>
-        <div>
+        <img src="<?= appstore_e($logoSrc) ?>" alt="Logo aplikasi <?= appstore_e((string)$app['name']) ?>" class="detail-header__logo" width="80" height="80">
+        <div class="detail-title-row">
+            <h1><?= appstore_e((string)$app['name']) ?></h1>
             <?php if ($releaseUrl !== ''): ?>
-                <a href="<?= appstore_e($releaseUrl) ?>" target="_blank" rel="noopener noreferrer" class="btn">
-                    Unduh via <?= appstore_e($sourceLabel) ?>
+                <a href="<?= appstore_e($releaseUrl) ?>" target="_blank" rel="noopener noreferrer" class="btn btn--icon" aria-label="Unduh via <?= appstore_e($sourceLabel) ?>" title="Unduh via <?= appstore_e($sourceLabel) ?>">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M12 3v12"/>
+                        <path d="m7 10 5 5 5-5"/>
+                        <path d="M5 20h14"/>
+                    </svg>
                 </a>
             <?php endif; ?>
+        </div>
+        <div class="detail-meta">
+            Oleh <?php if ($creatorProfileUrl !== ''): ?><a href="<?= appstore_e($creatorProfileUrl) ?>"><strong><?= appstore_e((string)$app['store_name']) ?></strong></a><?php else: ?><strong><?= appstore_e((string)$app['store_name']) ?></strong><?php endif; ?> &bull;
+            <span class="badge badge--<?= appstore_e($osKey) ?>"><?= appstore_e($osLabel) ?></span> &bull;
+            Versi <?= appstore_e((string)$app['version']) ?>
+        </div>
+        <div class="detail-meta detail-meta--sub">
+            &#9733; <strong><?= number_format((float)($app['rating_avg'] ?? 0), 1) ?></strong> (<?= (int)($app['rating_count'] ?? 0) ?> ulasan)
+            &bull; Diperbarui <?= appstore_e(substr((string)($app['updated_at'] ?? ''), 0, 10)) ?>
+            &bull; Sumber: <?= appstore_e($sourceLabel) ?>
         </div>
     </div>
 </section>
@@ -146,42 +146,21 @@ $sourceLabel = (string)($app['source_label'] ?? ($app['marketplace_name'] ?? 'Ri
 <?php endif; ?>
 
 <section class="card">
-    <h2 style="margin-top:0;">Rating &amp; Ulasan (<?= count($reviews) ?>)</h2>
-    <form action="<?= appstore_e($base) ?>/api?action=review-create" method="post" data-ajax-form data-loading-text="Mengirim ulasan..." style="margin-bottom:24px;padding-bottom:18px;border-bottom:1px solid var(--border);">
-        <input type="hidden" name="app_id" value="<?= appstore_e((string)$app['id']) ?>">
-        <div class="form-row">
-            <div class="form-group">
-                <label for="rev-author">Nama Anda</label>
-                <input id="rev-author" type="text" name="author_name" required maxlength="60" placeholder="Nama lengkap atau panggilan">
-            </div>
-            <div class="form-group">
-                <label for="rev-rating">Rating</label>
-                <select id="rev-rating" name="rating" required>
-                    <option value="5">5 Bintang — Sangat Bagus</option>
-                    <option value="4">4 Bintang — Bagus</option>
-                    <option value="3">3 Bintang — Cukup</option>
-                    <option value="2">2 Bintang — Kurang</option>
-                    <option value="1">1 Bintang — Buruk</option>
-                </select>
-            </div>
-        </div>
-        <div class="form-group">
-            <label for="rev-comment">Komentar</label>
-            <textarea id="rev-comment" name="comment" rows="3" required maxlength="1000" placeholder="Tulis pengalaman Anda menggunakan aplikasi ini..."></textarea>
-        </div>
-        <button type="submit" class="btn">Kirim Ulasan</button>
-    </form>
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:16px;">
+        <h2 style="margin:0;">Rating &amp; Ulasan (<?= count($reviews) ?>)</h2>
+        <button type="button" id="btn-open-review-modal" class="btn btn--sm">+ Buat Ulasan</button>
+    </div>
 
     <?php if (empty($reviews)): ?>
         <p style="color:var(--muted);margin:0;">Belum ada ulasan. Jadilah yang pertama memberikan ulasan!</p>
     <?php else: ?>
-        <div style="display:flex;flex-direction:column;gap:14px;">
+        <div class="review-list">
             <?php foreach (array_reverse($reviews) as $rev): ?>
-                <div style="padding:12px;border:1px solid var(--border);border-radius:8px;">
+                <div class="review-item">
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
                         <div>
                             <strong><?= appstore_e((string)$rev['author_name']) ?></strong>
-                            <span style="color:#d97706;margin-left:6px;">&#9733; <?= (int)$rev['rating'] ?>/5</span>
+                            <span style="color:var(--accent);margin-left:6px;">&#9733; <?= (int)$rev['rating'] ?>/5</span>
                             <span style="color:var(--muted);font-size:0.82rem;margin-left:6px;"><?= appstore_e(substr((string)$rev['created_at'], 0, 10)) ?></span>
                         </div>
                         <?php if ($isOwner): ?>
@@ -199,5 +178,43 @@ $sourceLabel = (string)($app['source_label'] ?? ($app['marketplace_name'] ?? 'Ri
         </div>
     <?php endif; ?>
 </section>
+
+<div id="appstore-review-modal" class="modal-overlay" hidden aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="appstore-review-title">
+    <div class="modal" role="document">
+        <div class="modal__header">
+            <h2 id="appstore-review-title" class="modal__title">Buat Ulasan</h2>
+            <button type="button" id="appstore-review-close" class="modal__close" aria-label="Tutup">&times;</button>
+        </div>
+        <form action="<?= appstore_e($base) ?>/api?action=review-create" method="post" data-ajax-form data-loading-text="Mengirim ulasan...">
+            <div class="modal__body">
+                <input type="hidden" name="app_id" value="<?= appstore_e((string)$app['id']) ?>">
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="rev-author">Nama Anda</label>
+                        <input id="rev-author" type="text" name="author_name" required maxlength="60" placeholder="Nama lengkap atau panggilan">
+                    </div>
+                    <div class="form-group">
+                        <label for="rev-rating">Rating</label>
+                        <select id="rev-rating" name="rating" required>
+                            <option value="5">5 Bintang — Sangat Bagus</option>
+                            <option value="4">4 Bintang — Bagus</option>
+                            <option value="3">3 Bintang — Cukup</option>
+                            <option value="2">2 Bintang — Kurang</option>
+                            <option value="1">1 Bintang — Buruk</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-group" style="margin-bottom:0;">
+                    <label for="rev-comment">Komentar</label>
+                    <textarea id="rev-comment" name="comment" rows="3" required maxlength="1000" placeholder="Tulis pengalaman Anda menggunakan aplikasi ini..."></textarea>
+                </div>
+            </div>
+            <div class="modal__actions">
+                <button type="button" id="appstore-review-cancel" class="btn btn--ghost">Batal</button>
+                <button type="submit" class="btn">Kirim Ulasan</button>
+            </div>
+        </form>
+    </div>
+</div>
 
 <?php Layout::footer();

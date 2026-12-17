@@ -258,6 +258,123 @@
         });
     });
 
+    // Create app modal handler
+    const createModal = document.getElementById('appstore-create-modal');
+    const createOpenBtn = document.getElementById('btn-open-create-modal');
+    const createCloseBtn = document.getElementById('appstore-create-close');
+    const createCancelBtn = document.getElementById('appstore-create-cancel');
+
+    function closeCreateModal() {
+        if (!createModal) return;
+        createModal.hidden = true;
+        createModal.setAttribute('aria-hidden', 'true');
+    }
+
+    if (createModal && createOpenBtn) {
+        createOpenBtn.addEventListener('click', () => {
+            createModal.hidden = false;
+            createModal.setAttribute('aria-hidden', 'false');
+        });
+        if (createCloseBtn) createCloseBtn.addEventListener('click', closeCreateModal);
+        if (createCancelBtn) createCancelBtn.addEventListener('click', closeCreateModal);
+        createModal.addEventListener('click', (e) => {
+            if (e.target === createModal) closeCreateModal();
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && !createModal.hidden) {
+                closeCreateModal();
+            }
+        });
+    }
+
+    // Edit app modal handler
+    const editModal = document.getElementById('appstore-edit-modal');
+    const editForm = document.getElementById('appstore-edit-form');
+    const editClose = document.getElementById('appstore-edit-close');
+    const editCancel = document.getElementById('appstore-edit-cancel');
+
+    function closeEditModal() {
+        if (!editModal) return;
+        editModal.hidden = true;
+        editModal.setAttribute('aria-hidden', 'true');
+    }
+
+    if (editModal && editForm) {
+        if (editClose) editClose.addEventListener('click', closeEditModal);
+        if (editCancel) editCancel.addEventListener('click', closeEditModal);
+        editModal.addEventListener('click', (e) => {
+            if (e.target === editModal) closeEditModal();
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && !editModal.hidden) {
+                closeEditModal();
+            }
+        });
+
+        document.querySelectorAll('[data-edit-app]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const raw = btn.getAttribute('data-edit-app');
+                if (!raw) return;
+                let item;
+                try {
+                    item = JSON.parse(raw);
+                } catch {
+                    return;
+                }
+                const setVal = (id, val) => {
+                    const el = document.getElementById(id);
+                    if (el) el.value = val ?? '';
+                };
+                setVal('edit-app-id', item.id);
+                setVal('edit-app-name', item.name);
+                setVal('edit-app-version', item.version);
+                setVal('edit-app-category', item.category || 'Lainnya');
+                setVal('edit-app-short', item.short_desc);
+                setVal('edit-app-desc', item.description);
+                setVal('edit-app-source', item.source_type || 'github');
+                setVal('edit-app-os', item.os || 'android');
+                setVal('edit-app-release-url', item.release_url);
+
+                const logoInput = document.getElementById('edit-app-logo');
+                if (logoInput) logoInput.value = '';
+                const ssInput = document.getElementById('edit-app-ss');
+                if (ssInput) ssInput.value = '';
+
+                editModal.hidden = false;
+                editModal.setAttribute('aria-hidden', 'false');
+            });
+        });
+    }
+
+    // Review modal handler
+    const reviewModal = document.getElementById('appstore-review-modal');
+    const reviewOpenBtn = document.getElementById('btn-open-review-modal');
+    const reviewCloseBtn = document.getElementById('appstore-review-close');
+    const reviewCancelBtn = document.getElementById('appstore-review-cancel');
+
+    function closeReviewModal() {
+        if (!reviewModal) return;
+        reviewModal.hidden = true;
+        reviewModal.setAttribute('aria-hidden', 'true');
+    }
+
+    if (reviewModal && reviewOpenBtn) {
+        reviewOpenBtn.addEventListener('click', () => {
+            reviewModal.hidden = false;
+            reviewModal.setAttribute('aria-hidden', 'false');
+        });
+        if (reviewCloseBtn) reviewCloseBtn.addEventListener('click', closeReviewModal);
+        if (reviewCancelBtn) reviewCancelBtn.addEventListener('click', closeReviewModal);
+        reviewModal.addEventListener('click', (e) => {
+            if (e.target === reviewModal) closeReviewModal();
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && !reviewModal.hidden) {
+                closeReviewModal();
+            }
+        });
+    }
+
     // Delete app / review buttons
     document.querySelectorAll('[data-delete-url]').forEach((btn) => {
         btn.addEventListener('click', async () => {
