@@ -25,7 +25,12 @@
 		const kvFill = (id, rows) => {
 			const el = document.getElementById(id);
 			if (!el) return;
-			el.innerHTML = rows.map(r => `<div><span>${escHtml(r[0])}</span><strong>${escHtml(r[1])}</strong></div>`).join('');
+			el.innerHTML = rows.map(r => {
+				const link = r[2] && r[2].href
+					? `<a href="${escHtml(r[2].href)}" title="${escHtml(r[2].title || 'Buka detail')}" aria-label="${escHtml(r[2].title || 'Buka detail')}" style="display:inline-flex;align-items:center;margin-left:6px;vertical-align:middle;color:inherit;opacity:.85;text-decoration:none;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></a>`
+					: '';
+				return `<div><span>${escHtml(r[0])}${link}</span><strong>${escHtml(r[1])}</strong></div>`;
+			}).join('');
 		};
 		const fitCanvas = (canvas) => {
 			const rect = canvas.getBoundingClientRect();
@@ -424,7 +429,7 @@
 				['Kunjungan halaman utama', fmt(data.org_specific?.home_views)],
 				['Kunjungan FAQ', fmt(data.org_specific?.faq_views)],
 				['Kunjungan Mentoring', fmt(data.org_specific?.mentoring_views)],
-				['Kunjungan Docs', fmt(data.org_specific?.docs_views)],
+				['Kunjungan Docs', fmt(data.org_specific?.docs_views), { href: '/status?sub=docs', title: 'Buka pemantauan subdomain Docs' }],
 			]);
 
 			const topRows = Object.entries(data.traffic?.top_events || {}).map(([k, v]) => [k, Number(v) || 0]);

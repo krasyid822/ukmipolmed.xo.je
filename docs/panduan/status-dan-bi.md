@@ -10,13 +10,12 @@ Halaman `/status` (**BI & Health Dashboard**) menyajikan ringkasan trafik, inter
 
 ## Akses & Mode Endpoint
 
-Endpoint `status.php` (diakses lewat URL bersih `/status`) mendukung tiga mode:
+Endpoint `status.php` (diakses lewat URL bersih `/status`) mendukung dua mode tampilan:
 
 | Mode | URL | Fungsi |
 |---|---|---|
 | **Dashboard UI** | `/status` | Menampilkan antarmuka visual BI & Health Dashboard. Halaman ini bertanda `noindex, nofollow`. |
 | **API JSON** | `/status?view=json` | Mengembalikan seluruh ringkasan metrik dalam format JSON. |
-| **Pencatat Event** | `/status?event=<slug>` | Menambah hitungan event tertentu ke penyimpanan insight (`insights.json` di S3). |
 
 ---
 
@@ -67,7 +66,7 @@ Mengukur efektivitas funnel pendaftaran anggota UKMI Polmed.
 | **Kunjungan halaman utama** | `home_view` | Jumlah pemuatan halaman beranda (`/`). |
 | **Kunjungan FAQ** | `faq_view` | Jumlah pemuatan halaman `/faq`. |
 | **Kunjungan Mentoring** | `mentoring_view` | Jumlah pemuatan halaman modul Mentoring Agama Islam (`/terpadu/mai/mentoring`). |
-| **Kunjungan Docs** | `docs_view` | Jumlah pemuatan halaman dokumentasi pada subdomain `https://docs.ukmipolmed.my.id`. |
+| **Kunjungan Docs** | `docs_view` / `docs_view_<halaman>` | Jumlah pemuatan halaman dokumentasi pada subdomain `https://docs.ukmipolmed.my.id`. Klik ikon shortcut di sebelah label untuk membuka subhalaman pemantauan rincian halaman subdomain (`/status?sub=docs`). |
 
 ### 5. Tech/UX (`Kesehatan & Storage`)
 

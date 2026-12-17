@@ -5,6 +5,7 @@ require_once __DIR__ . '/s3_helper.php';
 require_once __DIR__ . '/store.php';
 require_once __DIR__ . '/hosting_storage_helper.php';
 require_once __DIR__ . '/maintenance_guard.php';
+require_once __DIR__ . '/security_helper.php';
 
 if (!defined('SITEMAP_LIBRARY')) {
 	define('SITEMAP_LIBRARY', true);
@@ -235,6 +236,17 @@ function buildSummary(array $insights, string $todayKey, string $storeFile, floa
 			'events' => is_array($dayData['events'] ?? null) ? $dayData['events'] : [],
 		];
 	}
+
+	$docsViewsByPage = [];
+	foreach ($insights['events'] as $name => $count) {
+		if (strpos($name, 'docs_view_') === 0) {
+			$pageKey = substr($name, strlen('docs_view_'));
+			if ($pageKey !== '') {
+				$docsViewsByPage[$pageKey] = (int) $count;
+			}
+		}
+	}
+	arsort($docsViewsByPage);
 
 	$blogViewsBySlug = [];
 	foreach ($insights['events'] as $name => $count) {
@@ -488,6 +500,7 @@ function buildSummary(array $insights, string $todayKey, string $storeFile, floa
 		'faq_views' => sumPrefixes($insights['events'], ['faq_view']),
 		'mentoring_views' => sumPrefixes($insights['events'], ['mentoring_view']),
 		'docs_views' => sumPrefixes($insights['events'], ['docs_view']),
+		'docs_views_by_page' => $docsViewsByPage,
 	];
 
 	$traffic = [
@@ -517,7 +530,46 @@ $event = preg_replace('/[^a-zA-Z0-9_-]/', '', (string) $eventRaw);
 
 $insights = loadInsights($storeFile, $defaultData);
 
+function isAllowedInsightEvent(string $event): bool
+{
+	if ($event === '' || strlen($event) > 120) {
+		return false;
+	}
+	$exact = [
+		'home_view',
+		'faq_view',
+		'mentoring_view',
+		'docs_view',
+		'divisi_open',
+		'nav_daftar',
+		'footer_daftar',
+		'nav_blog',
+		'saran_submit',
+		'blog_comment_submit',
+		'agenda_admin_update',
+		'blog_admin_update',
+	];
+	if (in_array($event, $exact, true)) {
+		return true;
+	}
+	foreach (['blog_view_', 'docs_view_', 'cta_', 'doc_', 'social_', 'share_', 'form_', 'daftar_', 'daftar-'] as $prefix) {
+		if (strpos($event, $prefix) === 0 && strlen($event) > strlen($prefix)) {
+			return true;
+		}
+	}
+	return false;
+}
+
 if ($event !== '') {
+	if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+		respond(['ok' => false, 'error' => 'Method not allowed'], 405);
+	}
+	if (!isAllowedInsightEvent($event)) {
+		respond(['ok' => false, 'error' => 'Invalid event'], 400);
+	}
+	if (function_exists('ukmi_rate_limit') && ukmi_rate_limit('status_event', 60, 60)) {
+		respond(['ok' => false, 'error' => 'Too many requests'], 429);
+	}
 	$insights['events'][$event] = (int) ($insights['events'][$event] ?? 0) + 1;
 	$insights['total'] = (int) ($insights['total'] ?? 0) + 1;
 	$insights['updated_at'] = date('c');
@@ -554,6 +606,86 @@ if ($view === 'ui') {
 	header('Content-Type: text/html; charset=utf-8');
 	header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 	header('X-Robots-Tag: noindex, nofollow');
+	$sub = (string) ($_GET['sub'] ?? '');
+	if ($sub === 'docs') {
+		$docsTotal = (int) ($summary['org_specific']['docs_views'] ?? 0);
+		$docsPages = is_array($summary['org_specific']['docs_views_by_page'] ?? null) ? $summary['org_specific']['docs_views_by_page'] : [];
+		$topDocPage = '-';
+		$topDocCount = 0;
+		if (!empty($docsPages)) {
+			$firstKey = (string) array_key_first($docsPages);
+			$topDocPage = $firstKey === 'beranda' ? '/' : '/' . str_replace('_', '/', $firstKey) . '/';
+			$topDocCount = (int) $docsPages[$firstKey];
+		}
+		?><!doctype html>
+		<html lang="id">
+		<head>
+			<meta charset="utf-8">
+			<meta name="viewport" content="width=device-width, initial-scale=1.0">
+			<meta name="robots" content="noindex, nofollow">
+			<title>UKMI POLMED · BI Subdomain Docs</title>
+			<link rel="icon" type="image/png" sizes="32x32" href="/logo-ukmi.png">
+			<link rel="icon" type="image/png" sizes="16x16" href="/logo-ukmi.png">
+			<link rel="stylesheet" href="/style.css?v=<?php echo (int) @filemtime(__DIR__ . '/style.css'); ?>">
+		</head>
+		<body class="page-status">
+			<main>
+				<header class="status-header">
+					<div>
+						<h1>Pemantauan Subdomain Docs</h1>
+						<p class="status-subtitle">Rincian kunjungan seluruh halaman pada <strong>docs.ukmipolmed.my.id</strong>.</p>
+					</div>
+					<a class="btn-flat" href="/status" style="text-decoration:none;">← Kembali ke Dashboard BI</a>
+				</header>
+
+				<section class="status-section">
+					<div class="status-metrics-grid">
+						<div class="metric-block">
+							<h3><span class="pill">Docs</span> Ringkasan</h3>
+							<div class="kv">
+								<div><span>Total Kunjungan Docs</span><strong><?php echo number_format($docsTotal, 0, ',', '.'); ?></strong></div>
+								<div><span>Halaman Terpantau</span><strong><?php echo number_format(count($docsPages), 0, ',', '.'); ?></strong></div>
+								<div><span>Halaman Terpopuler</span><strong><?php echo htmlspecialchars($topDocPage, ENT_QUOTES, 'UTF-8'); ?> (<?php echo number_format($topDocCount, 0, ',', '.'); ?>)</strong></div>
+							</div>
+						</div>
+					</div>
+				</section>
+
+				<section class="status-section">
+					<div class="section-head">
+						<h2>Daftar Halaman Subdomain Docs</h2>
+						<small>Diurutkan dari jumlah kunjungan tertinggi.</small>
+					</div>
+					<?php if (empty($docsPages)): ?>
+						<p style="color:var(--muted);font-size:14px;">Belum ada data kunjungan per halaman yang tercatat. Data akan muncul otomatis setelah pembaruan <code>/docs</code> dipush ke GitHub Pages dan <code>status.php</code> aktif di produksi.</p>
+					<?php else: ?>
+						<div class="treeview">
+							<?php
+							$maxVal = max(1, (int) reset($docsPages));
+							foreach ($docsPages as $slug => $cnt):
+								$pathUrl = $slug === 'beranda' ? '/' : '/' . str_replace('_', '/', (string) $slug) . '/';
+								$fullUrl = 'https://docs.ukmipolmed.my.id' . $pathUrl;
+								$pct = round(((int) $cnt / $maxVal) * 100);
+							?>
+							<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-bottom:1px solid rgba(148,163,184,0.16);">
+								<div style="min-width:0;">
+									<a href="<?php echo htmlspecialchars($fullUrl, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener" style="color:inherit;text-decoration:none;font-weight:600;"><?php echo htmlspecialchars($pathUrl, ENT_QUOTES, 'UTF-8'); ?></a>
+									<div style="font-size:12px;color:var(--muted);">docs_view_<?php echo htmlspecialchars((string) $slug, ENT_QUOTES, 'UTF-8'); ?></div>
+								</div>
+								<div style="display:flex;align-items:center;gap:10px;min-width:160px;justify-content:flex-end;">
+									<span class="tree-bar" style="width:90px;"><span style="width:<?php echo $pct; ?>%"></span></span>
+									<strong><?php echo number_format((int) $cnt, 0, ',', '.'); ?></strong>
+								</div>
+							</div>
+							<?php endforeach; ?>
+						</div>
+					<?php endif; ?>
+				</section>
+			</main>
+		</body>
+		</html><?php
+		exit;
+	}
 	?><!doctype html>
 	<html lang="id">
 	<head>

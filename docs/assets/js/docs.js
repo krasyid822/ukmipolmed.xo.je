@@ -204,7 +204,12 @@
   });
 
   try {
-    fetch("https://ukmipolmed.xo.je/status?event=docs_view", {
+    var rawPath = (window.location.pathname || "/").replace(/^\/+|\/+$/g, "");
+    var pageSlug = rawPath === ""
+      ? "beranda"
+      : rawPath.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 80);
+    if (!pageSlug) pageSlug = "beranda";
+    fetch("https://ukmipolmed.xo.je/status?event=" + encodeURIComponent("docs_view_" + pageSlug), {
       method: "POST",
       mode: "no-cors",
       keepalive: true
