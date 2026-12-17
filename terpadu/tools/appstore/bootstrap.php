@@ -19,7 +19,7 @@ require_once dirname(__DIR__, 2) . '/data-gateway.php';
 
 define('APPSTORE_ROOT_DIR', __DIR__);
 define('APPSTORE_BASE_URL', '/terpadu/tools/appstore');
-define('APPSTORE_ASSET_VER', '1.0.7');
+define('APPSTORE_ASSET_VER', '1.0.8');
 define('APPSTORE_MAX_IMAGE_BYTES', 5242880);    // 5 MB per image
 define('APPSTORE_FUP_DAILY_BYTES', 20971520);   // 20 MB / day
 

@@ -59,7 +59,7 @@ class Layout {
 <body data-base-url="<?= appstore_e($base) ?>">
     <?php
     $ukmiLoadingOverlayConfig = [
-        'logoSrc' => '/terpadu/tools/loading-overlay-logo.svg',
+        'logoSrc' => '/terpadu/tools/loading-overlay-logo.svg?v=' . APPSTORE_ASSET_VER,
         'logoAlt' => 'Logo AppStore UKMI Polmed',
     ];
     $sharedLoadingOverlay = dirname(__DIR__, 4) . '/components/loading-overlay.php';
