@@ -16,11 +16,11 @@
 #   ./syn.sh --push           # push eksplisit (default)
 #   ./syn.sh --git-only       # hanya git (add/commit/push)
 #   ./syn.sh --ftp-only       # hanya ftp
-#   ./syn.sh --verify         # wajib verifikasi file di FTP (default: aktif, gagal jika FTP tak terjangkau)
-#   ./syn.sh --no-verify      # lewati pengecekan nlist FTP (mode cepat, hanya manifest)
-#   ./syn.sh -j N|--jobs N    # jumlah koneksi FTP paralel (default: 1 = sekuensial)
+#   ./syn.sh --verify         # wajib verifikasi file di FTP (gagal jika FTP tak terjangkau)
+#   ./syn.sh --no-verify      # lewati pengecekan nlist FTP (default: aktif, mode cepat)
+#   ./syn.sh -j N|--jobs N    # jumlah koneksi FTP paralel (default: 2, aman < batas 3 koneksi InfinityFree)
 #   ./syn.sh --parallel N     # alias untuk --jobs N
-#   ./syn.sh --retries N      # jumlah percobaan per file (default: 1 = tanpa retry, hemat FUP)
+#   ./syn.sh --retries N      # jumlah percobaan per file (default: 2)
 #   ./syn.sh --slow-threshold KB  # ambang lambat (KB/s) untuk mode adaptif (default: 20)
 #   ./syn.sh --crit-threshold KB  # ambang kritis (KB/s) untuk henti transfer lambat (default: 10)
 #   ./syn.sh --crit-seconds SEC   # durasi kritis (detik) sebelum abort file (default: 10)
@@ -43,9 +43,9 @@ if [ -z "$RESTORE_KEY" ] && [ -f "$REPO_DIR/s3_config.php" ] && command -v php >
   RESTORE_KEY=$(php -r '$c = @include $argv[1]; if (is_array($c) && !empty($c["maintenance_key"])) echo $c["maintenance_key"];' "$REPO_DIR/s3_config.php" 2>/dev/null || true)
 fi
 
-MODE="push"; DO_GIT=1; DO_FTP=1; DO_SUB_DEPLOY="${DO_SUB_DEPLOY:-1}"; DRY_RUN=0; INIT_MANIFEST=0; VERIFY_REMOTE=1; STRICT_VERIFY=0
-JOBS="${SYN_JOBS:-1}"
-RETRIES="${SYN_RETRIES:-1}"
+MODE="push"; DO_GIT=1; DO_FTP=1; DO_SUB_DEPLOY="${DO_SUB_DEPLOY:-1}"; DRY_RUN=0; INIT_MANIFEST=0; VERIFY_REMOTE=0; STRICT_VERIFY=0
+JOBS="${SYN_JOBS:-2}"
+RETRIES="${SYN_RETRIES:-2}"
 SLOW_THRESHOLD="${SYN_SLOW_THRESHOLD:-20}"
 CRIT_THRESHOLD="${SYN_CRIT_THRESHOLD:-10}"
 CRIT_SECONDS="${SYN_CRIT_SECONDS:-10}"
@@ -121,6 +121,14 @@ warn() { printf '\033[1;33m ⚠\033[0m %s\n' "$*"; }
 die()  { printf '\033[1;31m ✗ %s\033[0m\n' "$*" >&2; exit 1; }
 
 cd "$REPO_DIR"
+
+if [ "${SYN_LOCK_HELD:-0}" != "1" ] && command -v flock >/dev/null 2>&1; then
+  exec 9>"/tmp/ukmipolmed_syn.lock"
+  if ! flock -n 9; then
+    die "syn.sh sedang berjalan di proses lain (/tmp/ukmipolmed_syn.lock)"
+  fi
+  export SYN_LOCK_HELD=1
+fi
 
 lftp_header() {
   echo "set ftp:ssl-allow yes"
@@ -684,11 +692,12 @@ def upload_stream_verified(ftp, local_path, remote_tmp, remote_target, local_siz
 
 def upload_onetime_restore_key(ftp):
     key = secrets.token_hex(32)
+    key_hash = hashlib.sha256(key.encode("utf-8")).hexdigest()
     payload = json.dumps({
-        "hash": hashlib.sha256(key.encode("utf-8")).hexdigest(),
+        "hash": key_hash,
         "exp": int(time.time()) + 1800,
     }).encode("utf-8")
-    ftp.storbinary(f"STOR {DOCROOT_BASE}/.syn_restore_key", io.BytesIO(payload))
+    ftp.storbinary(f"STOR {DOCROOT_BASE}/.syn_restore_key_{key_hash[:12]}", io.BytesIO(payload))
     return key
 
 
@@ -982,9 +991,10 @@ def main():
                             if consecutive_errors >= 3:
                                 stop_requested = True
                                 tui.log("err", "Circuit breaker aktif (3 kegagalan berturut-turut) — upload dihentikan untuk menghemat FUP")
-                        with failed_lock:
-                            failed_for_gz.append(rel)
-                        tui.log("warn", f"{rel} masuk antrean fallback gz+restore")
+                        if not stop_requested:
+                            with failed_lock:
+                                failed_for_gz.append(rel)
+                            tui.log("warn", f"{rel} masuk antrean fallback gz+restore")
 
                     if slow_mode and not stop_requested:
                         time.sleep(2.0)
@@ -1233,6 +1243,7 @@ do_sub_deploys() {
 
   if [ "${#failed_scripts[@]}" -gt 0 ]; then
     warn "Sebagian script deploy subproyek gagal: ${failed_scripts[*]}"
+    return 1
   fi
 }
 

@@ -4,7 +4,7 @@
 [global]
 .synignore
 .syn_manifest*
-.syn_restore_key
+.syn_restore_key*
 .git/*
 .netrc
 .gitignore
@@ -83,18 +83,9 @@ cloudflare_worker_redirector.js
 manifest-*.webmanifest
 public/assets/pwa/*
 public/assets/libs/*
-storage_secure/*.lock
-storage_secure/keystore/*
+storage_secure/*
 *.keystore
 *.jks
-storage_secure/offline_secret.key
-storage_secure/pointer_laporan.json
-storage_secure/pointer_master.json
-storage_secure/bot_queue.json
-storage_secure/bot_state.json
-storage_secure/bot_feature_status.json
-storage_secure/biometric_setup.json
-storage_secure/warning_dismissals.json
 
 [terpadu/tools/appstore]
 .deploy*

@@ -8,7 +8,25 @@ require_once __DIR__ . '/maintenance_guard.php';
 
 function verify_and_consume_otp_key(): bool
 {
-    $keyFile = __DIR__ . '/.syn_restore_key';
+    $k = trim((string) ($_REQUEST['k'] ?? ''));
+    if ($k === '') {
+        return false;
+    }
+    $hash = hash('sha256', $k);
+    $now = time();
+
+    // Bersihkan file OTP kedaluwarsa secara ringan
+    foreach (glob(__DIR__ . '/.syn_restore_key_*') ?: [] as $oldFile) {
+        $oldData = json_decode((string) @file_get_contents($oldFile), true);
+        if (!is_array($oldData) || empty($oldData['exp']) || $now > (int) $oldData['exp']) {
+            @unlink($oldFile);
+        }
+    }
+
+    $keyFile = __DIR__ . '/.syn_restore_key_' . substr($hash, 0, 12);
+    if (!is_file($keyFile)) {
+        $keyFile = __DIR__ . '/.syn_restore_key';
+    }
     if (!is_file($keyFile)) {
         return false;
     }
@@ -18,12 +36,11 @@ function verify_and_consume_otp_key(): bool
         @unlink($keyFile);
         return false;
     }
-    if (time() > (int) $data['exp']) {
+    if ($now > (int) $data['exp']) {
         @unlink($keyFile);
         return false;
     }
-    $k = trim((string) ($_REQUEST['k'] ?? ''));
-    if ($k !== '' && hash_equals((string) $data['hash'], hash('sha256', $k))) {
+    if (hash_equals((string) $data['hash'], $hash)) {
         @unlink($keyFile);
         return true;
     }
