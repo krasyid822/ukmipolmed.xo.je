@@ -1233,7 +1233,7 @@ do_sub_deploys() {
   for s in "${deploy_scripts[@]}"; do
     local rel="${s#"$REPO_DIR/"}"
     log "Deploy subproyek: $rel"
-    if bash "$s" "${sub_args[@]}"; then
+    if ( unset SYN_MANIFEST SYN_FTP_ROOT SYN_SOURCE_DIR SYN_PROJECT_NAME SYN_ONLY_FILES SYN_EXCLUDE_GLOBS; bash "$s" "${sub_args[@]}" ); then
       ok "$rel selesai"
     else
       warn "$rel gagal"
