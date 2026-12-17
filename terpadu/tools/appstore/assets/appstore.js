@@ -207,8 +207,15 @@
             AppLoading.show('Keluar...');
             try {
                 const fd = new FormData();
-                fd.append('csrf_token', csrfToken);
-                const res = await fetch(`${baseUrl}/api?action=logout`, { method: 'POST', body: fd });
+                fd.append('redirect', `${baseUrl}/`);
+                const res = await fetch('/logout', {
+                    method: 'POST',
+                    headers: {
+                        'Accept': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest',
+                    },
+                    body: fd,
+                });
                 const data = await res.json();
                 window.location.href = data.redirect || `${baseUrl}/`;
             } catch {

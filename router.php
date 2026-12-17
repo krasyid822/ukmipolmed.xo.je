@@ -23,6 +23,10 @@ if (preg_match('#^/login/?$#', $uri)) {
     require __DIR__ . '/admin.php';
     return true;
 }
+if (preg_match('#^/logout/?$#', $uri)) {
+    require __DIR__ . '/logout.php';
+    return true;
+}
 if (preg_match('#^/menulis/?$#', $uri)) {
     require __DIR__ . '/penulis-panel.php';
     return true;

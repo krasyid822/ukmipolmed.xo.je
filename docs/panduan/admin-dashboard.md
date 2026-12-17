@@ -21,7 +21,7 @@ schema_type: TechArticle
 - **Manajemen Konten & Blog**: Menambah, menyunting, dan menerbitkan artikel atau informasi kegiatan.
 - **Data Kepengurusan**: Memperbarui informasi divisi dan struktur kepengurusan aktif.
 - **Pemantauan Insight**: Melihat statistik kunjungan dan aktivitas konten secara ringkas.
-- **Akun Penulis & AppStore**: Admin dapat mengatur izin per akun untuk mengakses Panel Penulis (`/menulis`) dan/atau UKMI AppStore (`/upload-aplikasi`). Akun yang sudah login dan membuka `/login` akan melihat halaman Portal Proyek sesuai izin aksesnya.
+- **Akun Penulis & AppStore**: Admin dapat mengatur izin per akun untuk mengakses Panel Penulis (`/menulis`) dan/atau UKMI AppStore (`/upload-aplikasi`). Akun yang sudah login dan membuka `/login` akan melihat halaman Portal Proyek sesuai izin aksesnya. Untuk melepas sesi akun aktif (termasuk dari AppStore), gunakan endpoint `/logout`.
 
 ## Notifikasi & Konfirmasi
 
