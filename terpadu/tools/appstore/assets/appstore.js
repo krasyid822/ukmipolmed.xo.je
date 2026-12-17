@@ -622,4 +622,55 @@
             activePill.scrollIntoView({ block: 'nearest', inline: 'nearest' });
         }
     }
+
+    const mdEditors = document.querySelectorAll('textarea[data-md-editor]');
+    if (mdEditors.length > 0) {
+        const mdActions = [
+            { label: 'B', title: 'Tebal', before: '**', after: '**', placeholder: 'teks tebal' },
+            { label: 'I', title: 'Miring', before: '*', after: '*', placeholder: 'teks miring' },
+            { label: '</>', title: 'Kode', before: '`', after: '`', placeholder: 'kode' },
+            { label: 'List', title: 'Daftar', before: '- ', after: '', placeholder: 'item daftar', lineStart: true },
+            { label: 'Quote', title: 'Kutipan', before: '> ', after: '', placeholder: 'kutipan', lineStart: true },
+            { label: 'Link', title: 'Tautan', before: '[', after: '](https://)', placeholder: 'teks tautan' },
+        ];
+
+        mdEditors.forEach((textarea) => {
+            if (textarea.dataset.mdInit === '1') return;
+            textarea.dataset.mdInit = '1';
+
+            const toolbar = document.createElement('div');
+            toolbar.className = 'md-toolbar';
+            toolbar.setAttribute('role', 'toolbar');
+            toolbar.setAttribute('aria-label', 'Format Markdown');
+
+            mdActions.forEach((act) => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'md-toolbar__btn';
+                btn.textContent = act.label;
+                btn.title = act.title;
+                btn.setAttribute('aria-label', act.title);
+                btn.addEventListener('click', () => {
+                    const start = textarea.selectionStart ?? textarea.value.length;
+                    const end = textarea.selectionEnd ?? textarea.value.length;
+                    const selected = textarea.value.slice(start, end);
+                    const inner = selected || act.placeholder;
+                    let prefix = act.before;
+                    if (act.lineStart && start > 0 && textarea.value[start - 1] !== '\n') {
+                        prefix = '\n' + prefix;
+                    }
+                    const insert = prefix + inner + act.after;
+                    textarea.setRangeText(insert, start, end, 'select');
+                    if (!selected) {
+                        const selStart = start + prefix.length;
+                        textarea.setSelectionRange(selStart, selStart + inner.length);
+                    }
+                    textarea.focus();
+                });
+                toolbar.appendChild(btn);
+            });
+
+            textarea.parentNode.insertBefore(toolbar, textarea);
+        });
+    }
 })();

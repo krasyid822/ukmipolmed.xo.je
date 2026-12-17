@@ -33,8 +33,7 @@ $base = APPSTORE_BASE_URL;
 $osKey = strtolower((string)($app['os'] ?? ''));
 $osLabel = APPSTORE_OS_LABELS[$osKey] ?? strtoupper($osKey);
 $canonical = appstore_absolute_url('/app/' . (string)$app['slug']);
-$ownerUsername = trim((string)($app['owner_username'] ?? ''));
-$creatorProfileUrl = $ownerUsername !== '' ? '/penulis/' . rawurlencode($ownerUsername) : '';
+$creatorProfileUrl = appstore_creator_profile_url($app);
 $creatorProfileAbsUrl = $creatorProfileUrl !== ''
     ? ((isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off' ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? 'ukmipolmed.my.id') . $creatorProfileUrl)
     : '';
@@ -127,11 +126,6 @@ $sourceLabel = (string)($app['source_label'] ?? ($app['marketplace_name'] ?? 'Ri
     </div>
 </section>
 
-<section class="card">
-    <h2 style="margin-top:0;">Deskripsi Aplikasi</h2>
-    <p style="white-space:pre-line;margin-bottom:0;"><?= appstore_e((string)$app['description']) ?></p>
-</section>
-
 <?php if (!empty($app['screenshot_keys']) && is_array($app['screenshot_keys'])): ?>
 <section class="card">
     <h2 style="margin-top:0;">Tangkapan Layar</h2>
@@ -144,6 +138,11 @@ $sourceLabel = (string)($app['source_label'] ?? ($app['marketplace_name'] ?? 'Ri
     </div>
 </section>
 <?php endif; ?>
+
+<section class="card">
+    <h2 style="margin-top:0;">Deskripsi Aplikasi</h2>
+    <div class="md-content"><?= appstore_render_markdown((string)$app['description']) ?></div>
+</section>
 
 <section class="card">
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:16px;">
@@ -172,7 +171,7 @@ $sourceLabel = (string)($app['source_label'] ?? ($app['marketplace_name'] ?? 'Ri
                             </button>
                         <?php endif; ?>
                     </div>
-                    <p style="margin:8px 0 0;"><?= appstore_e((string)$rev['comment']) ?></p>
+                    <div class="md-content md-content--compact" style="margin-top:8px;"><?= appstore_render_markdown((string)$rev['comment']) ?></div>
                 </div>
             <?php endforeach; ?>
         </div>
@@ -206,7 +205,8 @@ $sourceLabel = (string)($app['source_label'] ?? ($app['marketplace_name'] ?? 'Ri
                 </div>
                 <div class="form-group" style="margin-bottom:0;">
                     <label for="rev-comment">Komentar</label>
-                    <textarea id="rev-comment" name="comment" rows="3" required maxlength="1000" placeholder="Tulis pengalaman Anda menggunakan aplikasi ini..."></textarea>
+                    <textarea id="rev-comment" name="comment" rows="3" required maxlength="1000" data-md-editor placeholder="Tulis pengalaman Anda menggunakan aplikasi ini..."></textarea>
+                    <small class="form-hint">Mendukung Markdown: **tebal**, *miring*, `kode`, daftar (-), &amp; tautan [teks](https://...).</small>
                 </div>
             </div>
             <div class="modal__actions">

@@ -19,7 +19,7 @@ require_once dirname(__DIR__, 2) . '/data-gateway.php';
 
 define('APPSTORE_ROOT_DIR', __DIR__);
 define('APPSTORE_BASE_URL', '/terpadu/tools/appstore');
-define('APPSTORE_ASSET_VER', '1.0.23');
+define('APPSTORE_ASSET_VER', '1.0.24');
 define('APPSTORE_MAX_IMAGE_BYTES', 5242880);    // 5 MB per image
 define('APPSTORE_FUP_DAILY_BYTES', 20971520);   // 20 MB / day
 
@@ -217,4 +217,172 @@ function appstore_uuid(): string {
     $data[6] = chr((ord($data[6]) & 0x0f) | 0x40);
     $data[8] = chr((ord($data[8]) & 0x3f) | 0x80);
     return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($data), 4));
+}
+
+function appstore_creator_profile_url(array $app): string {
+    if (trim((string)($app['owner_id'] ?? '')) === 'ukmi-admin') {
+        return '/penulis/';
+    }
+    $ownerUsername = trim((string)($app['owner_username'] ?? ''));
+    return $ownerUsername !== '' ? '/penulis/' . rawurlencode($ownerUsername) : '';
+}
+
+function appstore_render_markdown_inline(string $escaped): string {
+    $codeTokens = [];
+    $escaped = preg_replace_callback('/`([^`\n]+)`/', static function (array $m) use (&$codeTokens): string {
+        $key = "\x00CODE" . count($codeTokens) . "\x00";
+        $codeTokens[$key] = '<code>' . $m[1] . '</code>';
+        return $key;
+    }, $escaped) ?? $escaped;
+
+    $escaped = preg_replace_callback('/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/i', static function (array $m): string {
+        $label = $m[1];
+        $url = $m[2];
+        return '<a href="' . $url . '" target="_blank" rel="noopener noreferrer">' . $label . '</a>';
+    }, $escaped) ?? $escaped;
+
+    $escaped = preg_replace('/\*\*(.+?)\*\*|__(.+?)__/s', '<strong>$1$2</strong>', $escaped) ?? $escaped;
+    $escaped = preg_replace('/~~(.+?)~~/s', '<del>$1</del>', $escaped) ?? $escaped;
+    $escaped = preg_replace('/(?<!\*)\*([^*\n]+)\*(?!\*)|(?<!_)_([^_\n]+)_(?!_)/', '<em>$1$2</em>', $escaped) ?? $escaped;
+
+    if (!empty($codeTokens)) {
+        $escaped = strtr($escaped, $codeTokens);
+    }
+
+    return $escaped;
+}
+
+function appstore_render_markdown(string $text): string {
+    $normalized = str_replace(["\r\n", "\r"], "\n", trim($text));
+    if ($normalized === '') {
+        return '';
+    }
+
+    $escaped = appstore_e($normalized);
+
+    $codeBlocks = [];
+    $escaped = preg_replace_callback('/```[a-zA-Z0-9_-]*\n([\s\S]*?)```/', static function (array $m) use (&$codeBlocks): string {
+        $key = "\x00BLOCK" . count($codeBlocks) . "\x00";
+        $codeBlocks[$key] = '<pre><code>' . rtrim($m[1], "\n") . '</code></pre>';
+        return "\n" . $key . "\n";
+    }, $escaped) ?? $escaped;
+
+    $lines = explode("\n", $escaped);
+    $html = [];
+    $inUl = false;
+    $inOl = false;
+    $inQuote = false;
+    $paraLines = [];
+
+    $flushPara = static function () use (&$paraLines, &$html): void {
+        if (empty($paraLines)) {
+            return;
+        }
+        $joined = implode("<br>\n", array_map('appstore_render_markdown_inline', $paraLines));
+        $html[] = '<p>' . $joined . '</p>';
+        $paraLines = [];
+    };
+
+    $closeLists = static function () use (&$inUl, &$inOl, &$html): void {
+        if ($inUl) {
+            $html[] = '</ul>';
+            $inUl = false;
+        }
+        if ($inOl) {
+            $html[] = '</ol>';
+            $inOl = false;
+        }
+    };
+
+    $closeQuote = static function () use (&$inQuote, &$html): void {
+        if ($inQuote) {
+            $html[] = '</blockquote>';
+            $inQuote = false;
+        }
+    };
+
+    foreach ($lines as $line) {
+        $trimmed = trim($line);
+
+        if ($trimmed === '') {
+            $flushPara();
+            $closeLists();
+            $closeQuote();
+            continue;
+        }
+
+        if (isset($codeBlocks[$trimmed])) {
+            $flushPara();
+            $closeLists();
+            $closeQuote();
+            $html[] = $codeBlocks[$trimmed];
+            continue;
+        }
+
+        if (preg_match('/^(?:-{3,}|\*{3,}|_{3,})$/', $trimmed)) {
+            $flushPara();
+            $closeLists();
+            $closeQuote();
+            $html[] = '<hr>';
+            continue;
+        }
+
+        if (preg_match('/^(#{1,4})\s+(.+)$/', $trimmed, $m)) {
+            $flushPara();
+            $closeLists();
+            $closeQuote();
+            $level = min(6, strlen($m[1]) + 2);
+            $html[] = '<h' . $level . '>' . appstore_render_markdown_inline($m[2]) . '</h' . $level . '>';
+            continue;
+        }
+
+        if (preg_match('/^&gt;\s?(.*)$/', $trimmed, $m)) {
+            $flushPara();
+            $closeLists();
+            if (!$inQuote) {
+                $html[] = '<blockquote>';
+                $inQuote = true;
+            }
+            $html[] = '<p>' . appstore_render_markdown_inline($m[1]) . '</p>';
+            continue;
+        }
+        $closeQuote();
+
+        if (preg_match('/^[-*+]\s+(.+)$/', $trimmed, $m)) {
+            $flushPara();
+            if ($inOl) {
+                $html[] = '</ol>';
+                $inOl = false;
+            }
+            if (!$inUl) {
+                $html[] = '<ul>';
+                $inUl = true;
+            }
+            $html[] = '<li>' . appstore_render_markdown_inline($m[1]) . '</li>';
+            continue;
+        }
+
+        if (preg_match('/^\d+\.\s+(.+)$/', $trimmed, $m)) {
+            $flushPara();
+            if ($inUl) {
+                $html[] = '</ul>';
+                $inUl = false;
+            }
+            if (!$inOl) {
+                $html[] = '<ol>';
+                $inOl = true;
+            }
+            $html[] = '<li>' . appstore_render_markdown_inline($m[1]) . '</li>';
+            continue;
+        }
+
+        $closeLists();
+        $paraLines[] = $trimmed;
+    }
+
+    $flushPara();
+    $closeLists();
+    $closeQuote();
+
+    return implode("\n", $html);
 }

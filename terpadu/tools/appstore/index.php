@@ -83,7 +83,6 @@ $base = APPSTORE_BASE_URL;
 $catalogPayload = [];
 foreach ($allApps as $item) {
     $itemOsKey = strtolower((string)($item['os'] ?? ''));
-    $itemOwnerUsername = trim((string)($item['owner_username'] ?? ''));
     $catalogPayload[] = [
         'slug'                => (string)($item['slug'] ?? ''),
         'name'                => (string)($item['name'] ?? ''),
@@ -95,7 +94,7 @@ foreach ($allApps as $item) {
         'category'            => (string)($item['category'] ?? ''),
         'logo_src'            => $base . '/asset?type=logo&key=' . urlencode((string)($item['logo_key'] ?? '')),
         'detail_url'          => $base . '/app/' . urlencode((string)($item['slug'] ?? '')),
-        'creator_profile_url' => $itemOwnerUsername !== '' ? '/penulis/' . rawurlencode($itemOwnerUsername) : '',
+        'creator_profile_url' => appstore_creator_profile_url($item),
         'rating_avg'          => (float)($item['rating_avg'] ?? 0),
         'rating_count'        => (int)($item['rating_count'] ?? 0),
         'downloads'           => (int)($item['downloads'] ?? 0),
@@ -147,8 +146,7 @@ foreach ($allApps as $item) {
             $osLabel = APPSTORE_OS_LABELS[$osKey] ?? strtoupper($osKey);
             $logoSrc = $base . '/asset?type=logo&key=' . urlencode((string)$app['logo_key']);
             $detailUrl = $base . '/app/' . urlencode((string)$app['slug']);
-            $ownerUsername = trim((string)($app['owner_username'] ?? ''));
-            $creatorProfileUrl = $ownerUsername !== '' ? '/penulis/' . rawurlencode($ownerUsername) : '';
+            $creatorProfileUrl = appstore_creator_profile_url($app);
         ?>
             <article class="app-card">
                 <div class="app-card__head">

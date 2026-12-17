@@ -142,7 +142,8 @@ Layout::header([
 
                 <div class="form-group">
                     <label for="app-desc">Deskripsi Lengkap</label>
-                    <textarea id="app-desc" name="description" rows="4" required placeholder="Jelaskan fitur, keunggulan, dan cara penggunaan aplikasi..."></textarea>
+                    <textarea id="app-desc" name="description" rows="4" required data-md-editor placeholder="Jelaskan fitur, keunggulan, dan cara penggunaan aplikasi..."></textarea>
+                    <small class="form-hint">Mendukung Markdown: # judul, **tebal**, *miring*, `kode`, daftar (- / 1.), kutipan (&gt;), &amp; tautan [teks](https://...).</small>
                 </div>
 
                 <div class="form-row">
@@ -223,7 +224,8 @@ Layout::header([
 
                 <div class="form-group">
                     <label for="edit-app-desc">Deskripsi Lengkap</label>
-                    <textarea id="edit-app-desc" name="description" rows="4" required></textarea>
+                    <textarea id="edit-app-desc" name="description" rows="4" required data-md-editor></textarea>
+                    <small class="form-hint">Mendukung Markdown: # judul, **tebal**, *miring*, `kode`, daftar (- / 1.), kutipan (&gt;), &amp; tautan [teks](https://...).</small>
                 </div>
 
                 <div class="form-row">
