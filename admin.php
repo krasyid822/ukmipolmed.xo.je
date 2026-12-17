@@ -109,23 +109,29 @@ $__adminBodyClass = $__adminEarlyLoad
 		</div>
 		<?php if ($loggedIn && !empty($isLoginPortalRoute)): ?>
 			<?php
+			$mentoringBaseUrl = is_dir($projectRoot . '/terpadu/mai/mentoring')
+				? '/terpadu/mai/mentoring'
+				: (is_dir($projectRoot . '/terpadu/mentoring-agama-islam/kelola-kelompok-mentoring')
+					? '/terpadu/mentoring-agama-islam/kelola-kelompok-mentoring'
+					: '/terpadu/mai/mentoring');
+			$mentoringLogoUrl = $mentoringBaseUrl . '/public/assets/img/favicon.jpeg?v=2';
 			$portalCards = [];
 			if ($currentRole === 'admin') {
-				$portalCards[] = ['title' => 'Panel Admin Utama', 'desc' => 'Kelola seluruh konten, akun, SEO, dan pengaturan situs.', 'url' => '/admin', 'badge' => 'Admin'];
-				$portalCards[] = ['title' => 'UKMI AppStore', 'desc' => 'Unggah, perbarui, dan kelola aplikasi lintas platform OS.', 'url' => '/upload-aplikasi', 'badge' => 'AppStore'];
-				$portalCards[] = ['title' => 'Panel Mentoring', 'desc' => 'Kelola data master mentor, tim, mentee, dan laporan.', 'url' => admin_mentoring_master_url($projectRoot), 'badge' => 'Mentoring'];
+				$portalCards[] = ['title' => 'Panel Admin Utama', 'desc' => 'Kelola seluruh konten, akun, SEO, dan pengaturan situs.', 'url' => '/admin', 'badge' => 'Admin', 'logo' => '/logo-ukmi.png', 'logo_alt' => 'Logo Panel Admin Utama UKMI POLMED'];
+				$portalCards[] = ['title' => 'UKMI AppStore', 'desc' => 'Unggah, perbarui, dan kelola aplikasi lintas platform OS.', 'url' => '/upload-aplikasi', 'badge' => 'AppStore', 'logo' => '/terpadu/tools/loading-overlay-logo.svg', 'logo_alt' => 'Logo UKMI AppStore'];
+				$portalCards[] = ['title' => 'Panel Mentoring', 'desc' => 'Kelola data master mentor, tim, mentee, dan laporan.', 'url' => admin_mentoring_master_url($projectRoot), 'badge' => 'Mentoring', 'logo' => $mentoringLogoUrl, 'logo_alt' => 'Logo Panel Mentoring UKMI POLMED'];
 			} elseif ($currentRole === 'writer') {
 				$wAcc = authors_find_by_id($currentAuthorId);
 				if (is_array($wAcc)) {
 					if (author_can_write($wAcc)) {
-						$portalCards[] = ['title' => 'Panel Penulis', 'desc' => 'Tulis dan kelola artikel blog serta asesmen.', 'url' => '/menulis', 'badge' => 'Menulis'];
+						$portalCards[] = ['title' => 'Panel Penulis', 'desc' => 'Tulis dan kelola artikel blog serta asesmen.', 'url' => '/menulis', 'badge' => 'Menulis', 'logo' => '/logo-ukmi.png', 'logo_alt' => 'Logo Panel Penulis UKMI POLMED'];
 					}
 					if (author_can_appstore($wAcc)) {
-						$portalCards[] = ['title' => 'UKMI AppStore', 'desc' => 'Unggah, perbarui, dan kelola aplikasi Anda.', 'url' => '/upload-aplikasi', 'badge' => 'AppStore'];
+						$portalCards[] = ['title' => 'UKMI AppStore', 'desc' => 'Unggah, perbarui, dan kelola aplikasi Anda.', 'url' => '/upload-aplikasi', 'badge' => 'AppStore', 'logo' => '/terpadu/tools/loading-overlay-logo.svg', 'logo_alt' => 'Logo UKMI AppStore'];
 					}
 				}
 			} elseif (in_array($currentRole, ['mentoring_ikhwan', 'mentoring_akhwat'], true)) {
-				$portalCards[] = ['title' => 'Panel Mentoring', 'desc' => 'Kelola data master mentoring sesuai cakupan akun Anda.', 'url' => admin_mentoring_master_url($projectRoot), 'badge' => 'Mentoring'];
+				$portalCards[] = ['title' => 'Panel Mentoring', 'desc' => 'Kelola data master mentoring sesuai cakupan akun Anda.', 'url' => admin_mentoring_master_url($projectRoot), 'badge' => 'Mentoring', 'logo' => $mentoringLogoUrl, 'logo_alt' => 'Logo Panel Mentoring UKMI POLMED'];
 			}
 			?>
 			<h1>Portal Proyek</h1>
@@ -138,11 +144,18 @@ $__adminBodyClass = $__adminEarlyLoad
 				<div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap:14px; margin-top:14px;">
 					<?php foreach ($portalCards as $pc): ?>
 					<a href="<?php echo htmlspecialchars($pc['url'], ENT_QUOTES, 'UTF-8'); ?>" class="section" style="display:block; text-decoration:none; color:inherit; border:1px solid rgba(148,163,184,0.25); transition:transform 0.15s ease;">
-						<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
-							<strong style="font-size:16px;"><?php echo htmlspecialchars($pc['title'], ENT_QUOTES, 'UTF-8'); ?></strong>
-							<span style="font-size:11px; padding:2px 8px; border-radius:999px; background:rgba(56,189,248,0.16); color:#38bdf8;"><?php echo htmlspecialchars($pc['badge'], ENT_QUOTES, 'UTF-8'); ?></span>
+						<div style="display:flex; align-items:flex-start; gap:12px;">
+							<div style="width:44px; height:44px; flex-shrink:0; border-radius:10px; background:rgba(15,23,42,0.45); border:1px solid rgba(148,163,184,0.2); display:flex; align-items:center; justify-content:center; overflow:hidden; padding:4px;">
+								<img src="<?php echo htmlspecialchars((string) ($pc['logo'] ?? '/logo-ukmi.png'), ENT_QUOTES, 'UTF-8'); ?>" alt="<?php echo htmlspecialchars((string) ($pc['logo_alt'] ?? $pc['title']), ENT_QUOTES, 'UTF-8'); ?>" width="36" height="36" loading="lazy" decoding="async" style="width:100%; height:100%; object-fit:contain; border-radius:6px; display:block;" onerror="this.onerror=null;this.src='/logo-ukmi.png';">
+							</div>
+							<div style="flex:1; min-width:0;">
+								<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
+									<strong style="font-size:16px;"><?php echo htmlspecialchars($pc['title'], ENT_QUOTES, 'UTF-8'); ?></strong>
+									<span style="font-size:11px; padding:2px 8px; border-radius:999px; background:rgba(56,189,248,0.16); color:#38bdf8;"><?php echo htmlspecialchars($pc['badge'], ENT_QUOTES, 'UTF-8'); ?></span>
+								</div>
+								<p class="muted-text" style="margin:0; font-size:13px;"><?php echo htmlspecialchars($pc['desc'], ENT_QUOTES, 'UTF-8'); ?></p>
+							</div>
 						</div>
-						<p class="muted-text" style="margin:0; font-size:13px;"><?php echo htmlspecialchars($pc['desc'], ENT_QUOTES, 'UTF-8'); ?></p>
 					</a>
 					<?php endforeach; ?>
 				</div>
