@@ -65,9 +65,9 @@ $formError = match ((string)($_GET['error'] ?? '')) {
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="public/assets/css/style.css?v=13">
+    <link rel="stylesheet" href="public/assets/css/style.css?v=14">
     <link rel="stylesheet" href="public/assets/css/biometric.css?v=8">
-    <link rel="stylesheet" href="public/assets/css/pwa.css?v=1">
+    <link rel="stylesheet" href="public/assets/css/pwa.css?v=2">
 </head>
 <body>
 <?php mentoring_loading_overlay(); ?>
@@ -301,9 +301,9 @@ $formError = match ((string)($_GET['error'] ?? '')) {
 
 <script src="public/assets/js/searchable-select.js?v=5"></script>
 <script src="public/assets/js/image-compressor.js?v=5"></script>
-<script src="public/assets/js/modal.js?v=6"></script>
+<script src="public/assets/js/modal.js?v=7"></script>
 <script src="public/assets/js/biometric.js?v=20261122-1"></script>
-<script src="public/assets/js/pwa-offline.js?v=2"></script>
+<script src="public/assets/js/pwa-offline.js?v=3"></script>
 <script>
 if ('serviceWorker' in navigator) {
     navigator.serviceWorker.getRegistrations().then(regs => regs.forEach(r => r.update().catch(() => {}))).catch(() => {});
@@ -1634,6 +1634,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             fetch('submit', {
                 method: 'POST',
+                credentials: 'same-origin',
                 body: formData,
                 headers: { Accept: 'application/json' }
             })

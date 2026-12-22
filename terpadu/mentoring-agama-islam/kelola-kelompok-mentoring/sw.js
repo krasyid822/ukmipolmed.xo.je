@@ -3,7 +3,7 @@
  * Mendukung Offline-First App Shell, Caching API Read, Background Sync, Periodic Sync, dan Push.
  */
 
-const CACHE_VERSION = 'mai-pwa-v20261216-6';
+const CACHE_VERSION = 'mai-pwa-v20261222-1';
 const APP_SHELL_CACHE = `app-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `runtime-${CACHE_VERSION}`;
 const API_CACHE = `api-${CACHE_VERSION}`;
@@ -19,10 +19,12 @@ const APP_SHELL_URLS = [
     './public/assets/css/style.css?v=11',
     './public/assets/css/style.css?v=12',
     './public/assets/css/style.css?v=13',
+    './public/assets/css/style.css?v=14',
     './public/assets/css/biometric.css',
     './public/assets/css/biometric.css?v=6',
     './public/assets/css/pwa.css',
     './public/assets/css/pwa.css?v=1',
+    './public/assets/css/pwa.css?v=2',
     './public/assets/js/searchable-select.js',
     './public/assets/js/searchable-select.js?v=4',
     './public/assets/js/image-compressor.js',
@@ -30,6 +32,8 @@ const APP_SHELL_URLS = [
     './public/assets/js/profile-photo.js',
     './public/assets/js/modal.js',
     './public/assets/js/modal.js?v=6',
+    './public/assets/js/modal.js?v=7',
+    './public/assets/js/pwa-offline.js?v=3',
     './public/assets/js/biometric.js',
     './public/assets/js/biometric.js?v=20261122-1',
     './public/assets/js/biometric-gate.js?v=1',

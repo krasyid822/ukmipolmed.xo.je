@@ -226,8 +226,8 @@ if (!in_array($selectedGender, ['Laki-laki', 'Perempuan'], true)) {
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/style.css?v=5">
-    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/pwa.css?v=1">
+    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/style.css?v=14">
+    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/pwa.css?v=2">
     <style>
         .req-badge {
             display: inline-block;
@@ -692,8 +692,8 @@ if (!in_array($selectedGender, ['Laki-laki', 'Perempuan'], true)) {
 
 <script src="<?= $h($appBase) ?>public/assets/js/searchable-select.js"></script>
 <script src="<?= $h($appBase) ?>public/assets/js/profile-photo.js"></script>
-<script src="<?= $h($appBase) ?>public/assets/js/modal.js?v=6"></script>
-<script src="<?= $h($appBase) ?>public/assets/js/pwa-offline.js?v=1"></script>
+<script src="<?= $h($appBase) ?>public/assets/js/modal.js?v=7"></script>
+<script src="<?= $h($appBase) ?>public/assets/js/pwa-offline.js?v=3"></script>
 <script>
 const SHOWCASE_MENTORS = <?= json_encode($showcaseMentors, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
 const INITIAL_PREFERRED_MENTOR = <?= json_encode((string)($_POST['preferred_mentor_id'] ?? '')) ?>;

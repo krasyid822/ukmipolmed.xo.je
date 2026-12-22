@@ -744,8 +744,8 @@ $attendanceRate = ReportRepository::attendanceRate(
 <div class="copy-toast" id="toast">✓ Teks laporan berhasil disalin!</div>
 
 <script src="<?= $h($appBase) ?>public/assets/js/searchable-select.js"></script>
-<script src="<?= $h($appBase) ?>public/assets/js/image-compressor.js?v=4"></script>
-<script src="<?= $h($appBase) ?>public/assets/js/modal.js?v=6"></script>
+<script src="<?= $h($appBase) ?>public/assets/js/image-compressor.js?v=5"></script>
+<script src="<?= $h($appBase) ?>public/assets/js/modal.js?v=7"></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('select[data-searchable]').forEach(select => {
