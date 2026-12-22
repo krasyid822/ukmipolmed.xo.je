@@ -1638,7 +1638,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 headers: { Accept: 'application/json' }
             })
             .then(async (res) => {
-                const data = await res.json().catch(() => null);
+                const rawText = await res.text();
+                let data = null;
+                try {
+                    data = JSON.parse(rawText);
+                } catch (_) {
+                    data = null;
+                }
                 if (res.ok && data && data.success && data.view_url) {
                     teamDrafts.clear();
                     clearPersistentDraft();
@@ -1646,7 +1652,12 @@ document.addEventListener('DOMContentLoaded', () => {
                     window.location.href = data.view_url;
                     return;
                 }
-                const errMsg = (data && data.message) ? data.message : 'Gagal mengirim laporan. Silakan coba lagi.';
+                if (!data) {
+                    console.error('Submit non-JSON response:', res.status, rawText.slice(0, 300));
+                }
+                const errMsg = (data && data.message)
+                    ? data.message
+                    : `Gagal mengirim laporan (HTTP ${res.status}). Silakan coba lagi.`;
                 Modal.error(errMsg, 'Gagal Mengirim');
             })
             .catch(() => {
