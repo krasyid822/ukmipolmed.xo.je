@@ -34,6 +34,10 @@ docs/*
 .crush/*
 .freebuff/*
 .local/*
+node_modules/*
+audit-artifacts/*
+package.json
+package-lock.json
 
 # Data runtime
 data.json

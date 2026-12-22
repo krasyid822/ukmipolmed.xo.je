@@ -103,38 +103,63 @@ class MasterData {
         }
 
         if (!is_array($decrypted)) {
+            $raw = null;
+            $s3Error = null;
             try {
                 $s3 = new S3Client();
                 $raw = $s3->getObject($s3Path);
             } catch (\Throwable $e) {
-                $fail = self::failure('Gagal mengunduh master: ' . $e->getMessage());
-                self::$cachedSnapshot = $fail;
-                return $fail;
+                $s3Error = $e->getMessage();
             }
 
-            if ($raw === null) {
-                $fail = self::failure('Objek master tidak ditemukan atau tidak dapat diunduh: ' . $s3Path);
-                self::$cachedSnapshot = $fail;
-                return $fail;
+            if ($raw === null && is_file($cachePath)) {
+                $cachedRaw = @file_get_contents($cachePath);
+                if (is_string($cachedRaw) && $cachedRaw !== '') {
+                    $candidate = Crypto::decryptData(
+                        $cachedRaw,
+                        (string)$crypto['key'],
+                        (string)$crypto['iv'],
+                        (string)$crypto['tag'],
+                        true
+                    );
+                    if (is_array($candidate)) {
+                        $decrypted = $candidate;
+                        $source = 'cache-fallback';
+                    }
+                }
             }
-
-            $decrypted = Crypto::decryptData(
-                $raw,
-                (string)$crypto['key'],
-                (string)$crypto['iv'],
-                (string)$crypto['tag'],
-                true
-            );
 
             if (!is_array($decrypted)) {
-                return self::failure('Master gagal didekripsi (kunci atau tag tidak cocok).');
-            }
+                if ($s3Error !== null) {
+                    $fail = self::failure('Gagal mengunduh master: ' . $s3Error);
+                    self::$cachedSnapshot = $fail;
+                    return $fail;
+                }
 
-            $cacheDir = dirname($cachePath);
-            if (!is_dir($cacheDir)) {
-                @mkdir($cacheDir, 0755, true);
+                if ($raw === null) {
+                    $fail = self::failure('Objek master tidak ditemukan atau tidak dapat diunduh: ' . $s3Path);
+                    self::$cachedSnapshot = $fail;
+                    return $fail;
+                }
+
+                $decrypted = Crypto::decryptData(
+                    $raw,
+                    (string)$crypto['key'],
+                    (string)$crypto['iv'],
+                    (string)$crypto['tag'],
+                    true
+                );
+
+                if (!is_array($decrypted)) {
+                    return self::failure('Master gagal didekripsi (kunci atau tag tidak cocok).');
+                }
+
+                $cacheDir = dirname($cachePath);
+                if (!is_dir($cacheDir)) {
+                    @mkdir($cacheDir, 0755, true);
+                }
+                @file_put_contents($cachePath, $raw, LOCK_EX);
             }
-            @file_put_contents($cachePath, $raw, LOCK_EX);
         }
 
         $data = MasterSchema::normalize($decrypted);

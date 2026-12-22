@@ -88,6 +88,23 @@ switch ($action) {
         echo json_encode(['success' => true, 'data' => $teams]);
         break;
 
+    case 'master_health':
+        $snapshot = MasterData::loadSnapshot(true);
+        if (empty($snapshot['ok'])) {
+            http_response_code(503);
+            echo json_encode([
+                'ok' => false,
+                'error' => (string)($snapshot['reason'] ?? 'Data master tidak dapat dimuat.'),
+            ], JSON_UNESCAPED_UNICODE);
+            break;
+        }
+        echo json_encode([
+            'ok' => true,
+            'source' => (string)($snapshot['source'] ?? 'unknown'),
+            'revision' => (string)($snapshot['revision'] ?? ''),
+        ], JSON_UNESCAPED_UNICODE);
+        break;
+
     case 'get_team_members':
         $teamId = $_GET['team_id'] ?? '';
         $teams = MasterData::getTeamsForForm();

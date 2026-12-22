@@ -217,6 +217,7 @@ if (!in_array($selectedGender, ['Laki-laki', 'Perempuan'], true)) {
     <!-- PWA Metadata (Form Pendaftaran) -->
     <link rel="manifest" href="https://laporan-mai.krasyid822.workers.dev/pwa/manifest-daftar.webmanifest">
     <meta name="theme-color" content="#0284c7">
+    <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="Daftar MAI">

@@ -36,3 +36,9 @@ terpadu/mentoring-agama-islam/kelola-kelompok-mentoring/.MY-IDEA.txt
 # Python cache
 __pycache__/
 *.pyc
+
+# Node / Playwright lokal
+node_modules/
+audit-artifacts/
+package.json
+package-lock.json
