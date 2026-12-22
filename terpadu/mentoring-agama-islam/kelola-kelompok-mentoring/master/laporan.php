@@ -36,6 +36,36 @@ if ($reportId === '' || !Storage::findPointer('laporan', $reportId)) {
     exit;
 }
 
+$detailUrl = static function (string $msg = '', string $error = '') use ($basePath, $reportId): string {
+    $url = $basePath . 'laporan?id=' . urlencode($reportId);
+    if ($msg !== '') {
+        $url .= '&msg=' . urlencode($msg);
+    }
+    if ($error !== '') {
+        $url .= '&error=' . urlencode($error);
+    }
+    return $url;
+};
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') === 'delete') {
+    if (!AdminAuth::verifyCsrfToken()) {
+        ukmi_respond_error(403, false, [
+            'headline' => 'Token CSRF Tidak Valid',
+            'message' => 'Token CSRF tidak valid atau sesi kedaluwarsa (403)',
+            'subdesc' => 'Muat ulang halaman Data Master lalu coba kirim ulang formulir.',
+            'actions' => [['label' => '← Kembali ke Data Master', 'href' => mentoring_base_path(__DIR__), 'style' => 'primary']],
+        ]);
+    }
+    $deleted = ReportRepository::delete($reportId);
+    if (!$deleted) {
+        header('Location: ' . $detailUrl('', 'delete_failed'), true, 303);
+        exit;
+    }
+    BotQueue::removeByReportId($reportId);
+    header('Location: ' . $basePath . '?msg=report_deleted&tab=tab-laporan', true, 303);
+    exit;
+}
+
 $report = ReportRepository::load($reportId);
 if ($report === null) {
     header('Location: ' . $basePath . '?error=report_notfound&tab=tab-laporan', true, 303);
@@ -155,17 +185,6 @@ $splitNames = static function (string $raw): array {
     return $names;
 };
 
-$detailUrl = static function (string $msg = '', string $error = '') use ($basePath, $reportId): string {
-    $url = $basePath . 'laporan?id=' . urlencode($reportId);
-    if ($msg !== '') {
-        $url .= '&msg=' . urlencode($msg);
-    }
-    if ($error !== '') {
-        $url .= '&error=' . urlencode($error);
-    }
-    return $url;
-};
-
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!AdminAuth::verifyCsrfToken()) {
         ukmi_respond_error(403, false, [
@@ -176,13 +195,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         ]);
     }
     $action = (string)($_POST['action'] ?? '');
-
-    if ($action === 'delete') {
-        ReportRepository::delete($reportId);
-        BotQueue::removeByReportId($reportId);
-        header('Location: ' . $basePath . '?msg=report_deleted&tab=tab-laporan', true, 303);
-        exit;
-    }
 
     if ($action === 'resend') {
         $botChannel = Watobot::resolveChannelForTeam((string)($report['tim_id'] ?? ''), (string)($report['nama_tim'] ?? ''));
@@ -553,7 +565,7 @@ $attendanceRate = ReportRepository::attendanceRate(
         <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 16px;">
             Pilih nama petugas dan status kehadiran langsung dari data tim. Tidak perlu mengetik ulang nama.
         </p>
-        <form method="POST" enctype="multipart/form-data">
+        <form method="POST" action="<?= $h($detailUrl()) ?>">
             <?= AdminAuth::csrfField() ?>
             <input type="hidden" name="id" value="<?= $h($reportId) ?>">
             <input type="hidden" name="action" value="update">
@@ -720,7 +732,7 @@ $attendanceRate = ReportRepository::attendanceRate(
             Menghapus laporan akan menghapus data terenkripsi, dokumentasi, dan metadata OG
             dari storage. Tindakan ini tidak dapat dibatalkan.
         </p>
-        <form method="POST" enctype="multipart/form-data">
+        <form method="POST" action="<?= $h($detailUrl()) ?>">
             <?= AdminAuth::csrfField() ?>
             <input type="hidden" name="id" value="<?= $h($reportId) ?>">
             <input type="hidden" name="action" value="delete">
