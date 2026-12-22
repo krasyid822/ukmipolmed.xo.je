@@ -565,7 +565,7 @@ $attendanceRate = ReportRepository::attendanceRate(
         <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 16px;">
             Pilih nama petugas dan status kehadiran langsung dari data tim. Tidak perlu mengetik ulang nama.
         </p>
-        <form method="POST" action="<?= $h($detailUrl()) ?>">
+        <form method="POST" action="<?= $h($detailUrl()) ?>" enctype="multipart/form-data">
             <?= AdminAuth::csrfField() ?>
             <input type="hidden" name="id" value="<?= $h($reportId) ?>">
             <input type="hidden" name="action" value="update">
