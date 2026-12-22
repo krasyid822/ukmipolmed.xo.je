@@ -53,7 +53,7 @@ $formError = match ((string)($_GET['error'] ?? '')) {
     <title>Formulir Pelaporan Mentoring Agama Islam</title>
     <link rel="icon" type="image/jpeg" href="public/assets/img/favicon.jpeg">
     <!-- PWA Metadata (Input Laporan) -->
-    <link rel="manifest" href="app-manifest-laporan.webmanifest">
+    <link rel="manifest" href="https://laporan-mai.krasyid822.workers.dev/pwa/manifest-laporan.webmanifest">
     <meta name="theme-color" content="#0284c7">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -306,7 +306,7 @@ $formError = match ((string)($_GET['error'] ?? '')) {
 <script src="public/assets/js/pwa-offline.js?v=2"></script>
 <script>
 if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.getRegistrations().then(regs => regs.forEach(r => r.update())).catch(() => {});
+    navigator.serviceWorker.getRegistrations().then(regs => regs.forEach(r => r.update().catch(() => {}))).catch(() => {});
 }
 document.addEventListener('DOMContentLoaded', () => {
     // 1. Inisialisasi Searchable Select untuk semua select.searchable

@@ -9,20 +9,18 @@
  * Environment Variables / Secrets di Cloudflare Worker:
  *   GAS_URL       (wajib)
  *   GAS_SECRET    (wajib)
- *   S3_PREFIX     (opsional, default: ukmipolmed/terpadu/mai/mentoring/)
- *   VIEW_BASE     (opsional, default: https://ukmipolmed.my.id/terpadu/mai/mentoring/view)
+ *   STORAGE_PREFIX (opsional, default: ukmipolmed/terpadu/mai/mentoring/)
+ *   VIEW_BASE      (opsional, default: https://ukmipolmed.my.id/terpadu/mai/mentoring/view)
  */
 
 const DEFAULTS = {
-    S3_PREFIX: "ukmipolmed/terpadu/mai/mentoring/",
+    STORAGE_PREFIX: "ukmipolmed/terpadu/mai/mentoring/",
     VIEW_BASE: "https://ukmipolmed.my.id/terpadu/mai/mentoring/view",
     APP_LAPORAN_URL: "https://ukmipolmed.my.id/terpadu/mai/mentoring/?source=pwa",
     APP_DAFTAR_URL: "https://ukmipolmed.my.id/terpadu/mai/mentoring/daftar?source=pwa",
-    BLOG_S3_PREFIX: "ukmipolmed",
+    BLOG_STORAGE_PREFIX: "ukmipolmed",
     BLOG_BASE: "https://ukmipolmed.my.id",
 };
-
-const EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
 const WORKER_SW_SCRIPT = `self.addEventListener('install', () => {
     self.skipWaiting();
@@ -173,6 +171,97 @@ async function withEdgeCache(request, ctx, ttlSeconds, negativeTtlSeconds, produ
     return response;
 }
 
+const INLINE_PWA_MANIFESTS = {
+    "manifest-daftar.webmanifest": JSON.stringify({
+        id: "mai-daftar-pwa",
+        name: "Pendaftaran Mentoring Agama Islam UKMI Polmed",
+        short_name: "Daftar MAI",
+        description: "Formulir pendaftaran peserta Mentoring Agama Islam (MAI) UKMI Politeknik Negeri Medan yang dapat diisi dan dikirim kapan saja meski sedang offline.",
+        lang: "id",
+        dir: "ltr",
+        start_url: "https://laporan-mai.krasyid822.workers.dev/pwa/daftar?source=pwa",
+        scope: "https://laporan-mai.krasyid822.workers.dev/",
+        display: "standalone",
+        display_override: ["standalone", "minimal-ui"],
+        orientation: "portrait-primary",
+        background_color: "#0f172a",
+        theme_color: "#0284c7",
+        categories: ["education", "lifestyle"],
+        prefer_related_applications: false,
+        launch_handler: { client_mode: ["navigate-existing", "auto"] },
+        icons: [
+            { src: "https://laporan-mai.krasyid822.workers.dev/pwa/icon-daftar-192x192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+            { src: "https://laporan-mai.krasyid822.workers.dev/pwa/icon-daftar-512x512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+            { src: "https://laporan-mai.krasyid822.workers.dev/pwa/icon-maskable-192x192.png", sizes: "192x192", type: "image/png", purpose: "maskable" },
+            { src: "https://laporan-mai.krasyid822.workers.dev/pwa/icon-maskable-512x512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+        ],
+        screenshots: [
+            { src: "https://laporan-mai.krasyid822.workers.dev/pwa/screenshot-mobile-1.png", sizes: "540x720", type: "image/png", form_factor: "narrow", label: "Formulir Pendaftaran Mentoring MAI" },
+            { src: "https://laporan-mai.krasyid822.workers.dev/pwa/screenshot-desktop-1.png", sizes: "1280x720", type: "image/png", form_factor: "wide", label: "Pendaftaran Mentoring Agama Islam UKMI Polmed" },
+        ],
+        shortcuts: [
+            {
+                name: "Formulir Pendaftaran",
+                short_name: "Daftar",
+                description: "Buka formulir pendaftaran peserta mentoring",
+                url: "https://laporan-mai.krasyid822.workers.dev/pwa/daftar?source=pwa",
+                icons: [{ src: "https://laporan-mai.krasyid822.workers.dev/pwa/icon-daftar-192x192.png", sizes: "192x192", type: "image/png" }],
+            },
+        ],
+    }),
+    "manifest-laporan.webmanifest": JSON.stringify({
+        id: "mai-laporan-pwa",
+        name: "Pelaporan Mentoring Agama Islam UKMI Polmed",
+        short_name: "Laporan MAI",
+        description: "Aplikasi resmi input pelaporan kegiatan dan presensi Mentoring Agama Islam (MAI) UKMI Politeknik Negeri Medan dengan dukungan kerja offline & sinkronisasi otomatis.",
+        lang: "id",
+        dir: "ltr",
+        start_url: "https://laporan-mai.krasyid822.workers.dev/pwa/laporan?source=pwa",
+        scope: "https://laporan-mai.krasyid822.workers.dev/",
+        display: "standalone",
+        display_override: ["window-controls-overlay", "standalone", "minimal-ui"],
+        orientation: "portrait-primary",
+        background_color: "#0f172a",
+        theme_color: "#0284c7",
+        categories: ["education", "productivity", "utilities"],
+        prefer_related_applications: false,
+        launch_handler: { client_mode: ["navigate-existing", "auto"] },
+        icons: [
+            { src: "https://laporan-mai.krasyid822.workers.dev/pwa/icon-72x72.png", sizes: "72x72", type: "image/png", purpose: "any" },
+            { src: "https://laporan-mai.krasyid822.workers.dev/pwa/icon-96x96.png", sizes: "96x96", type: "image/png", purpose: "any" },
+            { src: "https://laporan-mai.krasyid822.workers.dev/pwa/icon-128x128.png", sizes: "128x128", type: "image/png", purpose: "any" },
+            { src: "https://laporan-mai.krasyid822.workers.dev/pwa/icon-144x144.png", sizes: "144x144", type: "image/png", purpose: "any" },
+            { src: "https://laporan-mai.krasyid822.workers.dev/pwa/icon-152x152.png", sizes: "152x152", type: "image/png", purpose: "any" },
+            { src: "https://laporan-mai.krasyid822.workers.dev/pwa/icon-192x192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+            { src: "https://laporan-mai.krasyid822.workers.dev/pwa/icon-384x384.png", sizes: "384x384", type: "image/png", purpose: "any" },
+            { src: "https://laporan-mai.krasyid822.workers.dev/pwa/icon-512x512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+            { src: "https://laporan-mai.krasyid822.workers.dev/pwa/icon-maskable-192x192.png", sizes: "192x192", type: "image/png", purpose: "maskable" },
+            { src: "https://laporan-mai.krasyid822.workers.dev/pwa/icon-maskable-512x512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+        ],
+        screenshots: [
+            { src: "https://laporan-mai.krasyid822.workers.dev/pwa/screenshot-mobile-1.png", sizes: "540x720", type: "image/png", form_factor: "narrow", label: "Formulir Input Laporan Mentoring" },
+            { src: "https://laporan-mai.krasyid822.workers.dev/pwa/screenshot-mobile-2.png", sizes: "540x720", type: "image/png", form_factor: "narrow", label: "Presensi Kehadiran & Sinkronisasi Offline" },
+            { src: "https://laporan-mai.krasyid822.workers.dev/pwa/screenshot-desktop-1.png", sizes: "1280x720", type: "image/png", form_factor: "wide", label: "Dashboard Input Pelaporan Mentoring MAI UKMI Polmed" },
+        ],
+        shortcuts: [
+            {
+                name: "Buat Laporan Baru",
+                short_name: "Laporan Baru",
+                description: "Buka formulir input laporan mentoring",
+                url: "https://laporan-mai.krasyid822.workers.dev/pwa/laporan?source=pwa",
+                icons: [{ src: "https://laporan-mai.krasyid822.workers.dev/pwa/icon-96x96.png", sizes: "96x96", type: "image/png" }],
+            },
+            {
+                name: "Antrean Offline",
+                short_name: "Antrean",
+                description: "Lihat laporan yang menunggu sinkronisasi",
+                url: "https://laporan-mai.krasyid822.workers.dev/pwa/laporan?source=pwa#offlineQueuePanel",
+                icons: [{ src: "https://laporan-mai.krasyid822.workers.dev/pwa/icon-96x96.png", sizes: "96x96", type: "image/png" }],
+            },
+        ],
+    }),
+};
+
 export default {
     async fetch(request, env, ctx) {
         const url = new URL(request.url);
@@ -213,15 +302,33 @@ export default {
                 return buildPwaLandingResponse(url, pwaName, !isPwaAnalyzer(request, url));
             }
 
+            if (pwaName === "manifest-daftar.webmanifest" || pwaName === "manifest-laporan.webmanifest") {
+                return new Response(INLINE_PWA_MANIFESTS[pwaName], {
+                    status: 200,
+                    headers: {
+                        "Content-Type": "application/manifest+json; charset=utf-8",
+                        "Access-Control-Allow-Origin": "*",
+                        "Cache-Control": "public, max-age=3600",
+                        "X-Content-Type-Options": "nosniff",
+                    },
+                });
+            }
+
             if (!/^[A-Za-z0-9._-]+\.(webmanifest|png)$/i.test(pwaName)) {
-                return new Response("Aset PWA tidak valid", { status: 400 });
+                return new Response("Aset PWA tidak valid", {
+                    status: 400,
+                    headers: { "Access-Control-Allow-Origin": "*" },
+                });
             }
             const isManifest = pwaName.toLowerCase().endsWith(".webmanifest");
             const pwaTtl = isManifest ? 3600 : 2592000;
             return withEdgeCache(request, ctx, pwaTtl, 120, async () => {
-                const res = await s3Get(env, `pwa/${pwaName}`);
+                const res = await storageGet(env, `pwa/${pwaName}`);
                 if (!res || !res.ok) {
-                    return new Response("Aset PWA tidak ditemukan", { status: 404 });
+                    return new Response("Aset PWA tidak ditemukan", {
+                        status: 404,
+                        headers: { "Access-Control-Allow-Origin": "*" },
+                    });
                 }
                 const headers = {
                     "Content-Type": isManifest ? "application/manifest+json; charset=utf-8" : "image/png",
@@ -244,10 +351,10 @@ export default {
                 return new Response("ID Gambar tidak valid", { status: 400 });
             }
             return withEdgeCache(request, ctx, 2592000, 120, async () => {
-                let res = await s3Get(env, `dokumentasi/${imgId}.webp`);
+                let res = await storageGet(env, `dokumentasi/${imgId}.webp`);
                 let contentType = "image/webp";
                 if (!res || !res.ok) {
-                    res = await s3Get(env, `dokumentasi/${imgId}.jpg`);
+                    res = await storageGet(env, `dokumentasi/${imgId}.jpg`);
                     contentType = "image/jpeg";
                 }
                 if (!res || !res.ok) {
@@ -269,9 +376,9 @@ export default {
             });
         }
 
-        // Route gambar blog: /blog-img?key=<s3Key> atau /blog-img?slug=<slug>
+        // Route gambar blog: /blog-img?key=<storageKey> atau /blog-img?slug=<slug>
         if (url.pathname === "/blog-img") {
-            const blogPrefix = String(env.BLOG_S3_PREFIX || DEFAULTS.BLOG_S3_PREFIX).replace(/^\/+|\/+$/g, "");
+            const blogPrefix = String(env.BLOG_STORAGE_PREFIX || env.BLOG_S3_PREFIX || DEFAULTS.BLOG_STORAGE_PREFIX).replace(/^\/+|\/+$/g, "");
             let imgKey = url.searchParams.get("key") || "";
             if (imgKey !== "") {
                 const mime = isAllowedBlogImageKey(imgKey, blogPrefix);
@@ -279,7 +386,7 @@ export default {
                     return new Response("Kunci gambar tidak valid", { status: 400 });
                 }
                 return withEdgeCache(request, ctx, 2592000, 120, async () => {
-                    const res = await s3GetRaw(env, imgKey);
+                    const res = await gasGetRaw(env, imgKey);
                     if (!res || !res.ok) {
                         return new Response("Gambar tidak ditemukan", { status: 404 });
                     }
@@ -310,7 +417,7 @@ export default {
                 if (extractedKey) {
                     const mime = isAllowedBlogImageKey(extractedKey, blogPrefix);
                     if (mime) {
-                        const res = await s3GetRaw(env, extractedKey);
+                        const res = await gasGetRaw(env, extractedKey);
                         if (res && res.ok) {
                             const headers = {
                                 "Content-Type": mime,
@@ -450,7 +557,7 @@ export default {
             let description = fallbackDescription;
 
             try {
-                const metaRes = await s3Get(env, `og_meta/${reportId}.json`);
+                const metaRes = await storageGet(env, `og_meta/${reportId}.json`);
                 if (metaRes && metaRes.ok) {
                     const meta = await metaRes.json();
                     if (meta && typeof meta.title === "string" && meta.title !== "") {
@@ -477,10 +584,10 @@ export default {
     },
 };
 
-async function s3Get(env, relativeKey) {
-    const prefix = String(env.S3_PREFIX || DEFAULTS.S3_PREFIX).replace(/^\/+|\/+$/g, "");
+async function storageGet(env, relativeKey) {
+    const prefix = String(env.STORAGE_PREFIX || env.S3_PREFIX || DEFAULTS.STORAGE_PREFIX).replace(/^\/+|\/+$/g, "");
     const fullKey = (prefix ? `${prefix}/` : "") + relativeKey.replace(/^\/+/, "");
-    return s3GetRaw(env, fullKey);
+    return gasGetRaw(env, fullKey);
 }
 
 async function gasGetRaw(env, cleanKey) {
@@ -531,29 +638,8 @@ async function gasGetRaw(env, cleanKey) {
     });
 }
 
-async function s3GetRaw(env, fullKey) {
-    const cleanKey = String(fullKey || "").replace(/^\/+/, "");
-    return gasGetRaw(env, cleanKey);
-}
-
 function encodeUtf8(str) {
     return new TextEncoder().encode(str);
-}
-
-async function sha256Hex(str) {
-    const digest = await crypto.subtle.digest("SHA-256", encodeUtf8(str));
-    return toHex(digest);
-}
-
-async function hmacSha256(keyBytes, message) {
-    const cryptoKey = await crypto.subtle.importKey(
-        "raw",
-        keyBytes,
-        { name: "HMAC", hash: "SHA-256" },
-        false,
-        ["sign"]
-    );
-    return crypto.subtle.sign("HMAC", cryptoKey, encodeUtf8(message));
 }
 
 function toHex(buffer) {
@@ -594,7 +680,7 @@ function escapeHtml(str) {
 
 async function findBlogPost(env, blogPrefix, slug, ctx) {
     try {
-        const postRes = await s3GetRaw(env, `${blogPrefix}/data_json/posts/${await sha1Hex(slug)}.json`);
+        const postRes = await gasGetRaw(env, `${blogPrefix}/data_json/posts/${await sha1Hex(slug)}.json`);
         if (postRes && postRes.ok) {
             const post = await postRes.json();
             if (post && typeof post === "object") {
@@ -610,7 +696,7 @@ async function findBlogPost(env, blogPrefix, slug, ctx) {
         const synthReq = new Request(`https://cache.internal/${blogPrefix}/data/data.json`, { method: "GET" });
         let dataRes = cache ? await cache.match(synthReq) : null;
         if (!dataRes) {
-            dataRes = await s3GetRaw(env, `${blogPrefix}/data/data.json`);
+            dataRes = await gasGetRaw(env, `${blogPrefix}/data/data.json`);
             if (dataRes && dataRes.ok && cache) {
                 const toCache = new Response(dataRes.clone().body, {
                     status: 200,
@@ -675,7 +761,7 @@ function extractFotoKey(imageStr) {
 function isAllowedBlogImageKey(key, blogPrefix) {
     const k = String(key || "");
     if (!k || k.includes("..")) return null;
-    const prefix = String(blogPrefix || DEFAULTS.BLOG_S3_PREFIX).replace(/^\/+|\/+$/g, "");
+    const prefix = String(blogPrefix || DEFAULTS.BLOG_STORAGE_PREFIX).replace(/^\/+|\/+$/g, "");
     const allowed = [`${prefix}/uploads/`, `${prefix}/assets/`];
     if (!allowed.some((p) => k.startsWith(p))) return null;
     const match = k.match(/\.([a-z0-9]+)$/i);
