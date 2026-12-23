@@ -673,7 +673,7 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
     <title>Kelola Data Master Mentoring MAI</title>
     <link rel="icon" type="image/jpeg" href="../public/assets/img/favicon.jpeg">
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="<?= htmlspecialchars(mentoring_base_path(dirname(__DIR__))) ?>public/assets/css/style.css?v=22">
+    <link rel="stylesheet" href="<?= htmlspecialchars(mentoring_base_path(dirname(__DIR__))) ?>public/assets/css/style.css?v=23">
     <style>
         .tabs { display: flex; gap: 8px; margin-bottom: 20px; border-bottom: 1px solid var(--card-border); padding-bottom: 12px; overflow-x: auto; -webkit-overflow-scrolling: touch; flex-wrap: nowrap; scrollbar-width: thin; }
         .tab-btn { background: none; border: none; color: var(--text-muted); font-size: 1rem; font-weight: 600; padding: 8px 16px; border-radius: 8px; cursor: pointer; white-space: nowrap; flex: 0 0 auto; }
@@ -3290,7 +3290,7 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
     </div>
 </div>
 
-<script src="<?= htmlspecialchars($appBase) ?>public/assets/js/searchable-select.js"></script>
+<script src="<?= htmlspecialchars($appBase) ?>public/assets/js/searchable-select.js?v=7"></script>
 <script src="<?= htmlspecialchars($appBase) ?>public/assets/js/modal.js?v=6"></script>
 <script>
 const BOT_API_SAVE_URL = <?= json_encode($appBase . 'api?action=bot_save_api') ?>;

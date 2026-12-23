@@ -97,7 +97,7 @@ $h = static fn($v): string => htmlspecialchars((string)$v, ENT_QUOTES);
     <title>Minggu Ujian (Masa Tangguh) — Mentoring MAI</title>
     <link rel="icon" type="image/jpeg" href="../public/assets/img/favicon.jpeg">
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/style.css?v=14">
+    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/style.css?v=23">
     <style>
         .exam-rows { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
         .exam-row {

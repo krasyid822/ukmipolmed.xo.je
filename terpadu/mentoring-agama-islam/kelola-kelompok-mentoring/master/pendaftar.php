@@ -355,7 +355,7 @@ $err = match ((string)($_GET['error'] ?? '')) {
     <title>Kelola Pendaftar: <?= $h($reg['nama_lengkap'] ?? '-') ?> — Data Master Mentoring</title>
     <link rel="icon" type="image/jpeg" href="../public/assets/img/favicon.jpeg">
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/style.css">
+    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/style.css?v=23">
     <style>
         .summary-grid {
             display: grid;
@@ -826,7 +826,7 @@ $err = match ((string)($_GET['error'] ?? '')) {
     <?php endif; ?>
 </div>
 
-<script src="<?= $h($appBase) ?>public/assets/js/searchable-select.js"></script>
+<script src="<?= $h($appBase) ?>public/assets/js/searchable-select.js?v=7"></script>
 <script src="<?= $h($appBase) ?>public/assets/js/modal.js?v=6"></script>
 <script src="<?= htmlspecialchars($appBase) ?>public/assets/js/master-form-utils.js"></script>
 <script>

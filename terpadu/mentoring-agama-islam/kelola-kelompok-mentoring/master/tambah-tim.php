@@ -129,7 +129,7 @@ $formError = mentoring_form_error();
     <title>Tambah Tim — Kelola Data Master Mentoring</title>
     <link rel="icon" type="image/jpeg" href="../public/assets/img/favicon.jpeg">
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="<?= htmlspecialchars($appBase) ?>public/assets/css/style.css?v=21">
+    <link rel="stylesheet" href="<?= htmlspecialchars($appBase) ?>public/assets/css/style.css?v=23">
 </head>
 <body>
 <?php mentoring_loading_overlay(); ?>
@@ -239,7 +239,7 @@ $formError = mentoring_form_error();
     </div>
 </div>
 
-<script src="<?= htmlspecialchars($appBase) ?>public/assets/js/searchable-select.js"></script>
+<script src="<?= htmlspecialchars($appBase) ?>public/assets/js/searchable-select.js?v=7"></script>
 <script src="<?= htmlspecialchars($appBase) ?>public/assets/js/master-draft.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
@@ -255,6 +255,6 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 });
 </script>
-<script src="<?= htmlspecialchars($appBase) ?>public/assets/js/profile-photo.js?v=8"></script>
+<script src="<?= htmlspecialchars($appBase) ?>public/assets/js/profile-photo.js?v=9"></script>
 </body>
 </html>

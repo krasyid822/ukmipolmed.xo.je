@@ -10,7 +10,8 @@ if (!defined('UKMI_LOADING_OVERLAY')) {
 	$statusCheckUrl = (string) ($cfg['statusCheckUrl'] ?? '');
 	$cssHref = (string) ($cfg['cssHref'] ?? '/components/loading-overlay.css');
 	if (strpos($cssHref, '?') === false) {
-		$cssHref .= '?v=6';
+		$loVer = (int) @filemtime(__DIR__ . '/loading-overlay.css');
+		$cssHref .= '?v=' . ($loVer > 0 ? $loVer : 7);
 	}
 	?>
 <script>try{var _t=localStorage.getItem('ukmi-theme');if(_t==='light'||_t==='dark')document.documentElement.setAttribute('data-theme',_t);}catch(e){}</script>

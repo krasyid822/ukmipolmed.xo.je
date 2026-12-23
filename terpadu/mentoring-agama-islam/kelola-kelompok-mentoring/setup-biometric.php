@@ -48,8 +48,8 @@ $h = static fn($value): string => htmlspecialchars((string)$value, ENT_QUOTES);
     <title>Pendaftaran Biometrik — <?= $h($entity['entity_name']) ?></title>
     <link rel="icon" type="image/jpeg" href="<?= $h($appBase) ?>public/assets/img/favicon.jpeg">
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/style.css?v=9">
-    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/biometric.css?v=10">
+    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/style.css?v=23">
+    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/biometric.css?v=11">
     <style>
         .webauthn-btn { width: 100%; padding: 14px; border-radius: 10px; border: 2px dashed #334155; background: #0b1120; color: #cbd5e1; font-size: 0.9rem; font-weight: 600; font-family: inherit; cursor: pointer; margin-bottom: 10px; transition: all 0.2s; }
         .webauthn-btn:not(:disabled):hover { border-color: #38bdf8; color: #38bdf8; background: rgba(56, 189, 248, 0.08); }

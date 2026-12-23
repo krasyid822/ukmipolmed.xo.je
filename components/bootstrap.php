@@ -651,6 +651,7 @@ if ($csrfOk && isset($_POST['user'], $_POST['key'])) {
 		}
 	}
 	appendLog($config, $configPath, 'login-fail', $maxLogs, $archiveLimitDays);
+	ukmi_audit_notify('login-failed', ['user' => $user], 300);
 	$error = 'User atau key salah.';
 	}
 }

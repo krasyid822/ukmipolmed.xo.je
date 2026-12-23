@@ -21,7 +21,7 @@ $h = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Panduan Ambil ID Grup WhatsApp — Mentoring MAI</title>
-    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/style.css">
+    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/style.css?v=23">
     <style>
         .guide-container { max-width: 820px; margin: 0 auto; padding: 24px 16px 48px; }
         .guide-header { margin-bottom: 20px; }

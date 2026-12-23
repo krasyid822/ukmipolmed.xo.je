@@ -432,8 +432,8 @@ if (!in_array($selectedGender, ['Laki-laki', 'Perempuan'], true)) {
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/style.css?v=21">
-    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/pwa.css?v=2">
+    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/style.css?v=23">
+    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/pwa.css?v=4">
     <style>
         .req-badge {
             display: inline-block;
@@ -985,8 +985,8 @@ if (!in_array($selectedGender, ['Laki-laki', 'Perempuan'], true)) {
     <?php endif; ?>
 </div>
 
-<script src="<?= $h($appBase) ?>public/assets/js/searchable-select.js"></script>
-<script src="<?= $h($appBase) ?>public/assets/js/profile-photo.js?v=8"></script>
+<script src="<?= $h($appBase) ?>public/assets/js/searchable-select.js?v=7"></script>
+<script src="<?= $h($appBase) ?>public/assets/js/profile-photo.js?v=9"></script>
 <script src="<?= $h($appBase) ?>public/assets/js/modal.js?v=7"></script>
 <?php if ($duplicateOffer !== null): ?>
 <script>

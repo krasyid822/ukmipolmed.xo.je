@@ -22,8 +22,8 @@ session_start();
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="public/assets/css/style.css?v=22">
-    <link rel="stylesheet" href="public/assets/css/biometric.css?v=10">
+    <link rel="stylesheet" href="public/assets/css/style.css?v=23">
+    <link rel="stylesheet" href="public/assets/css/biometric.css?v=11">
     <style>
         .waiting-topbar {
             display: flex;
@@ -339,7 +339,7 @@ session_start();
     </div>
 </div>
 
-<script src="public/assets/js/searchable-select.js?v=5"></script>
+<script src="public/assets/js/searchable-select.js?v=7"></script>
 <script src="public/assets/js/modal.js?v=6"></script>
 <script src="public/assets/js/biometric.js?v=20261212-1"></script>
 <script src="public/assets/js/biometric-gate.js?v=1"></script>

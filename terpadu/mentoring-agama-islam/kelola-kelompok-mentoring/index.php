@@ -66,9 +66,9 @@ $formError = match ((string)($_GET['error'] ?? '')) {
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="public/assets/css/style.css?v=20">
-    <link rel="stylesheet" href="public/assets/css/biometric.css?v=10">
-    <link rel="stylesheet" href="public/assets/css/pwa.css?v=3">
+    <link rel="stylesheet" href="public/assets/css/style.css?v=23">
+    <link rel="stylesheet" href="public/assets/css/biometric.css?v=11">
+    <link rel="stylesheet" href="public/assets/css/pwa.css?v=4">
     <style>
         .catatan-link-banner { background: rgba(2, 132, 199, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); color: #bae6fd; padding: 10px 12px; border-radius: 8px; font-size: 0.82rem; margin-bottom: 10px; line-height: 1.5; }
         [data-theme="light"] .catatan-link-banner { background: rgba(2, 132, 199, 0.08); border-color: rgba(2, 132, 199, 0.35); color: #075985; }
@@ -356,8 +356,8 @@ $formError = match ((string)($_GET['error'] ?? '')) {
     </div>
 </div>
 
-<script src="public/assets/js/searchable-select.js?v=5"></script>
-<script src="public/assets/js/image-compressor.js?v=29"></script>
+<script src="public/assets/js/searchable-select.js?v=7"></script>
+<script src="public/assets/js/image-compressor.js?v=30"></script>
 <script src="public/assets/js/modal.js?v=7"></script>
 <script src="public/assets/js/biometric.js?v=20261122-1"></script>
 <script src="public/assets/js/pwa-offline.js?v=3"></script>

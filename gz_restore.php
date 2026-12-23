@@ -47,7 +47,10 @@ function verify_and_consume_otp_key(): bool
     return false;
 }
 
-if (!verify_and_consume_otp_key() && !maintenance_authorized()) {
+if (!verify_and_consume_otp_key()) {
+    if (function_exists('ukmi_audit_notify')) {
+        ukmi_audit_notify('gz-restore-denied', ['uri' => (string) ($_SERVER['REQUEST_URI'] ?? '')], 300);
+    }
     if (function_exists('ukmi_is_browser_document_request') && ukmi_is_browser_document_request()) {
         header('Content-Type: text/html; charset=utf-8');
         ukmi_respond_error(403, false, [
@@ -123,6 +126,9 @@ if ($bundleName !== '') {
         $out[] = 'OK ' . $rel . ' = ' . $m;
     }
     @unlink($bundlePath);
+    if (function_exists('ukmi_audit_notify')) {
+        ukmi_audit_notify('gz-restore-executed', ['mode' => 'bundle', 'count' => count($out)]);
+    }
     echo implode("\n", $out);
     exit;
 }
@@ -182,5 +188,8 @@ foreach ($targets as $rel) {
     }
     @unlink($gz);
     $out[] = 'OK ' . $rel . ' = ' . $m;
+}
+if (!empty($out) && function_exists('ukmi_audit_notify')) {
+    ukmi_audit_notify('gz-restore-executed', ['mode' => 'targets', 'count' => count($out)]);
 }
 echo implode("\n", $out);

@@ -3,7 +3,7 @@
  * Mendukung Offline-First App Shell, Caching API Read, Background Sync, Periodic Sync, dan Push.
  */
 
-const CACHE_VERSION = 'mai-pwa-v20261223-32';
+const CACHE_VERSION = 'mai-pwa-v20261223-33';
 const APP_SHELL_CACHE = `app-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `runtime-${CACHE_VERSION}`;
 const API_CACHE = `api-${CACHE_VERSION}`;
@@ -28,15 +28,19 @@ const APP_SHELL_URLS = [
     './public/assets/css/style.css?v=20',
     './public/assets/css/style.css?v=21',
     './public/assets/css/style.css?v=22',
+    './public/assets/css/style.css?v=23',
     './public/assets/css/biometric.css',
     './public/assets/css/biometric.css?v=6',
     './public/assets/css/biometric.css?v=10',
+    './public/assets/css/biometric.css?v=11',
     './public/assets/css/pwa.css',
     './public/assets/css/pwa.css?v=1',
     './public/assets/css/pwa.css?v=2',
     './public/assets/css/pwa.css?v=3',
+    './public/assets/css/pwa.css?v=4',
     './public/assets/js/searchable-select.js',
     './public/assets/js/searchable-select.js?v=6',
+    './public/assets/js/searchable-select.js?v=7',
     './public/assets/js/searchable-select.js?v=4',
     './public/assets/js/image-compressor.js',
     './public/assets/js/image-compressor.js?v=5',
@@ -64,6 +68,7 @@ const APP_SHELL_URLS = [
     './public/assets/js/image-compressor.js?v=27',
     './public/assets/js/image-compressor.js?v=28',
     './public/assets/js/image-compressor.js?v=29',
+    './public/assets/js/image-compressor.js?v=30',
     './public/assets/js/profile-photo.js',
     './public/assets/js/profile-photo.js?v=2',
     './public/assets/js/profile-photo.js?v=3',
@@ -72,6 +77,7 @@ const APP_SHELL_URLS = [
     './public/assets/js/profile-photo.js?v=6',
     './public/assets/js/profile-photo.js?v=7',
     './public/assets/js/profile-photo.js?v=8',
+    './public/assets/js/profile-photo.js?v=9',
     './public/assets/js/modal.js',
     './public/assets/js/modal.js?v=6',
     './public/assets/js/modal.js?v=7',

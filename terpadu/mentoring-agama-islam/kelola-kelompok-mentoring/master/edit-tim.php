@@ -126,7 +126,7 @@ $mentorIds = array_column($filteredMaster['mentors'] ?? [], 'nama_lengkap', 'id'
     <title>Ubah Tim — Kelola Data Master Mentoring</title>
     <link rel="icon" type="image/jpeg" href="../public/assets/img/favicon.jpeg">
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/style.css?v=12">
+    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/style.css?v=23">
 </head>
 <body>
 <?php mentoring_loading_overlay(); ?>
@@ -193,7 +193,7 @@ $mentorIds = array_column($filteredMaster['mentors'] ?? [], 'nama_lengkap', 'id'
     </div>
 </div>
 
-<script src="<?= $h($appBase) ?>public/assets/js/searchable-select.js"></script>
+<script src="<?= $h($appBase) ?>public/assets/js/searchable-select.js?v=7"></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('select.form-control').forEach(el => {

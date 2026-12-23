@@ -471,7 +471,7 @@ if ($record !== null) {
     <title><?= $isSingle ? 'Pengaturan ' . $h($focusName !== '' ? $focusName : $focusId) : 'Pengaturan Data ' . $h($cfg['label']) ?> — Kelola Data Master Mentoring</title>
     <link rel="icon" type="image/jpeg" href="../public/assets/img/favicon.jpeg">
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/style.css?v=22">
+    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/style.css?v=23">
     <style>
         .settings-head {
             display: flex;
@@ -1363,10 +1363,10 @@ function copyLink(btn) {
 }
 </script>
 <?php if ($isSingle): ?>
-<script src="<?= $h($appBase) ?>public/assets/js/profile-photo.js?v=8"></script>
+<script src="<?= $h($appBase) ?>public/assets/js/profile-photo.js?v=9"></script>
 <?php endif; ?>
 
-<script src="<?= $h($appBase) ?>public/assets/js/searchable-select.js?v=6"></script>
+<script src="<?= $h($appBase) ?>public/assets/js/searchable-select.js?v=7"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
     document.querySelectorAll('select[data-searchable]').forEach(function (sel) {

@@ -188,6 +188,30 @@ if (!function_exists('ukmi_rate_limit')) {
 		$ip = ukmi_client_ip();
 		$file = seo_cache_path('rate-' . $cleanBucket . '-' . sha1($ip) . '.json');
 		$now = time();
+		if (!is_file($file)) {
+			$cacheDir = dirname($file);
+			$rateFiles = glob($cacheDir . '/rate-*.json') ?: [];
+			$maxFiles = 300;
+			if (count($rateFiles) >= $maxFiles) {
+				$expireBefore = $now - max($windowSeconds, 900);
+				$remaining = [];
+				foreach ($rateFiles as $rf) {
+					$mt = (int) @filemtime($rf);
+					if ($mt > 0 && $mt < $expireBefore) {
+						@unlink($rf);
+					} else {
+						$remaining[$rf] = $mt;
+					}
+				}
+				if (count($remaining) >= $maxFiles) {
+					asort($remaining);
+					$toDelete = count($remaining) - ($maxFiles - 1);
+					foreach (array_slice(array_keys($remaining), 0, $toDelete) as $oldRf) {
+						@unlink($oldRf);
+					}
+				}
+			}
+		}
 		$fh = @fopen($file, 'c+');
 		if (!$fh) {
 			return false;
@@ -308,7 +332,15 @@ if (!function_exists('ukmi_audit_notify')) {
 			$host,
 			$logMeta !== [] ? (' ' . implode(' ', $logMeta)) : ''
 		);
-		@file_put_contents($logDir . '/security-audit.log', $logLine, FILE_APPEND | LOCK_EX);
+		$auditLogFile = $logDir . '/security-audit.log';
+		if (is_file($auditLogFile) && (int) @filesize($auditLogFile) > 524288) {
+			$existingLines = @file($auditLogFile, FILE_IGNORE_NEW_LINES);
+			if (is_array($existingLines)) {
+				$kept = array_slice($existingLines, -200);
+				@file_put_contents($auditLogFile, implode("\n", $kept) . "\n", LOCK_EX);
+			}
+		}
+		@file_put_contents($auditLogFile, $logLine, FILE_APPEND | LOCK_EX);
 
 		$cfg = null;
 		if (function_exists('storage_config')) {

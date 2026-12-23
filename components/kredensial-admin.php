@@ -3,10 +3,13 @@ if (($adminComponentMode ?? '') === 'handle') {
 	if ($loggedIn && isset($_POST['unlock_credential_code'])) {
 		$code = trim((string) $_POST['unlock_credential_code']);
 		if (ukmi_verify_admin_key((string) ($config['key'] ?? ''), $code)) {
+			session_regenerate_id(true);
 			$credentialUnlocked = true;
 			$_SESSION['credential_unlocked'] = true;
+			ukmi_audit_notify('high-access-unlocked', ['scope' => 'credential']);
 			$message = 'Mode akses tinggi aktif untuk kredensial admin.';
 		} else {
+			ukmi_audit_notify('high-access-failed', ['scope' => 'credential'], 300);
 			$error = 'Key admin saat ini salah.';
 		}
 	}

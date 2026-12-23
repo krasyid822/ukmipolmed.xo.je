@@ -180,7 +180,7 @@ $h = static fn($value): string => htmlspecialchars((string)$value, ENT_QUOTES);
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="public/assets/css/style.css?v=14">
+    <link rel="stylesheet" href="public/assets/css/style.css?v=23">
     <style>
         .cal-container { max-width: 1180px; }
         .cal-controls {

@@ -136,7 +136,7 @@ $h = static fn($value): string => htmlspecialchars((string)$value, ENT_QUOTES);
     <title>Rekap Laporan per Tim — Mentoring MAI</title>
     <link rel="icon" type="image/jpeg" href="../public/assets/img/favicon.jpeg">
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/style.css">
+    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/style.css?v=23">
     <style>
         .laporan-filter {
             display: flex;
@@ -389,7 +389,7 @@ $h = static fn($value): string => htmlspecialchars((string)$value, ENT_QUOTES);
     </div>
 </div>
 
-<script src="<?= $h($appBase) ?>public/assets/js/searchable-select.js"></script>
+<script src="<?= $h($appBase) ?>public/assets/js/searchable-select.js?v=7"></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
     const form = document.getElementById('rekap-filter-form');
