@@ -151,7 +151,14 @@ table{width:100%;border-collapse:collapse;margin:16px 0;font-size:.9rem;}
 td,th{padding:8px;border-bottom:1px solid #334155;text-align:left;}
 button{background:#0284c7;color:#fff;border:0;border-radius:8px;padding:10px 18px;font-weight:600;cursor:pointer;}
 button:disabled{opacity:.5;cursor:default;}
+.controls{display:flex;align-items:center;gap:12px;flex-wrap:wrap;}
+.mode-toggle{display:inline-flex;border:1px solid #334155;border-radius:8px;overflow:hidden;}
+.mode-toggle button{background:transparent;color:#cbd5e1;border-radius:0;padding:8px 14px;font-weight:600;font-size:.85rem;}
+.mode-toggle button.active{background:#0284c7;color:#fff;}
 .ok{color:#34d399;font-weight:700;} .err{color:#fca5a5;font-weight:700;}
+[data-theme="light"] .mode-toggle{border-color:rgba(15,23,42,.18);}
+[data-theme="light"] .mode-toggle button{color:#334155;background:transparent;}
+[data-theme="light"] .mode-toggle button.active{background:#0369a1;color:#fff;}
 [data-theme="light"] body{background:#f1f5f9;color:#0f172a;}
 [data-theme="light"] .card{background:#ffffff;border-color:rgba(15,23,42,.14);box-shadow:0 4px 18px rgba(15,23,42,.06);}
 [data-theme="light"] td,[data-theme="light"] th{border-bottom-color:rgba(15,23,42,.12);}
@@ -167,11 +174,11 @@ button:disabled{opacity:.5;cursor:default;}
     <h2>Buat Ulang Thumbnail Video</h2>
     <p>Ditemukan <b><?= count($videos) ?></b> laporan video. Proses berjalan di browser Anda; biarkan halaman tetap terbuka.</p>
     <table>
-        <thead><tr><th>Tim</th><th>Tanggal</th><th>Thumbnail</th><th>Status</th></tr></thead>
+        <thead><tr><th>ID Laporan</th><th>Tanggal</th><th>Thumbnail</th><th>Status</th></tr></thead>
         <tbody id="rows">
         <?php foreach ($videos as $v): ?>
-            <tr data-id="<?= $h($v['id']) ?>" data-src="<?= $h($v['src']) ?>">
-                <td><?= $h($v['nama_tim']) ?></td>
+            <tr data-id="<?= $h($v['id']) ?>" data-src="<?= $h($v['src']) ?>" data-modern="<?= $v['is_modern'] ? '1' : '0' ?>" data-ext="<?= $h($v['ext']) ?>">
+                <td><a href="<?= $h($appBase . 'view?id=' . rawurlencode($v['id'])) ?>" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline;"><?= $h($v['id']) ?></a></td>
                 <td><?= $h($v['tanggal']) ?></td>
                 <td><?= $v['poster'] === '' ? 'Belum ada' : $h($v['ext']) ?></td>
                 <td class="st"><?= $v['is_modern'] ? 'Lewati (sudah ' . $h($v['ext']) . ')' : 'Menunggu' ?></td>
@@ -179,13 +186,42 @@ button:disabled{opacity:.5;cursor:default;}
         <?php endforeach; ?>
         </tbody>
     </table>
-    <button type="button" id="btnRun" <?= $videos === [] ? 'disabled' : '' ?>>Mulai Proses</button>
+    <div class="controls">
+        <button type="button" id="btnRun" <?= $videos === [] ? 'disabled' : '' ?>>Mulai Proses</button>
+        <div class="mode-toggle" role="group" aria-label="Filter tampilan tabel">
+            <button type="button" class="mode-btn active" data-mode="unprocessed" aria-pressed="true">Unprocessed</button>
+            <button type="button" class="mode-btn" data-mode="all" aria-pressed="false">All</button>
+        </div>
+    </div>
 </div>
 <script>
 (function () {
     var endpoint = <?= json_encode($endpoint) ?>;
     var csrf = <?= json_encode($csrf) ?>;
     var btn = document.getElementById('btnRun');
+    var modeBtns = document.querySelectorAll('.mode-btn');
+    var mode = 'unprocessed';
+
+    function applyFilter() {
+        var rows = document.querySelectorAll('#rows tr');
+        for (var i = 0; i < rows.length; i++) {
+            var tr = rows[i];
+            tr.style.display = (mode === 'unprocessed' && tr.dataset.modern === '1') ? 'none' : '';
+        }
+    }
+
+    for (var m = 0; m < modeBtns.length; m++) {
+        modeBtns[m].addEventListener('click', function () {
+            mode = this.dataset.mode;
+            for (var j = 0; j < modeBtns.length; j++) {
+                var active = modeBtns[j] === this;
+                modeBtns[j].classList.toggle('active', active);
+                modeBtns[j].setAttribute('aria-pressed', active ? 'true' : 'false');
+            }
+            applyFilter();
+        });
+    }
+    applyFilter();
 
     function encodeCanvas(cv) {
         var jpg = cv.toDataURL('image/jpeg', 0.8);
@@ -223,29 +259,58 @@ button:disabled{opacity:.5;cursor:default;}
         });
     }
     async function grab(src) {
+        var r = await fetch(src, { credentials: 'same-origin' });
+        if (!r.ok) throw new Error('Gagal unduh video (HTTP ' + r.status + ')');
+        var blob = await r.blob();
+        var blobUrl = URL.createObjectURL(blob);
         var v = document.createElement('video');
         v.muted = true; v.playsInline = true; v.preload = 'auto';
         v.style.cssText = 'position:fixed;left:0;top:0;width:320px;height:180px;opacity:.01;pointer-events:none;z-index:-1;';
-        v.src = src;
+        v.src = blobUrl;
         document.body.appendChild(v);
         try {
-            await once(v, 'loadedmetadata', 15000);
-            if (!v.duration || !isFinite(v.duration)) throw new Error('Metadata video gagal dibaca');
+            await new Promise(function (resolve, reject) {
+                var done = false;
+                var timer = setTimeout(function () {
+                    if (done) return;
+                    done = true;
+                    resolve();
+                }, 20000);
+                var ok = function () {
+                    if (done) return;
+                    done = true;
+                    clearTimeout(timer);
+                    resolve();
+                };
+                var fail = function () {
+                    if (done) return;
+                    done = true;
+                    clearTimeout(timer);
+                    reject(new Error(v.error ? 'Video tidak dapat diputar (kode ' + v.error.code + ')' : 'Video gagal dimuat'));
+                };
+                v.addEventListener('loadeddata', ok, { once: true });
+                v.addEventListener('loadedmetadata', ok, { once: true });
+                v.addEventListener('error', fail, { once: true });
+            });
+            if (!(v.videoWidth > 0 && v.videoHeight > 0)) throw new Error('Metadata video gagal dibaca');
             var w = v.videoWidth || 640, h = v.videoHeight || 360;
             if (w > 960) { h = Math.round(h * 960 / w); w = 960; }
             var cv = document.createElement('canvas');
             cv.width = w; cv.height = h;
             var ctx = cv.getContext('2d', { willReadFrequently: true });
             var best = -1, bestRes = null;
-            var fr = [0.1, 0.25, 0.4, 0.55, 0.7, 0.85];
-            for (var i = 0; i < fr.length; i++) {
+            var hasFiniteDuration = v.duration && isFinite(v.duration) && v.duration > 0;
+            var targets = hasFiniteDuration
+                ? [0.1, 0.25, 0.4, 0.55, 0.7, 0.85].map(function (f) { return Math.max(v.duration * f, 0.1); })
+                : [0.5, 1.5, 3];
+            for (var i = 0; i < targets.length; i++) {
                 var seek = once(v, 'seeked', 3000);
-                v.currentTime = Math.max(v.duration * fr[i], 0.1);
+                try { v.currentTime = targets[i]; } catch (e) {}
                 await seek;
                 try { await v.play(); } catch (e) {}
-                await new Promise(function (r) {
-                    if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(function () { r(); });
-                    setTimeout(r, 400);
+                await new Promise(function (res) {
+                    if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(function () { res(); });
+                    setTimeout(res, 400);
                 });
                 v.pause();
                 ctx.drawImage(v, 0, 0, w, h);
@@ -253,41 +318,52 @@ button:disabled{opacity:.5;cursor:default;}
                 if (b > best) { best = b; bestRes = encodeCanvas(cv); }
                 if (b >= 25) break;
             }
+            if (!bestRes) {
+                ctx.drawImage(v, 0, 0, w, h);
+                bestRes = encodeCanvas(cv);
+            }
             return bestRes;
         } finally {
             v.remove();
+            URL.revokeObjectURL(blobUrl);
         }
     }
 
     btn.addEventListener('click', async function () {
         btn.disabled = true;
-        var rows = document.querySelectorAll('#rows tr');
-        for (var i = 0; i < rows.length; i++) {
-            var tr = rows[i], st = tr.querySelector('.st');
-            if (st.textContent.indexOf('Lewati') === 0 || st.textContent.indexOf('Selesai') === 0) continue;
-            st.textContent = 'Memproses...';
-            try {
-                var res = await grab(tr.dataset.src);
-                var fd = new FormData();
-                fd.append('id', tr.dataset.id);
-                fd.append('_csrf', csrf);
-                if (res.primary) fd.append('poster', res.primary);
-                fd.append('poster_jpg', res.jpg);
-                var resp = await fetch(endpoint, { method: 'POST', body: fd, credentials: 'same-origin' });
-                var txt = await resp.text();
-                var data;
-                try { data = JSON.parse(txt); } catch (pe) {
-                    throw new Error('HTTP ' + resp.status + ' (server timeout/error); klik Mulai Proses lagi untuk melanjutkan');
+        try {
+            var rows = document.querySelectorAll('#rows tr');
+            for (var i = 0; i < rows.length; i++) {
+                var tr = rows[i], st = tr.querySelector('.st');
+                if (tr.dataset.modern === '1' || tr.dataset.done === '1') continue;
+                st.textContent = 'Memproses...';
+                try {
+                    var res = await grab(tr.dataset.src);
+                    var fd = new FormData();
+                    fd.append('id', tr.dataset.id);
+                    fd.append('_csrf', csrf);
+                    if (res.primary) fd.append('poster', res.primary);
+                    fd.append('poster_jpg', res.jpg);
+                    var resp = await fetch(endpoint, { method: 'POST', body: fd, credentials: 'same-origin' });
+                    var txt = await resp.text();
+                    var data;
+                    try { data = JSON.parse(txt); } catch (pe) {
+                        throw new Error('HTTP ' + resp.status + ' (server timeout/error); klik Mulai Proses lagi untuk melanjutkan');
+                    }
+                    if (!data.ok) throw new Error(data.error || 'Gagal');
+                    tr.dataset.done = '1';
+                    tr.dataset.modern = (data.format === 'avif' || data.format === 'webp') ? '1' : '0';
+                    tr.dataset.ext = data.format.toUpperCase();
+                    st.className = 'st ok';
+                    st.textContent = 'Selesai (' + data.format.toUpperCase() + ')';
+                } catch (e) {
+                    st.className = 'st err';
+                    st.textContent = 'Gagal: ' + e.message;
                 }
-                if (!data.ok) throw new Error(data.error || 'Gagal');
-                st.className = 'st ok';
-                st.textContent = 'Selesai (' + data.format.toUpperCase() + ')';
-            } catch (e) {
-                st.className = 'st err';
-                st.textContent = 'Gagal: ' + e.message;
             }
+        } finally {
+            btn.disabled = false;
         }
-        btn.disabled = false;
     });
 })();
 </script>
