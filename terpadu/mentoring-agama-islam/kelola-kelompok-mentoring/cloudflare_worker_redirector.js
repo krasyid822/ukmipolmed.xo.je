@@ -699,11 +699,9 @@ async function storageGet(env, relativeKey, ctx) {
     const fullKey = (prefix ? `${prefix}/` : "") + rel;
     const isCacheableInKv = rel.startsWith("og_meta/") || rel.startsWith("dokumentasi/");
 
-    if (isCacheableInKv) {
+    if (isCacheableInKv && env && env.OG_KV) {
         const cached = await kvGetResponse(env, fullKey);
-        if (cached) {
-            return cached;
-        }
+        return cached || new Response(null, { status: 404 });
     }
 
     const res = await gasGetRaw(env, fullKey);

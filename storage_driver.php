@@ -443,6 +443,61 @@ function storage_tg_delete(int $messageId): bool
     return is_array($json) && !empty($json['ok']);
 }
 
+function storage_worker_kv_push(string $normKey, string $bin, string $mime, &$debug = null): bool
+{
+    if (!function_exists('curl_init')) {
+        $debug = ['error' => 'no_curl'];
+        return false;
+    }
+    $cfg = storage_config();
+    $wk = is_array($cfg['worker_kv'] ?? null) ? $cfg['worker_kv'] : [];
+    if (array_key_exists('enabled', $wk) && empty($wk['enabled'])) {
+        $debug = ['error' => 'worker_kv_disabled'];
+        return false;
+    }
+    $url = trim((string) ($wk['url'] ?? 'https://laporan-mai.krasyid822.workers.dev/kv-put'));
+    $secret = trim((string) ($wk['secret'] ?? ($cfg['gdrive']['gas_secret'] ?? '')));
+    if ($url === '' || $secret === '') {
+        $debug = ['error' => 'worker_kv_missing_config'];
+        return false;
+    }
+    $payload = json_encode([
+        'key' => $normKey,
+        'mime' => $mime !== '' ? $mime : 'application/octet-stream',
+        'content_b64' => base64_encode($bin),
+    ], JSON_UNESCAPED_SLASHES);
+    if ($payload === false) {
+        $debug = ['error' => 'worker_kv_json_encode_failed'];
+        return false;
+    }
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+        CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => $payload,
+        CURLOPT_HTTPHEADER => [
+            'Content-Type: application/json',
+            'X-Cache-Secret: ' . $secret,
+        ],
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 10,
+        CURLOPT_CONNECTTIMEOUT => 5,
+    ]);
+    $resp = curl_exec($ch);
+    $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $err = curl_error($ch);
+    curl_close($ch);
+    if ($resp === false || $code < 200 || $code >= 300) {
+        $debug = ['error' => 'worker_kv_http_error', 'code' => $code, 'curl_error' => $err, 'body' => is_string($resp) ? substr($resp, 0, 300) : ''];
+        return false;
+    }
+    $json = json_decode($resp, true);
+    if (!is_array($json) || empty($json['ok'])) {
+        $debug = ['error' => 'worker_kv_api_error', 'code' => $code, 'response' => $json ?? substr($resp, 0, 300)];
+        return false;
+    }
+    return true;
+}
+
 function storage_gdrive_enabled(): bool
 {
     $cfg = storage_config();
@@ -595,6 +650,12 @@ function storage_put(string $key, string $bin, string $mime = 'application/octet
 
     if ($oldMsgId > 0 && $oldMsgId !== $tgRes['message_id']) {
         storage_tg_delete($oldMsgId);
+    }
+
+    // Push langsung og_meta/ dan dokumentasi/ ke Cloudflare KV (tanpa lewat GAS)
+    if (strpos($normKey, '/og_meta/') !== false || strpos($normKey, '/dokumentasi/') !== false) {
+        $kvDbg = null;
+        storage_worker_kv_push($normKey, $bin, $mime, $kvDbg);
     }
 
     if ($isCritical && !$deferMirror && storage_gdrive_enabled()) {
