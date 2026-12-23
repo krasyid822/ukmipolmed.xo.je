@@ -4027,20 +4027,20 @@ body.page-error .social-row {
 body.page-error .social-row a {
 	color: var(--muted);
 	text-decoration: none;
-	font-size: 0.82rem;
-	padding: 6px 12px;
-	border-radius: 8px;
-	border: 1px solid rgba(255, 255, 255, 0.1);
-	background: rgba(255, 255, 255, 0.04);
+	padding: 8px;
+	border: none;
+	background: transparent;
+	min-width: 44px;
 	min-height: 44px;
 	display: inline-flex;
 	align-items: center;
-	transition: color 0.2s ease, border-color 0.2s ease;
+	justify-content: center;
+	transition: color 0.2s ease, transform 0.2s ease;
 }
 
 body.page-error .social-row a:hover {
 	color: var(--err-a);
-	border-color: color-mix(in srgb, var(--err-a) 45%, transparent);
+	transform: translateY(-2px);
 }
 
 /* Page: tentang-badge.php (body.page-badge) */
@@ -4671,8 +4671,7 @@ body.page-faq .empty {
   box-shadow: var(--shadow);
 }
 [data-theme="light"] body.page-error .error-brand,
-[data-theme="light"] body.page-error .error-btn-secondary,
-[data-theme="light"] body.page-error .social-row a {
+[data-theme="light"] body.page-error .error-btn-secondary {
   background: rgba(34, 40, 37, 0.05);
   border-color: rgba(34, 40, 37, 0.14);
 }

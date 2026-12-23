@@ -49,7 +49,7 @@ public/assets/js/profile-photo.js	86cccf94d92f161812a12547b9c2a6681a6aa89c
 public/assets/js/pwa-offline.js	08fd5235b7958b0a1ebfc4fe458da40bc7e69d6b
 public/assets/js/searchable-select.js	f6183b758de604ed227cf44b819037cead609075
 src/academic.php	2741a4ec2a2b19fa1464156b09811bc9e9f95db8
-src/admin_auth.php	6d2e87d8692e0ff3889946e37d61917763d605ea
+src/admin_auth.php	3d0201ff28dafc9c45014d1586d3d68c87cbf8f6
 src/backup_service.php	27b47923686c7c384f489e067d9f24f3b8db1020
 src/biometric.php	b2fb5abe577bc1c034d0d708dabd2f6f8be06ea4
 src/biometric_gate.php	53394d779b65ebaa319f39adfe7d1264c2b35064

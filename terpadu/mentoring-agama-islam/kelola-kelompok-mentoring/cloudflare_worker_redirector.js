@@ -351,11 +351,11 @@ export default {
                 return new Response("ID Gambar tidak valid", { status: 400 });
             }
             return withEdgeCache(request, ctx, 2592000, 120, async () => {
-                let res = await storageGet(env, `dokumentasi/${imgId}.webp`);
-                let contentType = "image/webp";
+                let res = await storageGet(env, `dokumentasi/${imgId}.jpg`);
+                let contentType = "image/jpeg";
                 if (!res || !res.ok) {
-                    res = await storageGet(env, `dokumentasi/${imgId}.jpg`);
-                    contentType = "image/jpeg";
+                    res = await storageGet(env, `dokumentasi/${imgId}.webp`);
+                    contentType = "image/webp";
                 }
                 if (!res || !res.ok) {
                     return new Response("Gambar tidak ditemukan", { status: 404 });

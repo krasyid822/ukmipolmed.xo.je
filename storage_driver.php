@@ -80,6 +80,7 @@ function storage_is_critical_key(string $key): bool
         'ukmipolmed/data_json/',
         'master_json/',
         'laporan_json/',
+        'dokumentasi/',
         'pointer',
         '.json',
         '.gz',

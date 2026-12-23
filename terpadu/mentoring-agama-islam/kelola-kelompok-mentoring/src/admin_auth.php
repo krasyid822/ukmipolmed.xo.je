@@ -317,12 +317,11 @@ class AdminAuth {
         $loginUrl = '/login';
         $appRoot = \mentoring_base_path(Config::getAppDir());
         \ukmi_respond_error(403, false, [
-            'headline' => 'Halaman ini khusus admin',
-            'message' => 'Akses Ditolak — Data Master Mentoring (403)',
-            'subdesc' => 'Anda belum login sebagai admin proyek utama, atau sesi Anda sudah berakhir. Silakan login terlebih dahulu di halaman admin proyek utama, lalu buka kembali halaman ini.',
+            'headline' => 'Anda telah logout sebagai admin',
+            'message' => 'Akses Ditolak',
+            'subdesc' => 'Sesi Anda sudah berakhir. Silakan klik tombol "Login" di bawah.',
             'actions' => [
-                ['label' => 'Login Admin', 'href' => $loginUrl, 'style' => 'primary'],
-                ['label' => '← Kembali ke Form Pelaporan', 'href' => $appRoot, 'style' => 'secondary'],
+                ['label' => 'Login', 'href' => $loginUrl, 'style' => 'primary'],
             ],
         ]);
     }
