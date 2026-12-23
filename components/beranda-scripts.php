@@ -86,7 +86,7 @@
                         target.classList.remove('cta-attention');
                         void target.offsetWidth;
                         target.classList.add('cta-attention');
-                        setTimeout(() => target.classList.remove('cta-attention'), 2000);
+                        setTimeout(() => target.classList.remove('cta-attention'), 3000);
                     }, 600);
                 }
             }
@@ -142,7 +142,7 @@
                 pulseTarget.classList.remove('cta-attention');
                 void pulseTarget.offsetWidth;
                 pulseTarget.classList.add('cta-attention');
-                setTimeout(() => pulseTarget.classList.remove('cta-attention'), 2000);
+                setTimeout(() => pulseTarget.classList.remove('cta-attention'), 3000);
             }, 900);
         });
 
@@ -643,7 +643,7 @@
                 chosenCard.classList.remove('cta-attention');
                 void chosenCard.offsetWidth;
                 chosenCard.classList.add('cta-attention');
-                setTimeout(() => chosenCard.classList.remove('cta-attention'), 1800);
+                setTimeout(() => chosenCard.classList.remove('cta-attention'), 3000);
             }
             setTimeout(() => {
                 openDivisionModal(randomIdx);
