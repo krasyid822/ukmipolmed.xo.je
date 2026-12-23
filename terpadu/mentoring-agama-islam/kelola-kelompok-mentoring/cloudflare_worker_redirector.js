@@ -344,6 +344,65 @@ export default {
             });
         }
 
+        // Endpoint internal untuk pre-warm cache Cloudflare KV (dengan auto-delete TTL)
+        if (url.pathname === "/kv-put" && request.method === "POST") {
+            const expectedSecret = String(env.CACHE_PUT_SECRET || env.GAS_SECRET || "").trim();
+            if (!expectedSecret) {
+                return new Response(JSON.stringify({ ok: false, error: "secret_not_configured" }), {
+                    status: 500,
+                    headers: { "Content-Type": "application/json" },
+                });
+            }
+            if (!env.OG_KV) {
+                return new Response(JSON.stringify({ ok: false, error: "kv_not_bound" }), {
+                    status: 500,
+                    headers: { "Content-Type": "application/json" },
+                });
+            }
+            let body;
+            try {
+                body = await request.json();
+            } catch (_e) {
+                return new Response(JSON.stringify({ ok: false, error: "invalid_json" }), {
+                    status: 400,
+                    headers: { "Content-Type": "application/json" },
+                });
+            }
+            const providedSecret = String(request.headers.get("X-Cache-Secret") || body?.secret || "").trim();
+            if (providedSecret !== expectedSecret) {
+                return new Response(JSON.stringify({ ok: false, error: "unauthorized" }), {
+                    status: 403,
+                    headers: { "Content-Type": "application/json" },
+                });
+            }
+            const prefix = String(env.STORAGE_PREFIX || env.S3_PREFIX || DEFAULTS.STORAGE_PREFIX).replace(/^\/+|\/+$/g, "");
+            const cleanKey = String(body?.key || "").replace(/^\/+/, "");
+            const isAllowed = cleanKey.startsWith(`${prefix}/og_meta/`) || cleanKey.startsWith(`${prefix}/dokumentasi/`);
+            if (!isAllowed || cleanKey.includes("..") || typeof body?.content_b64 !== "string") {
+                return new Response(JSON.stringify({ ok: false, error: "invalid_key_or_content" }), {
+                    status: 400,
+                    headers: { "Content-Type": "application/json" },
+                });
+            }
+            const binStr = atob(body.content_b64);
+            const bytes = new Uint8Array(binStr.length);
+            for (let i = 0; i < binStr.length; i++) {
+                bytes[i] = binStr.charCodeAt(i);
+            }
+            const mime = String(body.mime || "application/octet-stream");
+            const ttl = Number.isFinite(Number(body.ttl)) && Number(body.ttl) >= 60
+                ? Math.floor(Number(body.ttl))
+                : getKvTtlSeconds(env);
+            await env.OG_KV.put(cleanKey, bytes.buffer, {
+                expirationTtl: ttl,
+                metadata: { mime },
+            });
+            return new Response(JSON.stringify({ ok: true, key: cleanKey, size: bytes.byteLength, ttl }), {
+                status: 200,
+                headers: { "Content-Type": "application/json" },
+            });
+        }
+
         // Route gambar dokumentasi: ?img=<reportId>
         const imgId = url.searchParams.get("img") || "";
         if (imgId !== "") {
@@ -351,10 +410,10 @@ export default {
                 return new Response("ID Gambar tidak valid", { status: 400 });
             }
             return withEdgeCache(request, ctx, 2592000, 120, async () => {
-                let res = await storageGet(env, `dokumentasi/${imgId}.jpg`);
+                let res = await storageGet(env, `dokumentasi/${imgId}.jpg`, ctx);
                 let contentType = "image/jpeg";
                 if (!res || !res.ok) {
-                    res = await storageGet(env, `dokumentasi/${imgId}.webp`);
+                    res = await storageGet(env, `dokumentasi/${imgId}.webp`, ctx);
                     contentType = "image/webp";
                 }
                 if (!res || !res.ok) {
@@ -557,7 +616,7 @@ export default {
             let description = fallbackDescription;
 
             try {
-                const metaRes = await storageGet(env, `og_meta/${reportId}.json`);
+                const metaRes = await storageGet(env, `og_meta/${reportId}.json`, ctx);
                 if (metaRes && metaRes.ok) {
                     const meta = await metaRes.json();
                     if (meta && typeof meta.title === "string" && meta.title !== "") {
@@ -584,10 +643,83 @@ export default {
     },
 };
 
-async function storageGet(env, relativeKey) {
+function getKvTtlSeconds(env) {
+    const raw = Number(env && env.KV_TTL_SECONDS);
+    if (Number.isFinite(raw) && raw >= 60) {
+        return Math.floor(raw);
+    }
+    // Default 90 hari agar KV auto-delete dan tidak melebihi batas 1 GB
+    return 7776000;
+}
+
+async function kvGetResponse(env, key) {
+    if (!env || !env.OG_KV || typeof env.OG_KV.getWithMetadata !== "function") {
+        return null;
+    }
+    try {
+        const result = await env.OG_KV.getWithMetadata(key, { type: "arrayBuffer" });
+        if (result && result.value) {
+            const mime = (result.metadata && result.metadata.mime) || "application/octet-stream";
+            return new Response(result.value, {
+                status: 200,
+                headers: {
+                    "Content-Type": String(mime),
+                    "Content-Length": String(result.value.byteLength),
+                },
+            });
+        }
+    } catch (_e) {
+        // Fallback ke GAS bila KV gagal dibaca
+    }
+    return null;
+}
+
+async function kvPutBuffer(env, ctx, key, arrayBuffer, mime) {
+    if (!env || !env.OG_KV || typeof env.OG_KV.put !== "function") {
+        return;
+    }
+    try {
+        const p = env.OG_KV.put(key, arrayBuffer, {
+            expirationTtl: getKvTtlSeconds(env),
+            metadata: { mime: String(mime || "application/octet-stream") },
+        });
+        if (ctx && typeof ctx.waitUntil === "function") {
+            ctx.waitUntil(p);
+        } else {
+            await p;
+        }
+    } catch (_e) {
+        // Abaikan bila gagal menulis ke KV
+    }
+}
+
+async function storageGet(env, relativeKey, ctx) {
     const prefix = String(env.STORAGE_PREFIX || env.S3_PREFIX || DEFAULTS.STORAGE_PREFIX).replace(/^\/+|\/+$/g, "");
-    const fullKey = (prefix ? `${prefix}/` : "") + relativeKey.replace(/^\/+/, "");
-    return gasGetRaw(env, fullKey);
+    const rel = relativeKey.replace(/^\/+/, "");
+    const fullKey = (prefix ? `${prefix}/` : "") + rel;
+    const isCacheableInKv = rel.startsWith("og_meta/") || rel.startsWith("dokumentasi/");
+
+    if (isCacheableInKv) {
+        const cached = await kvGetResponse(env, fullKey);
+        if (cached) {
+            return cached;
+        }
+    }
+
+    const res = await gasGetRaw(env, fullKey);
+    if (isCacheableInKv && res && res.ok) {
+        const mime = res.headers.get("Content-Type") || "application/octet-stream";
+        const buf = await res.arrayBuffer();
+        await kvPutBuffer(env, ctx, fullKey, buf, mime);
+        return new Response(buf, {
+            status: 200,
+            headers: {
+                "Content-Type": mime,
+                "Content-Length": String(buf.byteLength),
+            },
+        });
+    }
+    return res;
 }
 
 async function gasGetRaw(env, cleanKey) {
@@ -634,6 +766,7 @@ async function gasGetRaw(env, cleanKey) {
         status: 200,
         headers: {
             "Content-Type": String(data.mime || "application/octet-stream"),
+            "Content-Length": String(bytes.byteLength),
         },
     });
 }

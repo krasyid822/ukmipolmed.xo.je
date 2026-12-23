@@ -734,8 +734,8 @@ function storage_list(string $prefix = ''): array
 function storage_mirror_process_queue(?int $maxItems = null, ?int $maxBytes = null): array
 {
     $cfg = storage_config();
-    $maxItems = $maxItems ?? (int) ($cfg['gdrive']['mirror_batch_size'] ?? 5);
-    $maxBytes = $maxBytes ?? (int) ($cfg['gdrive']['mirror_batch_max_bytes'] ?? 4194304);
+    $maxItems = $maxItems ?? (int) ($cfg['gdrive']['mirror_batch_size'] ?? 2);
+    $maxBytes = $maxBytes ?? (int) ($cfg['gdrive']['mirror_batch_max_bytes'] ?? 1048576);
 
     $queue = storage_queue_load();
     if (empty($queue)) {
@@ -796,6 +796,7 @@ function storage_mirror_process_queue(?int $maxItems = null, ?int $maxBytes = nu
 
     $synced = 0;
     $failed = 0;
+    $gdDebug = null;
 
     if (!empty($batchPut)) {
         $indexJson = @file_get_contents(storage_index_path());
@@ -806,7 +807,7 @@ function storage_mirror_process_queue(?int $maxItems = null, ?int $maxBytes = nu
                 'content_b64' => base64_encode($indexJson),
             ];
         }
-        $res = storage_gdrive_call('put_batch', ['items' => $batchPut]);
+        $res = storage_gdrive_call('put_batch', ['items' => $batchPut], $gdDebug);
         if (is_array($res) && isset($res['results']) && is_array($res['results'])) {
             foreach ($batchKeys as $i => $bk) {
                 $r = $res['results'][$i] ?? null;
@@ -842,13 +843,17 @@ function storage_mirror_process_queue(?int $maxItems = null, ?int $maxBytes = nu
 
     storage_queue_save($remaining);
 
-    return [
+    $out = [
         'ok' => true,
         'processed' => $processed,
         'synced' => $synced,
         'failed' => $failed,
         'remaining' => count($remaining),
     ];
+    if ($failed > 0 && $gdDebug !== null) {
+        $out['last_error'] = $gdDebug;
+    }
+    return $out;
 }
 
 function storage_mirror_state_path(): string
