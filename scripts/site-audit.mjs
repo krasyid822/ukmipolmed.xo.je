@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright';
 
 const BASE_URL = (process.env.AUDIT_BASE_URL || 'https://ukmipolmed.my.id').replace(/\/+$/, '');
@@ -22,11 +23,11 @@ const PAGES = [
   { name: 'Kotak Saran', path: '/faq/kotak-saran', selector: '#ks-post-form' },
   { name: 'Asesmen', path: '/asesmen', selector: 'body' },
   { name: 'Status Layanan', path: '/status', selector: 'body' },
-  { name: 'Input Laporan Mentoring', path: '/terpadu/mai/mentoring/', selector: '#reportForm' },
-  { name: 'Daftar Laporan Mentoring', path: '/terpadu/mai/mentoring/daftar', selector: 'body' },
+  { name: '[KRUSIAL] Input Laporan Mentoring', path: '/terpadu/mai/mentoring/', selector: '#reportForm' },
+  { name: '[KRUSIAL] Pendaftaran Mentoring', path: '/terpadu/mai/mentoring/daftar', selector: '#daftarForm' },
   { name: 'Login Admin', path: '/admin', selector: 'form' },
   { name: 'Penulis', path: '/penulis', selector: 'body' },
-  { name: 'Master Mentoring', path: '/terpadu/mai/mentoring/master', selector: 'body', allowedStatuses: [200, 401, 403] },
+  { name: '[KRUSIAL] Kelola Data Master Mentoring', path: '/terpadu/mai/mentoring/master', selector: 'body', allowedStatuses: [200, 401, 403] },
 ];
 
 function formatWibTimestamp(date = new Date()) {
@@ -162,7 +163,7 @@ async function checkPage(context, target) {
 }
 
 async function checkMentoringFormSubmit(context) {
-  const name = 'Form Submit: Input Laporan Mentoring';
+  const name = '[KRUSIAL] Form Submit: Input Laporan Mentoring';
   const url = `${BASE_URL}/terpadu/mai/mentoring/`;
   const slug = 'form-submit-mentoring';
   const start = Date.now();
@@ -582,7 +583,7 @@ async function checkMobileViewport(browser) {
   });
 
   try {
-    for (const p of ['/', '/blog', '/faq', '/terpadu/mai/mentoring/']) {
+    for (const p of ['/', '/blog', '/faq', '/terpadu/mai/mentoring/', '/terpadu/mai/mentoring/daftar']) {
       const url = `${BASE_URL}${p}`;
       const name = `Mobile Viewport (390px): ${p}`;
       const start = Date.now();
@@ -621,7 +622,7 @@ async function checkMobileViewport(browser) {
 }
 
 async function checkMentoringDaftar(context) {
-  const name = 'Pendaftaran Mentoring: /terpadu/mai/mentoring/daftar';
+  const name = '[KRUSIAL] Pendaftaran Mentoring: /terpadu/mai/mentoring/daftar';
   const url = `${BASE_URL}/terpadu/mai/mentoring/daftar`;
   const slug = 'mentoring-daftar';
   const start = Date.now();
@@ -651,7 +652,10 @@ async function checkMentoringDaftar(context) {
         if (!res || res.status() >= 400) {
           throw new Error(`HTTP status ${res ? res.status() : 'null'}`);
         }
-        await page.waitForSelector('form', { state: 'attached', timeout: 15000 });
+        await page.waitForSelector('#daftarForm', { state: 'attached', timeout: 15000 });
+        for (const fieldSel of ['#nama_lengkap', '#nomor_whatsapp', '#nim', '#kelas', '#jadwal_kuliah', '#pengalaman_mentoring']) {
+          await page.waitForSelector(fieldSel, { state: 'attached', timeout: 10000 });
+        }
         await page.waitForLoadState('load', { timeout: 10000 }).catch(() => {});
 
         const bodyText = await page.evaluate(() => document.body?.innerText || '');
@@ -684,6 +688,26 @@ async function checkMentoringDaftar(context) {
       throw new Error(`Master data tidak siap untuk POST pendaftaran: ${reason}`);
     }
 
+    // Probe POST non-destruktif (data sengaja kosong) untuk memastikan endpoint tidak HTTP 500
+    const probeRes = await context.request.post(url, {
+      headers: {
+        'User-Agent': USER_AGENT,
+        Accept: 'application/json',
+      },
+      form: {
+        _ajax: '1',
+        nama_lengkap: '',
+      },
+    });
+    const probeStatus = probeRes.status();
+    if (probeStatus >= 500 || ![422, 429].includes(probeStatus)) {
+      throw new Error(`Probe POST /daftar mengembalikan HTTP ${probeStatus} (diharapkan 422/429).`);
+    }
+    const probeJson = await probeRes.json().catch(() => null);
+    if (!probeJson || probeJson.success !== false || typeof probeJson.message !== 'string' || !probeJson.message.trim()) {
+      throw new Error(`Probe POST /daftar tidak mengembalikan JSON error valid (HTTP ${probeStatus}).`);
+    }
+
     return { name, url, ok: true, status: result.status, durationMs: Date.now() - start, error: null };
   } catch (err) {
     return {
@@ -694,6 +718,67 @@ async function checkMentoringDaftar(context) {
       durationMs: Date.now() - start,
       error: err.message || String(err),
       screenshot: `${slug}.png`,
+    };
+  }
+}
+
+function checkMentoringCriticalStatic() {
+  const name = '[KRUSIAL] Static Check: File Kritis Mentoring';
+  const baseDir = 'terpadu/mentoring-agama-islam/kelola-kelompok-mentoring';
+  const files = [
+    'daftar.php',
+    'index.php',
+    'submit.php',
+    'master/index.php',
+    'api.php',
+    'src/master_data.php',
+  ];
+  const start = Date.now();
+
+  try {
+    let hasPhp = false;
+    try {
+      execFileSync('php', ['-v'], { stdio: 'ignore' });
+      hasPhp = true;
+    } catch {
+      hasPhp = false;
+    }
+
+    for (const rel of files) {
+      const absPath = path.resolve(baseDir, rel);
+      if (!fs.existsSync(absPath)) continue;
+
+      const source = fs.readFileSync(absPath, 'utf8');
+      const forbidden = [
+        { pattern: /MasterData::load\(/, label: 'MasterData::load(' },
+        { pattern: /MasterData::mutate\(/, label: 'MasterData::mutate(' },
+      ];
+      if (rel === 'daftar.php') {
+        forbidden.push(
+          { pattern: /\['pendaftar'\]/, label: "['pendaftar']" },
+          { pattern: /\['mentee'\]/, label: "['mentee']" },
+        );
+      }
+      for (const check of forbidden) {
+        if (check.pattern.test(source)) {
+          throw new Error(`Referensi tidak valid di ${rel}: ${check.label}`);
+        }
+      }
+
+      if (hasPhp) {
+        execFileSync('php', ['-l', absPath], { stdio: 'pipe' });
+      }
+    }
+
+    return { name, url: baseDir, ok: true, status: 200, durationMs: Date.now() - start, error: null };
+  } catch (err) {
+    return {
+      name,
+      url: baseDir,
+      ok: false,
+      status: null,
+      durationMs: Date.now() - start,
+      error: err.message || String(err),
     };
   }
 }
@@ -920,6 +1005,7 @@ async function main() {
     }
     results.push(await checkMentoringFormSubmit(context));
     results.push(await checkMentoringVideoCompressorAudit(context));
+    results.push(checkMentoringCriticalStatic());
     results.push(await checkMentoringDaftar(context));
     results.push(await checkKotakSaranForm(context));
     results.push(await checkBlogArticleDetail(context));

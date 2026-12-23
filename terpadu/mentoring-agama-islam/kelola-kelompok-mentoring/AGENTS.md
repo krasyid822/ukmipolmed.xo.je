@@ -259,10 +259,13 @@ Sesuai `/terpadu/AGENTS.md`, proyek di dalam `/terpadu/` terisolasi satu arah da
   - Perbarui `CACHE_VERSION` dan daftar aset di `sw.js` apabila aset tersebut di-cache oleh Service Worker.
 - Bersamaan dengan cache-busting, **WAJIB** menjalankan pemeriksaan kelengkapan file di server FTP dan memastikan seluruh file baru maupun yang diubah sudah terdaftar di skrip sinkronisasi agar tidak ada file yang tertinggal saat upload.
 
-## PRINSIP PERMANEN — HALAMAN KRUSIAL PENDAFTARAN MENTORING (`/terpadu/mai/mentoring/daftar`)
+## PRINSIP PERMANEN — HALAMAN KRUSIAL MODUL MENTORING
 
-- Halaman pendaftaran Mentoring Agama Islam (`daftar.php`, URL produksi `/terpadu/mai/mentoring/daftar`) adalah **halaman krusial** yang wajib selalu berfungsi tanpa error (tidak boleh HTTP 500 atau gagal kirim data).
-- Setiap perubahan pada `daftar.php`, `MasterData`, `MasterSchema`, `ProfilePhoto`, `bootstrap.php`, routing, maupun aset terkait **WAJIB** diverifikasi menyeluruh:
+- Halaman-halaman berikut adalah **halaman krusial** yang wajib selalu berfungsi tanpa error (tidak boleh HTTP 500 atau gagal memuat/menyimpan data):
+  1. **Input Laporan Mentoring** (`index.php` + `submit.php`, `/terpadu/mai/mentoring/`)
+  2. **Pendaftaran Mentoring** (`daftar.php`, `/terpadu/mai/mentoring/daftar`)
+  3. **Kelola Data Master Mentoring** (`master/index.php` + `api.php`, `/terpadu/mai/mentoring/master`)
+- Setiap perubahan pada file-file di atas, `MasterData`, `MasterSchema`, `ProfilePhoto`, `bootstrap.php`, routing, maupun aset terkait **WAJIB** diverifikasi menyeluruh:
   - Pemeriksaan sintaks PHP (`php -l`) pada file yang diubah.
   - Memastikan seluruh pemanggilan metode `MasterData` (mis. `loadAll()`, `transaction()`, `enqueueRegistrant()`) dan nama koleksi `MasterSchema` (`registrants`, `mentees`, `mentors`, `teams`) benar dan valid.
-  - Uji alur pengiriman form (`POST`, termasuk validasi, cek duplikat, merge data duplikat, dan penyimpanan pendaftar baru) sebelum dianggap selesai atau di-deploy.
+  - Uji alur pengiriman form/API (`POST` pendaftaran termasuk validasi, cek duplikat, merge data duplikat, dan simpan baru; `POST` laporan; serta kesiapan halaman/API master data) sebelum dianggap selesai atau di-deploy.
