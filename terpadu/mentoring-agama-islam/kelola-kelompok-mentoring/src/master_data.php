@@ -1094,6 +1094,22 @@ class MasterData {
             &$mentorsWarned,
             &$mentorsRestored
         ): ?array {
+            foreach (['teams', 'mentors', 'mentees'] as $col) {
+                foreach ($master[$col] ?? [] as $idx => $row) {
+                    if (!is_array($row)) {
+                        continue;
+                    }
+                    if (array_key_exists('status_manual', $row)) {
+                        unset($master[$col][$idx]['status_manual']);
+                        $changed = true;
+                    }
+                    if (isset($row['status_reason']) && stripos((string)$row['status_reason'], 'manual') !== false) {
+                        unset($master[$col][$idx]['status_reason']);
+                        $changed = true;
+                    }
+                }
+            }
+
             foreach ($master['teams'] as $i => $team) {
                 if (!is_array($team)) {
                     continue;

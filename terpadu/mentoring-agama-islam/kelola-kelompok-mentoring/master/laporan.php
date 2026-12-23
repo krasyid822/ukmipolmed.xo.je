@@ -390,7 +390,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     } elseif (!empty($me['tidak_jelas_kabarnya']) && (empty($me['tidak_jelas_report_id']) || (string)$me['tidak_jelas_report_id'] === $reportId)) {
                         $master['mentees'][$idx]['tidak_jelas_kabarnya'] = false;
                         unset($master['mentees'][$idx]['tidak_jelas_report_id']);
-                        if (($me['status_keaktifan'] ?? '') === 'Tidak Aktif' && empty($me['status_manual'])) {
+                        if (($me['status_keaktifan'] ?? '') === 'Tidak Aktif') {
                             $master['mentees'][$idx]['status_keaktifan'] = ((int)($me['consecutive_absent'] ?? 0) >= 3) ? 'Peringatan' : 'Aktif';
                         }
                         $changed = true;

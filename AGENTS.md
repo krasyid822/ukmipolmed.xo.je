@@ -106,3 +106,11 @@ Prinsip ini bersifat **PERMANEN** dan tidak boleh dihapus/direset.
 ## PRINSIP PERMANEN — DROPDOWN KUSTOM (SEARCHABLE SELECT)
 
 - Seluruh elemen `<select>` pada modul mentoring (termasuk halaman admin/pengaturan) **WAJIB** menggunakan komponen dropdown kustom `public/assets/js/searchable-select.js` (atribut `data-searchable` + inisialisasi `initSearchableSelect()`), bukan dropdown bawaan browser polos.
+
+## PRINSIP PERMANEN — HALAMAN KRUSIAL PENDAFTARAN MENTORING (`/terpadu/mai/mentoring/daftar`)
+
+- Halaman pendaftaran Mentoring Agama Islam (`daftar.php`, URL produksi `/terpadu/mai/mentoring/daftar`) adalah **halaman krusial** yang wajib selalu berfungsi tanpa error (tidak boleh HTTP 500 atau gagal kirim data).
+- Setiap perubahan pada `daftar.php`, `MasterData`, `MasterSchema`, `ProfilePhoto`, `bootstrap.php`, routing, maupun aset terkait **WAJIB** diverifikasi menyeluruh:
+  - Pemeriksaan sintaks PHP (`php -l`) pada file yang diubah.
+  - Memastikan seluruh pemanggilan metode `MasterData` (mis. `loadAll()`, `transaction()`, `enqueueRegistrant()`) dan nama koleksi `MasterSchema` (`registrants`, `mentees`, `mentors`, `teams`) benar dan valid.
+  - Uji alur pengiriman form (`POST`, termasuk validasi, cek duplikat, merge data duplikat, dan penyimpanan pendaftar baru) sebelum dianggap selesai atau di-deploy.

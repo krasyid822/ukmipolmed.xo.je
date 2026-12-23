@@ -115,84 +115,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') ==
     exit;
 }
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') === 'reset_manual_status') {
-    if (!AdminAuth::verifyCsrfToken()) {
-        ukmi_respond_error(403, false, [
-            'headline' => 'Token CSRF Tidak Valid',
-            'message' => 'Token CSRF tidak valid atau sesi kedaluwarsa (403)',
-            'subdesc' => 'Muat ulang halaman Data Master lalu coba kirim ulang formulir.',
-            'actions' => [['label' => '← Kembali ke Data Master', 'href' => $basePath, 'style' => 'primary']],
-        ]);
-    }
-
-    $jenis = strtolower(trim((string)($_POST['jenis'] ?? '')));
-    $id = trim((string)($_POST['id'] ?? ''));
-
-    $colMap = ['mentor' => 'mentors', 'tim' => 'teams', 'mentee' => 'mentees'];
-    $tabMap = ['mentor' => 'tab-mentors', 'tim' => 'tab-teams', 'mentee' => 'tab-mentees'];
-
-    if (!isset($colMap[$jenis]) || $id === '') {
-        header('Location: ' . $basePath . '?error=notfound', true, 303);
-        exit;
-    }
-
-    $col = $colMap[$jenis];
-    $targetTab = $tabMap[$jenis];
-
-    $result = MasterData::transaction(static function (array $master) use ($jenis, $id, $col): array {
-        $index = null;
-        foreach ($master[$col] ?? [] as $i => $row) {
-            if ((string)($row['id'] ?? '') === $id) {
-                $index = $i;
-                break;
-            }
-        }
-
-        if ($index === null) {
-            throw new MasterDataException('Data tidak ditemukan.', 'notfound');
-        }
-
-        $record = $master[$col][$index];
-        if (!AdminAuth::canAccessRecord($master, $jenis, $record)) {
-            throw new MasterDataException('Anda tidak memiliki izin untuk mengubah data ini.', 'forbidden');
-        }
-
-        unset(
-            $master[$col][$index]['status_manual'],
-            $master[$col][$index]['status_reason'],
-            $master[$col][$index]['recovery_report_date']
-        );
-
-        if ($jenis === 'mentee') {
-            if (!empty($record['tidak_jelas_kabarnya'])) {
-                $newStatus = 'Tidak Aktif';
-            } elseif ((int)($record['consecutive_absent'] ?? 0) >= 3) {
-                $newStatus = 'Peringatan';
-            } else {
-                $newStatus = 'Aktif';
-                $master[$col][$index]['consecutive_present'] = 0;
-            }
-            $master[$col][$index]['status_keaktifan'] = $newStatus;
-        } else {
-            $master[$col][$index]['status'] = 'Aktif';
-        }
-
-        return $master;
-    }, 'reset_manual_status');
-
-    if (!$result['ok']) {
-        header('Location: ' . $basePath . '?error=simpan&pesan=' . urlencode((string)($result['error'] ?? '')), true, 303);
-        exit;
-    }
-
-    if ($jenis === 'tim' || $jenis === 'mentor') {
-        MasterData::syncInactivityWarnings(null, true);
-    }
-
-    header('Location: ' . $basePath . '?msg=status_reset_to_system&tab=' . urlencode($targetTab) . '#' . $targetTab, true, 303);
-    exit;
-}
-
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? '') === 'dismiss_warning') {
     if (!AdminAuth::verifyCsrfToken()) {
         ukmi_respond_error(403, false, [
@@ -538,7 +460,6 @@ $msgMap = [
     'registrant_approved' => ['Pendaftar berhasil diterima dan ditambahkan ke Daftar Mentee!', 'tab-pendaftar'],
     'registrant_deleted' => ['Data pendaftar berhasil dihapus.', 'tab-pendaftar'],
     'bot_api_saved' => ['API bot berhasil diperbarui.', ''],
-    'status_reset_to_system' => ['Flag manual dihapus dan status berhasil ditentukan ulang oleh sistem.', ''],
     'warning_dismissed' => ['Notifikasi disembunyikan selama 7 hari.', ''],
 ];
 $msgKey = $_GET['msg'] ?? '';
@@ -1824,31 +1745,26 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
         $mId = (string)($m['id'] ?? '');
         if ($isDismissed('mentor', $mId)) continue;
         $rawReason = trim((string)($m['status_reason'] ?? ''));
-        $isManualMentor = !empty($m['status_manual']) || ($rawReason !== '' && stripos($rawReason, 'manual') !== false);
-        $reason = $rawReason;
+        $reason = ($rawReason !== '' && stripos($rawReason, 'manual') !== false) ? '' : $rawReason;
         if ($reason === '') {
-            if ($isManualMentor) {
-                $reason = "Diubah manual menjadi {$st}";
-            } else {
-                $managedCount = 0;
-                $latestTeamDate = null;
-                foreach ($master['teams'] as $t) {
-                    if ((string)($t['mentor_id'] ?? '') === $mId) {
-                        $managedCount++;
-                        $tDate = $lastReportByTeamId[(string)($t['id'] ?? '')] ?? null;
-                        if ($tDate !== null && ($latestTeamDate === null || strcmp($tDate, $latestTeamDate) > 0)) {
-                            $latestTeamDate = $tDate;
-                        }
+            $managedCount = 0;
+            $latestTeamDate = null;
+            foreach ($master['teams'] as $t) {
+                if ((string)($t['mentor_id'] ?? '') === $mId) {
+                    $managedCount++;
+                    $tDate = $lastReportByTeamId[(string)($t['id'] ?? '')] ?? null;
+                    if ($tDate !== null && ($latestTeamDate === null || strcmp($tDate, $latestTeamDate) > 0)) {
+                        $latestTeamDate = $tDate;
                     }
                 }
-                if ($latestTeamDate !== null) {
-                    $days = (int)$todayDt->diff(new \DateTimeImmutable($latestTeamDate))->days;
-                    $reason = "Tim binaan belum melapor selama {$days} hari (terakhir: {$latestTeamDate})";
-                } elseif ($managedCount > 0) {
-                    $reason = 'Tim binaan belum pernah mengirim laporan / tidak ada tim aktif';
-                } else {
-                    $reason = "Status ditetapkan sistem: {$st}";
-                }
+            }
+            if ($latestTeamDate !== null) {
+                $days = (int)$todayDt->diff(new \DateTimeImmutable($latestTeamDate))->days;
+                $reason = "Tim binaan belum melapor selama {$days} hari (terakhir: {$latestTeamDate})";
+            } elseif ($managedCount > 0) {
+                $reason = 'Tim binaan belum pernah mengirim laporan / tidak ada tim aktif';
+            } else {
+                $reason = "Status ditetapkan sistem: {$st}";
             }
         }
         $mName = (string)($m['nama_lengkap'] ?? '');
@@ -1862,15 +1778,6 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
         }
         if (in_array($st, ['Tidak Aktif', 'Non-aktif'], true) || $mActions === []) {
             $mActions[] = ['label' => 'Pengaturan', 'url' => $basePath . 'pengaturan?tipe=mentor&id=' . urlencode($mId), 'kind' => 'settings'];
-        }
-        if ($isManualMentor) {
-            $mActions[] = [
-                'label' => 'Kembalikan ke Sistem',
-                'kind' => 'reset_system',
-                'jenis' => 'mentor',
-                'id' => $mId,
-                'name' => $mName,
-            ];
         }
         $mActions[] = [
             'label' => 'Dismiss',
@@ -1894,19 +1801,14 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
         $tId = (string)($t['id'] ?? '');
         if ($isDismissed('tim', $tId)) continue;
         $rawReason = trim((string)($t['status_reason'] ?? ''));
-        $isManualTeam = !empty($t['status_manual']) || ($rawReason !== '' && stripos($rawReason, 'manual') !== false);
-        $reason = $rawReason;
+        $reason = ($rawReason !== '' && stripos($rawReason, 'manual') !== false) ? '' : $rawReason;
         if ($reason === '') {
-            if ($isManualTeam) {
-                $reason = "Diubah manual menjadi {$st}";
+            $tDate = $lastReportByTeamId[$tId] ?? null;
+            if ($tDate !== null) {
+                $days = (int)$todayDt->diff(new \DateTimeImmutable($tDate))->days;
+                $reason = "Belum ada laporan selama {$days} hari (terakhir: {$tDate})";
             } else {
-                $tDate = $lastReportByTeamId[$tId] ?? null;
-                if ($tDate !== null) {
-                    $days = (int)$todayDt->diff(new \DateTimeImmutable($tDate))->days;
-                    $reason = "Belum ada laporan selama {$days} hari (terakhir: {$tDate})";
-                } else {
-                    $reason = 'Belum pernah mengirim laporan';
-                }
+                $reason = 'Belum pernah mengirim laporan';
             }
         }
         $tName = (string)($t['nama_tim'] ?? '');
@@ -1923,15 +1825,6 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
         }
         if (in_array($st, ['Tidak Aktif', 'Non-aktif'], true) || $tActions === []) {
             $tActions[] = ['label' => 'Pengaturan', 'url' => $basePath . 'pengaturan?tipe=tim&id=' . urlencode($tId), 'kind' => 'settings'];
-        }
-        if ($isManualTeam) {
-            $tActions[] = [
-                'label' => 'Kembalikan ke Sistem',
-                'kind' => 'reset_system',
-                'jenis' => 'tim',
-                'id' => $tId,
-                'name' => $tName,
-            ];
         }
         $tActions[] = [
             'label' => 'Dismiss',
@@ -1954,17 +1847,26 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
         if (!in_array($st, ['Peringatan', 'Tidak Aktif', 'Non-aktif'], true)) continue;
         $meId = (string)($me['id'] ?? '');
         if ($isDismissed('mentee', $meId)) continue;
-        $reason = trim((string)($me['status_reason'] ?? ''));
+        $rawReason = trim((string)($me['status_reason'] ?? ''));
+        $reason = ($rawReason !== '' && stripos($rawReason, 'manual') !== false) ? '' : $rawReason;
         if ($reason === '') {
             if ($st === 'Tidak Aktif') {
-                $reason = !empty($me['tidak_jelas_kabarnya'])
-                    ? 'Ditetapkan Tidak Aktif (dikeluarkan) oleh mentor'
-                    : 'Diubah manual menjadi Tidak Aktif';
+                $abs = (int)($me['consecutive_absent'] ?? 0);
+                if (!empty($me['tidak_jelas_kabarnya'])) {
+                    $reason = 'Ditetapkan Tidak Aktif (dikeluarkan) oleh mentor';
+                } elseif ($abs > 0) {
+                    $reason = "Tidak Aktif (absen {$abs}x berturut-turut)";
+                } else {
+                    $reason = "Status ditetapkan sistem: {$st}";
+                }
             } else {
                 $abs = (int)($me['consecutive_absent'] ?? 0);
-                $reason = $abs > 0
-                    ? "Absen tanpa keterangan {$abs}x berturut-turut"
-                    : "Diubah manual menjadi {$st}";
+                $pres = (int)($me['consecutive_present'] ?? 0);
+                if ($abs > 0) {
+                    $reason = "Absen tanpa keterangan {$abs}x berturut-turut";
+                } else {
+                    $reason = "Masa pemulihan menuju Aktif ({$pres}/3 kehadiran berturut-turut)";
+                }
             }
         }
         $meName = (string)($me['nama_lengkap'] ?? '');
@@ -2007,16 +1909,6 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
         }
         if (in_array($st, ['Tidak Aktif', 'Non-aktif'], true) || $meActions === []) {
             $meActions[] = ['label' => 'Pengaturan', 'url' => $basePath . 'pengaturan?tipe=mentee&id=' . urlencode((string)($me['id'] ?? '')), 'kind' => 'settings'];
-        }
-        $isManualMentee = stripos($reason, 'manual') !== false || !empty($me['status_manual']);
-        if ($isManualMentee) {
-            $meActions[] = [
-                'label' => 'Kembalikan ke Sistem',
-                'kind' => 'reset_system',
-                'jenis' => 'mentee',
-                'id' => $meId,
-                'name' => $meName,
-            ];
         }
         $meActions[] = [
             'label' => 'Dismiss',
@@ -2164,14 +2056,6 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
                                     <a href="<?= htmlspecialchars($act['url']) ?>" target="_blank" rel="noopener" class="row-action ws-act-wa" data-wa-contact="<?= htmlspecialchars((string)($act['phone'] ?? '')) ?>" data-desktop-label="<?= htmlspecialchars(str_replace('Hubungi ', 'Salin WA ', $act['label'])) ?>"><?= htmlspecialchars($act['label']) ?></a>
                                 <?php elseif ($act['kind'] === 'report'): ?>
                                     <a href="<?= htmlspecialchars($act['url']) ?>" class="row-action ws-act-report"><?= htmlspecialchars($act['label']) ?></a>
-                                <?php elseif ($act['kind'] === 'reset_system'): ?>
-                                    <form method="POST" action="<?= htmlspecialchars($basePath) ?>" class="reset-system-status-form" style="display: inline; margin: 0;">
-                                        <input type="hidden" name="_csrf" value="<?= htmlspecialchars(AdminAuth::csrfToken(), ENT_QUOTES) ?>">
-                                        <input type="hidden" name="action" value="reset_manual_status">
-                                        <input type="hidden" name="jenis" value="<?= htmlspecialchars($act['jenis']) ?>">
-                                        <input type="hidden" name="id" value="<?= htmlspecialchars($act['id']) ?>">
-                                        <button type="submit" class="row-action ws-act-reset" data-target-name="<?= htmlspecialchars($act['name']) ?>"><?= htmlspecialchars($act['label']) ?></button>
-                                    </form>
                                 <?php elseif ($act['kind'] === 'dismiss'): ?>
                                     <form method="POST" action="<?= htmlspecialchars($basePath) ?>" class="dismiss-warning-form" style="display: inline; margin: 0;">
                                         <input type="hidden" name="_csrf" value="<?= htmlspecialchars(AdminAuth::csrfToken(), ENT_QUOTES) ?>">
@@ -4043,22 +3927,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 window.recalcAllPaginatedCards();
             }
         }, 120);
-    });
-
-    document.querySelectorAll('.reset-system-status-form').forEach((form) => {
-        form.addEventListener('submit', async (event) => {
-            event.preventDefault();
-            const btn = form.querySelector('button[type="submit"]');
-            const targetName = btn ? (btn.getAttribute('data-target-name') || 'data ini') : 'data ini';
-            if (typeof window.Modal !== 'undefined' && typeof window.Modal.confirm === 'function') {
-                const confirmed = await window.Modal.confirm(
-                    'Hapus flag manual untuk ' + targetName + ' dan biarkan sistem menentukan ulang status yang sebenarnya?',
-                    'Kembalikan ke Sistem'
-                );
-                if (!confirmed) return;
-            }
-            form.submit();
-        });
     });
 
     document.querySelectorAll('.dismiss-warning-form').forEach((form) => {

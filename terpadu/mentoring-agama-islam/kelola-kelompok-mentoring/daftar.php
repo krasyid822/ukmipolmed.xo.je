@@ -163,8 +163,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $confirmMerge = (($_POST['confirm_merge'] ?? '') === '1');
         $duplicateMatch = null;
         $duplicateMatchField = '';
-        $masterCheck = MasterData::load();
-        foreach (($masterCheck['pendaftar'] ?? []) as $existing) {
+        $masterCheck = MasterData::loadAll();
+        foreach (($masterCheck['registrants'] ?? []) as $existing) {
             if (!is_array($existing)) continue;
             if ((string)($existing['status_pendaftaran'] ?? '') === 'Ditolak') continue;
             $exNim = preg_replace('/\s+/', '', strtoupper(trim((string)($existing['nim'] ?? ''))));
@@ -181,7 +181,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
         if ($duplicateMatch === null) {
-            foreach (($masterCheck['mentee'] ?? []) as $existing) {
+            foreach (($masterCheck['mentees'] ?? []) as $existing) {
                 if (!is_array($existing)) continue;
                 $exNim = preg_replace('/\s+/', '', strtoupper(trim((string)($existing['nim'] ?? ''))));
                 $exWa = MasterSchema::normalizePhone((string)($existing['nomor_whatsapp'] ?? ''));
@@ -280,8 +280,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'pengalaman_mentoring' => 'Pengalaman Mentoring',
                 'foto_profil' => 'Foto Profil',
             ];
-            $mergeSaved = MasterData::mutate(static function (array &$master) use ($newId, $incomingFields, $fieldLabels, $duplicateMatchField): void {
-                foreach ($master['pendaftar'] as &$row) {
+            $mergeRes = MasterData::transaction(static function (array $master) use ($newId, $incomingFields, $fieldLabels, $duplicateMatchField): array {
+                foreach ($master['registrants'] as &$row) {
                     if (!is_array($row) || (string)($row['id'] ?? '') !== $newId) continue;
                     $changes = [];
                     foreach ($fieldLabels as $k => $label) {
@@ -307,9 +307,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     break;
                 }
                 unset($row);
+                return $master;
             }, 'merge-pendaftar');
 
-            if ($mergeSaved) {
+            if (!empty($mergeRes['ok'])) {
                 $redirectUrl = $appBase . 'daftar?sukses=1&merged=1&id=' . urlencode($newId) . '&nama=' . urlencode($namaLengkap);
                 if ($isAjax) {
                     header('Content-Type: application/json; charset=utf-8');
@@ -326,7 +327,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 header('Location: ' . $redirectUrl);
                 exit;
             }
-            $formError = 'Gagal menggabungkan data pendaftaran. Silakan coba lagi.';
+            $formError = (string)($mergeRes['error'] ?? 'Gagal menggabungkan data pendaftaran. Silakan coba lagi.');
         }
 
         if ($formError === '' && $duplicateOffer === null) {
