@@ -1,0 +1,141 @@
+/* Komponen Modal UI bersama — UKMI POLMED */
+.modal-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 2147482000;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+    background: rgba(2, 6, 23, 0.72);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+}
+.modal-overlay.active {
+    display: flex;
+}
+.modal {
+    width: 100%;
+    max-width: 440px;
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 16px;
+    padding: 24px 22px;
+    color: #f8fafc;
+    text-align: center;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+    max-height: calc(100vh - 36px);
+    overflow-y: auto;
+    animation: ukmiModalIn 0.18s ease-out;
+}
+@keyframes ukmiModalIn {
+    from { opacity: 0; transform: scale(0.95) translateY(6px); }
+    to { opacity: 1; transform: scale(1) translateY(0); }
+}
+.modal-icon {
+    width: 52px;
+    height: 52px;
+    margin: 0 auto 12px;
+    border-radius: 999px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 24px;
+    font-weight: 700;
+}
+.modal-icon.info { background: rgba(56, 189, 248, 0.16); color: #38bdf8; }
+.modal-icon.success { background: rgba(16, 185, 129, 0.18); color: #34d399; }
+.modal-icon.error { background: rgba(239, 68, 68, 0.18); color: #f87171; }
+.modal-icon.warning,
+.modal-icon.confirm { background: rgba(245, 158, 11, 0.18); color: #fbbf24; }
+.modal-title {
+    margin: 0 0 8px;
+    font-size: 1.12rem;
+    font-weight: 700;
+    color: #f8fafc;
+}
+.modal-message {
+    margin: 0 0 18px;
+    font-size: 0.92rem;
+    line-height: 1.55;
+    color: #cbd5e1;
+    word-break: break-word;
+}
+.modal-actions {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.modal-btn {
+    padding: 9px 18px;
+    min-height: 40px;
+    border-radius: 10px;
+    border: 1px solid transparent;
+    font-family: inherit;
+    font-size: 0.9rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.modal-btn.primary { background: #0284c7; color: #fff; }
+.modal-btn.primary:hover { background: #0369a1; }
+.modal-btn.secondary { background: rgba(148, 163, 184, 0.14); border-color: #475569; color: #e2e8f0; }
+.modal-btn.secondary:hover { background: rgba(148, 163, 184, 0.24); }
+.modal-btn.danger { background: #dc2626; color: #fff; }
+.modal-btn.danger:hover { background: #b91c1c; }
+
+/* Tema terang */
+[data-theme="light"] .modal-overlay {
+    background: rgba(15, 23, 42, 0.45);
+}
+[data-theme="light"] .modal {
+    background: #ffffff;
+    border-color: rgba(15, 23, 42, 0.14);
+    color: #0f172a;
+    box-shadow: 0 24px 60px rgba(15, 23, 42, 0.18);
+}
+[data-theme="light"] .modal-title { color: #0f172a; }
+[data-theme="light"] .modal-message { color: #475569; }
+[data-theme="light"] .modal-icon.info { background: #e0f2fe; color: #0369a1; }
+[data-theme="light"] .modal-icon.success { background: #dcfce7; color: #15803d; }
+[data-theme="light"] .modal-icon.error { background: #fee2e2; color: #b91c1c; }
+[data-theme="light"] .modal-icon.warning,
+[data-theme="light"] .modal-icon.confirm { background: #fef3c7; color: #b45309; }
+[data-theme="light"] .modal-btn.secondary { background: #f1f5f9; border-color: rgba(15, 23, 42, 0.18); color: #1e293b; }
+[data-theme="light"] .modal-btn.secondary:hover { background: #e2e8f0; }
+
+/* Grup tombol bersama di dalam modal */
+.ui-btn-group {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: 0;
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid #475569;
+    max-width: 100%;
+}
+.ui-btn-group > button,
+.ui-btn-group > a,
+.ui-btn-group > form > button {
+    border: 0 !important;
+    border-radius: 0 !important;
+    border-right: 1px solid #475569 !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+}
+.ui-btn-group > *:last-child,
+.ui-btn-group > form:last-child > button {
+    border-right: 0 !important;
+}
+[data-theme="light"] .ui-btn-group {
+    background: #f8fafc;
+    border-color: rgba(15, 23, 42, 0.18);
+}
+[data-theme="light"] .ui-btn-group > button,
+[data-theme="light"] .ui-btn-group > a,
+[data-theme="light"] .ui-btn-group > form > button {
+    border-right-color: rgba(15, 23, 42, 0.14) !important;
+}

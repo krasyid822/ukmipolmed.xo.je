@@ -74,7 +74,27 @@ $dokPosterUrl = $dokPosterPath !== ''
     : '';
 $ogImageUrl = $dokPosterUrl !== '' ? $dokPosterUrl : $dokUrl;
 
-$botText = Watobot::buildMessageText($report);
+$botText = Watobot::buildMessageText($report, false);
+$catatanMode = ((string)($report['catatan_mode'] ?? 'teks') === 'link') ? 'link' : 'teks';
+$catatanLinks = [];
+if ($catatanMode === 'link' && is_array($report['catatan_links'] ?? null)) {
+    foreach ($report['catatan_links'] as $linkItem) {
+        if (!is_array($linkItem)) {
+            continue;
+        }
+        $url = trim((string)($linkItem['url'] ?? ''));
+        $scheme = strtolower((string)(parse_url($url, PHP_URL_SCHEME) ?? ''));
+        if ($url !== '' && filter_var($url, FILTER_VALIDATE_URL) && in_array($scheme, ['http', 'https'], true)) {
+            $catatanLinks[] = [
+                'label' => trim((string)($linkItem['label'] ?? '')) ?: 'Tautan Catatan',
+                'url' => $url,
+            ];
+        }
+    }
+}
+$catatanTerolah = ($catatanMode !== 'link' && is_array($report['catatan_terolah'] ?? null) && trim((string)($report['catatan_terolah']['ringkasan_utama'] ?? '')) !== '')
+    ? $report['catatan_terolah']
+    : null;
 $sentStatus = isset($_GET['sent']) ? (bool)$_GET['sent'] : null;
 $queuedStatus = !empty($_GET['queued']);
 ?>
@@ -207,7 +227,22 @@ $queuedStatus = !empty($_GET['queued']);
         }
         .btn-group {
             display: flex;
-            gap: 12px;
+            gap: 0;
+            border-radius: 10px;
+            overflow: hidden;
+            border: 1px solid rgba(148, 163, 184, 0.25);
+        }
+        .btn-group .btn {
+            border-radius: 0;
+        }
+        .btn-group .btn + .btn {
+            border-left: 1px solid rgba(148, 163, 184, 0.22);
+        }
+        [data-theme="light"] .btn-group {
+            border-color: rgba(15, 23, 42, 0.16);
+        }
+        [data-theme="light"] .btn-group .btn + .btn {
+            border-left-color: rgba(15, 23, 42, 0.14);
         }
         .btn {
             display: inline-flex;
@@ -253,6 +288,78 @@ $queuedStatus = !empty($_GET['queued']);
             box-shadow: 0 4px 12px rgba(0,0,0,0.3);
             z-index: 1000;
         }
+        .notes-card-title {
+            font-size: 1.1rem;
+            font-weight: 700;
+            color: #f1f5f9;
+            margin-bottom: 14px;
+        }
+        .notes-section {
+            margin-bottom: 14px;
+            font-size: 0.92rem;
+            line-height: 1.65;
+            color: #e2e8f0;
+        }
+        .notes-section:last-child {
+            margin-bottom: 0;
+        }
+        .notes-section-label {
+            font-weight: 700;
+            color: #38bdf8;
+            margin-bottom: 4px;
+            font-size: 0.88rem;
+        }
+        .notes-list {
+            margin: 0;
+            padding-left: 20px;
+        }
+        .notes-list li {
+            margin-bottom: 4px;
+        }
+        [data-theme="light"] {
+            --primary: #1e824c;
+            --primary-dark: #16653a;
+            --bg-color: #f5f6f2;
+            --card-bg: #ffffff;
+            --card-border: rgba(34, 40, 37, 0.14);
+            --text-main: #1b2420;
+            --text-muted: #52615a;
+        }
+        [data-theme="light"] .dok-img-wrapper {
+            background: #e6ebe8;
+        }
+        [data-theme="light"] .dok-caption {
+            background: linear-gradient(to top, rgba(20, 32, 26, 0.82), transparent);
+            color: #ffffff;
+            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+        }
+        [data-theme="light"] .title,
+        [data-theme="light"] .notes-card-title {
+            color: #14201a;
+        }
+        [data-theme="light"] .report-box {
+            background: #f8faf9;
+            border-color: rgba(34, 40, 37, 0.14);
+            color: #1b2420;
+        }
+        [data-theme="light"] .btn-secondary {
+            background: #eef2ef;
+            color: #1b2420;
+        }
+        [data-theme="light"] .btn-secondary:hover {
+            background: #e2e8e4;
+        }
+        [data-theme="light"] .notes-section {
+            color: #1b2420;
+        }
+        [data-theme="light"] .notes-section-label {
+            color: #1e824c;
+        }
+        [data-theme="light"] .card a[target="_blank"] {
+            background: #f8faf9 !important;
+            border-color: rgba(34, 40, 37, 0.16) !important;
+            color: #1e824c !important;
+        }
     </style>
 </head>
 <body>
@@ -279,7 +386,7 @@ $queuedStatus = !empty($_GET['queued']);
         <!-- 1. Foto Dokumentasi di Paling Atas Sesuai Bagian 4B -->
         <div class="dok-img-wrapper">
             <?php if ($mediaType === 'video'): ?>
-                <video src="<?= htmlspecialchars($dokUrl) ?>" <?= $dokPosterUrl !== '' ? 'poster="' . htmlspecialchars($dokPosterUrl) . '"' : '' ?> controls playsinline preload="metadata" style="width:100%;max-height:420px;display:block;background:#020617;"></video>
+                <video src="<?= htmlspecialchars($dokUrl) ?>" <?= $dokPosterUrl !== '' ? 'poster="' . htmlspecialchars($dokPosterUrl) . '"' : '' ?> controls playsinline preload="metadata" style="width:100%;max-height:420px;display:block;"></video>
             <?php else: ?>
                 <img src="<?= htmlspecialchars($dokUrl) ?>" alt="Dokumentasi Mentoring <?= htmlspecialchars($report['nama_tim']) ?>" loading="lazy">
             <?php endif; ?>
@@ -304,6 +411,82 @@ $queuedStatus = !empty($_GET['queued']);
             </div>
         </div>
     </div>
+
+    <?php if ($catatanMode === 'link' && $catatanLinks !== []): ?>
+        <div class="card">
+            <div class="content-body">
+                <h2 class="notes-card-title">Catatan Mentoring</h2>
+                <p style="font-size: 0.88rem; color: var(--text-muted); margin-bottom: 14px; line-height: 1.55;">
+                    Catatan sesi mentoring ini dikelola langsung di platform luar. Buka tautan berikut untuk melihat ringkasan dan materinya:
+                </p>
+                <div style="display: flex; flex-direction: column; gap: 10px;">
+                    <?php foreach ($catatanLinks as $cl): ?>
+                        <a href="<?= htmlspecialchars($cl['url'], ENT_QUOTES) ?>" target="_blank" rel="noopener noreferrer"
+                           style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; background: #0b1120; border: 1px solid #334155; border-radius: 10px; color: #38bdf8; text-decoration: none; font-weight: 600; font-size: 0.92rem;">
+                            <span style="overflow-wrap: anywhere;"><?= htmlspecialchars($cl['label'], ENT_QUOTES) ?></span>
+                            <span style="font-size: 0.82rem; color: #94a3b8; white-space: nowrap;">Buka &nearr;</span>
+                        </a>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+        </div>
+    <?php elseif ($catatanTerolah !== null): ?>
+        <?php
+        $esc = static fn($v): string => htmlspecialchars((string)$v, ENT_QUOTES);
+        $renderNotesList = static function (string $label, array $items) use ($esc): void {
+            $clean = [];
+            foreach ($items as $item) {
+                $t = trim((string)$item);
+                if ($t !== '') {
+                    $clean[] = $t;
+                }
+            }
+            if ($clean === []) {
+                return;
+            }
+            echo '<div class="notes-section">';
+            echo '<div class="notes-section-label">' . $esc($label) . '</div>';
+            echo '<ul class="notes-list">';
+            foreach ($clean as $item) {
+                echo '<li>' . $esc($item) . '</li>';
+            }
+            echo '</ul></div>';
+        };
+        ?>
+        <div class="card">
+            <div class="content-body">
+                <h2 class="notes-card-title">Catatan &amp; Ringkasan Sesi Mentoring</h2>
+
+                <div class="notes-section">
+                    <div class="notes-section-label">Ringkasan Utama</div>
+                    <p><?= nl2br($esc($catatanTerolah['ringkasan_utama'] ?? '')) ?></p>
+                </div>
+
+                <?php
+                $renderNotesList('Poin Penting', (array)($catatanTerolah['poin_penting'] ?? []));
+                $renderNotesList('Catatan Mentor', (array)($catatanTerolah['catatan_mentor'] ?? []));
+                ?>
+
+                <?php if (!empty($catatanTerolah['catatan_mentee']) && is_array($catatanTerolah['catatan_mentee'])): ?>
+                    <div class="notes-section">
+                        <div class="notes-section-label">Catatan Mentee</div>
+                        <ul class="notes-list">
+                            <?php foreach ($catatanTerolah['catatan_mentee'] as $cm): ?>
+                                <?php if (is_array($cm) && trim((string)($cm['catatan'] ?? '')) !== ''): ?>
+                                    <li><strong><?= $esc($cm['nama'] ?? 'Anonim') ?>:</strong> <?= $esc($cm['catatan']) ?></li>
+                                <?php endif; ?>
+                            <?php endforeach; ?>
+                        </ul>
+                    </div>
+                <?php endif; ?>
+
+                <?php
+                $renderNotesList('Tindak Lanjut', (array)($catatanTerolah['tindak_lanjut'] ?? []));
+                $renderNotesList('Doa & Harapan', (array)($catatanTerolah['doa_harapan'] ?? []));
+                ?>
+            </div>
+        </div>
+    <?php endif; ?>
 </div>
 
 <div class="copy-toast" id="toast">✓ Teks laporan berhasil disalin ke clipboard!</div>

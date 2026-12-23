@@ -46,7 +46,7 @@ Prinsip ini bersifat **PERMANEN** dan tidak boleh dihapus/direset.
 
 ## PRINSIP PERMANEN — MODAL UI UNTUK SEMUA ALERT & KONFIRMASI (WAJIB)
 
-- Seluruh notifikasi, alert, dan dialog konfirmasi **WAJIB** menggunakan komponen **Modal UI** (`.modal-overlay` / `.modal`) yang tersedia di aplikasi.
+- Seluruh notifikasi, alert, dan dialog konfirmasi **WAJIB** menggunakan komponen **Modal UI bersama** melalui `components/modal-ui.php` (`components/modal-ui.css` + `components/modal-ui.js`) dengan API tunggal `window.UkmiModal` (alias kompatibilitas `window.Modal`).
 - **Dilarang** menggunakan dialog bawaan browser (`alert()`, `confirm()`, `prompt()`).
 
 ## PRINSIP PERMANEN — PERBEDAAN PATH MODUL MENTORING (LOKAL VS PRODUKSI)
@@ -90,3 +90,19 @@ Prinsip ini bersifat **PERMANEN** dan tidak boleh dihapus/direset.
 
 - Seluruh halaman pada proyek utama maupun semua subproyek di bawah `/terpadu/` **WAJIB** menggunakan komponen loading overlay bersama `components/loading-overlay.php` (dilarang membuat markup/CSS/JS loading overlay sendiri).
 - Bagian yang boleh dikustomisasi per subproyek hanyalah **logo** (`logoSrc`, `logoWebpSrc`, `logoAlt` pada `$ukmiLoadingOverlayConfig`); struktur, animasi, CSS (`/components/loading-overlay.css`), dan skrip tetap mengikuti komponen bersama.
+
+## PRINSIP PERMANEN — PENYIMPANAN MEDIA MENGGUNAKAN TELEGRAM STORAGE (BUKAN S3)
+
+- Proyek ini **sudah tidak menggunakan S3 (Blomp S3)** lagi.
+- Seluruh penyimpanan file dan media (termasuk lampiran screenshot bug report, foto, dan dokumen) diarahkan ke **Telegram Storage** melalui `storage_driver.php`.
+- Nama file/fungsi `s3_*` (`s3_helper.php`, `s3_put_binary()`, `s3_available()`, dll.) hanyalah *wrapper* kompatibilitas lama; jangan menyebut atau mengasumsikan penyimpanan proyek menggunakan S3.
+
+## PRINSIP PERMANEN — UI TOMBOL TERGRUP UNTUK AKSI BERKAITAN
+
+- Beberapa tombol aksi yang saling berkaitan (mis. **Buka Form** + ikon **Salin Link**, atau tombol aksi pada satu baris/kartu) **WAJIB** dibungkus komponen **tombol tergrup** `.ui-btn-group` (didefinisikan di `public/assets/css/style.css`, dengan override tema terang), bukan tombol terpisah dengan jarak antar-tombol.
+- Tombol hanya-ikon (mis. salin ke klipboard) wajib memiliki `title` dan `aria-label`.
+- Dilarang membuat gaya grup tombol sendiri; gunakan `.ui-btn-group` bersama agar konsisten di tema gelap maupun terang.
+
+## PRINSIP PERMANEN — DROPDOWN KUSTOM (SEARCHABLE SELECT)
+
+- Seluruh elemen `<select>` pada modul mentoring (termasuk halaman admin/pengaturan) **WAJIB** menggunakan komponen dropdown kustom `public/assets/js/searchable-select.js` (atribut `data-searchable` + inisialisasi `initSearchableSelect()`), bukan dropdown bawaan browser polos.

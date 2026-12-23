@@ -19,7 +19,10 @@
 
             const applyTheme = () => {
                 document.documentElement.setAttribute('data-theme', next);
-                try { localStorage.setItem('appstore_theme', next); } catch (e) {}
+                try {
+                    localStorage.setItem('ukmi-theme', next);
+                    localStorage.setItem('appstore_theme', next);
+                } catch (e) {}
                 syncThemeButton();
             };
 
@@ -62,6 +65,12 @@
             transition.finished.finally(() => {
                 document.documentElement.classList.remove('is-theme-transitioning');
             });
+        });
+    }
+    if (typeof MutationObserver === 'function') {
+        new MutationObserver(syncThemeBtn).observe(document.documentElement, {
+            attributes: true,
+            attributeFilter: ['data-theme']
         });
     }
 

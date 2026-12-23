@@ -44,57 +44,10 @@
 		const t = theme === 'light' ? 'light' : 'dark';
 		document.documentElement.setAttribute('data-theme', t);
 		if (metaTheme) metaTheme.setAttribute('content', t === 'light' ? '#1E824C' : '#0f172a');
-		const themeBtn = document.getElementById('ukmi-theme-toggle');
-		if (themeBtn) {
-			themeBtn.setAttribute('aria-checked', t === 'light' ? 'true' : 'false');
-			themeBtn.title = t === 'light' ? 'Beralih ke tema gelap' : 'Beralih ke tema terang';
-			const thumb = themeBtn.querySelector('.theme-switch-thumb');
-			const label = themeBtn.querySelector('.theme-switch-label');
-			if (thumb) thumb.textContent = t === 'light' ? '☀️' : '🌙';
-			if (label) label.textContent = t === 'light' ? 'Tema Terang' : 'Tema Gelap';
-		}
 	};
 	let savedTheme = 'dark';
 	try { savedTheme = localStorage.getItem(THEME_KEY) || 'dark'; } catch (_) {}
 	applyTheme(savedTheme);
-	const bindThemeToggle = () => {
-		const themeBtn = document.getElementById('ukmi-theme-toggle');
-		if (!themeBtn || themeBtn.dataset.bound) return;
-		themeBtn.dataset.bound = '1';
-		applyTheme(document.documentElement.getAttribute('data-theme') || savedTheme);
-		themeBtn.addEventListener('click', () => {
-			const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
-			const commit = () => {
-				try { localStorage.setItem(THEME_KEY, next); } catch (_) {}
-				applyTheme(next);
-			};
-			const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-			if (!document.startViewTransition || reduced) {
-				commit();
-				return;
-			}
-			const rect = themeBtn.getBoundingClientRect();
-			const x = rect.left + rect.width / 2;
-			const y = rect.top + rect.height / 2;
-			const endRadius = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
-			document.documentElement.classList.add('is-theme-transitioning');
-			const transition = document.startViewTransition(commit);
-			transition.ready.then(() => {
-				document.documentElement.animate(
-					{ clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${endRadius}px at ${x}px ${y}px)`] },
-					{ duration: 420, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', pseudoElement: '::view-transition-new(root)' }
-				);
-			}).catch(() => {});
-			transition.finished.finally(() => {
-				document.documentElement.classList.remove('is-theme-transitioning');
-			});
-		});
-	};
-	if (document.readyState === 'loading') {
-		document.addEventListener('DOMContentLoaded', bindThemeToggle);
-	} else {
-		bindThemeToggle();
-	}
 
 	const nav = document.getElementById('site-nav');
 	const toggle = document.querySelector('.menu-toggle');

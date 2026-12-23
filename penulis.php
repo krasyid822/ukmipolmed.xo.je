@@ -94,7 +94,7 @@ if ($requestedTab === 'appstore' || $requestedTab === 'tulisan') {
 }
 
 $host = preg_replace('/:\d+$/', '', (string) ($_SERVER['HTTP_HOST'] ?? 'ukmipolmed.my.id'));
-$base = (PHP_SAPI === 'cli-server') ? ('http://' . ($_SERVER['HTTP_HOST'] ?? 'localhost:8000')) : 'https://ukmipolmed.my.id';
+$base = (PHP_SAPI === 'cli-server') ? ((ukmi_is_https() ? 'https://' : 'http://') . ($_SERVER['HTTP_HOST'] ?? 'localhost:8000')) : 'https://ukmipolmed.my.id';
 $canonicalUrl = $base . ($isAdmin ? '/penulis/admin' : '/penulis/' . rawurlencode($u));
 $title = $author ? ($author['pen_name'] . ' – Penulis Blog UKMI POLMED') : 'Penulis tidak ditemukan';
 $metaDesc = $author

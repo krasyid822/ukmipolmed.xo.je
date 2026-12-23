@@ -198,6 +198,17 @@ if ($docsSettings['mentoring_enabled']) {
                 if (!is_array($p) || empty($p['id'])) continue;
                 $dokPath = trim((string) ($p['dokumentasi_path'] ?? ''));
                 if ($dokPath === '' || !str_starts_with($dokPath, 'dokumentasi/')) continue;
+                $ext = strtolower(pathinfo($dokPath, PATHINFO_EXTENSION));
+                $isVideo = in_array($ext, ['mp4', 'webm'], true) || (($p['dokumentasi_type'] ?? '') === 'video');
+                if ($isVideo) {
+                    $posterPath = trim((string) ($p['dokumentasi_poster_path'] ?? ''));
+                    if ($posterPath === '' || (!str_starts_with($posterPath, 'dokumentasi/') && !str_starts_with($posterPath, 'og_meta/'))) {
+                        continue;
+                    }
+                    $p['_thumb_path'] = $posterPath;
+                } else {
+                    $p['_thumb_path'] = $dokPath;
+                }
                 $eligible[] = $p;
             }
             if (!empty($eligible)) {
@@ -215,7 +226,7 @@ if ($docsSettings['mentoring_enabled']) {
                         'title' => $tema,
                         'description' => $desc,
                         'url' => $docsSettings['mentoring_clickable'] ? ($mentoringBaseUrl . '/view?id=' . rawurlencode($pId)) : '',
-                        'thumb' => $mentoringBaseUrl . '/media?key=' . rawurlencode((string) $p['dokumentasi_path']),
+                        'thumb' => $mentoringBaseUrl . '/media?key=' . rawurlencode((string) $p['_thumb_path']),
                         'is_mentoring' => true,
                     ];
                 }

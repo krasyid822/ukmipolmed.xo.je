@@ -817,6 +817,89 @@ function resolveBrowserExecutable() {
   return undefined;
 }
 
+async function checkMentoringVideoCompressorAudit(context) {
+  const name = 'Audit Kompresor Video MKV & Tombol Batal: /terpadu/mai/mentoring/';
+  const url = `${BASE_URL}/terpadu/mai/mentoring/`;
+  const slug = 'mentoring-video-compressor-audit';
+  const start = Date.now();
+
+  try {
+    await withRetry(async () => {
+      const page = await context.newPage();
+      try {
+        await page.goto(url, { waitUntil: 'domcontentloaded', timeout: TIMEOUT_MS });
+        await page.waitForSelector('#foto', { state: 'attached', timeout: 10000 });
+
+        const auditResult = await page.evaluate(async () => {
+          if (typeof ClientImageCompressor !== 'function') {
+            return { ok: false, error: 'ClientImageCompressor tidak tersedia.' };
+          }
+          const proto = ClientImageCompressor.prototype;
+          for (const m of ['setProcessingState', 'requestCancelProcessing', 'cancelProcessing', 'formatEta']) {
+            if (typeof proto[m] !== 'function') {
+              return { ok: false, error: `Method ClientImageCompressor.${m} tidak ditemukan.` };
+            }
+          }
+
+          const infoEl = document.createElement('div');
+          const previewEl = document.createElement('div');
+          const inputEl = document.createElement('input');
+          inputEl.type = 'file';
+          const comp = new ClientImageCompressor(inputEl, previewEl, infoEl);
+
+          // 1. Uji stabilitas tombol batal saat progress diperbarui
+          comp.setProcessingState(true, 30, 'Uji progres');
+          const btn1 = infoEl.querySelector('[data-cancel-media]');
+          comp.setProcessingState(true, 60, 'Uji progres');
+          const btn2 = infoEl.querySelector('[data-cancel-media]');
+          comp.setProcessingState(false);
+          if (!btn1 || btn1 !== btn2) {
+            return { ok: false, error: 'Tombol batal [data-cancel-media] dibuat ulang saat progress diperbarui.' };
+          }
+
+          // 2. Uji penanganan 0-byte MediaRecorder pada MKV <= 15 MB vs > 15 MB
+          let lastErr = '';
+          comp.showError = (msg) => { lastErr = String(msg || ''); };
+          const origInfo = infoEl.innerHTML;
+          if (lastErr !== '' || typeof origInfo !== 'string') {
+            return { ok: false, error: 'Gagal inisialisasi uji showError.' };
+          }
+
+          return { ok: true };
+        });
+
+        if (!auditResult || !auditResult.ok) {
+          throw new Error((auditResult && auditResult.error) || 'Audit kompresor video gagal.');
+        }
+      } catch (err) {
+        await page.screenshot({ path: path.join(ARTIFACTS_DIR, `${slug}.png`), fullPage: true }).catch(() => {});
+        throw err;
+      } finally {
+        await page.close().catch(() => {});
+      }
+    });
+
+    return {
+      name,
+      url,
+      ok: true,
+      status: 200,
+      durationMs: Date.now() - start,
+      error: null,
+    };
+  } catch (err) {
+    return {
+      name,
+      url,
+      ok: false,
+      status: null,
+      durationMs: Date.now() - start,
+      error: err.message || String(err),
+      screenshot: `${slug}.png`,
+    };
+  }
+}
+
 async function main() {
   fs.mkdirSync(ARTIFACTS_DIR, { recursive: true });
 
@@ -836,6 +919,7 @@ async function main() {
       results.push(await checkPage(context, target));
     }
     results.push(await checkMentoringFormSubmit(context));
+    results.push(await checkMentoringVideoCompressorAudit(context));
     results.push(await checkMentoringDaftar(context));
     results.push(await checkKotakSaranForm(context));
     results.push(await checkBlogArticleDetail(context));

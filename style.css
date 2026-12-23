@@ -78,6 +78,9 @@
   navigation: auto;
 }
 
+html.is-theme-transitioning::view-transition {
+  pointer-events: none;
+}
 html.is-theme-transitioning::view-transition-old(root),
 html.is-theme-transitioning::view-transition-new(root) {
   animation: none;
@@ -640,7 +643,7 @@ header.header {
             scroll-behavior: smooth;
             scrollbar-width: none;
             -webkit-overflow-scrolling: touch;
-            touch-action: pan-x pan-y pinch-zoom;
+            touch-action: pan-y pinch-zoom;
             overscroll-behavior-x: contain;
             padding-bottom: 2px;
             align-items: flex-start; /* allow slides to size independently */
@@ -656,6 +659,7 @@ header.header {
 
         body.page-home .hero-slide {
             scroll-snap-align: start;
+            scroll-snap-stop: always;
             border-radius: 0;
             overflow: hidden;
             border: 0;
@@ -1736,6 +1740,41 @@ header.header {
 			body.page-blog .comment-list li { position: relative; text-align: left; margin-bottom:10px; }
 			body.page-blog .comment-list .reply-form { margin-top:8px; border-left:2px solid rgba(255,255,255,0.03); padding-left:10px; }
 			body.page-blog .comment-list .reply-form .btn { min-height: auto; padding: 8px 12px; font-size: 13px; border-radius: 8px; }
+			body.page-blog form[data-comment-form] .comment-input {
+				width: 100%;
+				box-sizing: border-box;
+				padding: 10px 12px;
+				border-radius: 8px;
+				border: 1.5px solid rgba(255, 255, 255, 0.28);
+				background: rgba(255, 255, 255, 0.05);
+				color: var(--text);
+				font: inherit;
+				font-size: 14px;
+				transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+			}
+			body.page-blog form[data-comment-form] textarea.comment-input {
+				resize: vertical;
+				min-height: 92px;
+			}
+			body.page-blog .comment-list .reply-form .comment-input {
+				padding: 8px 10px;
+			}
+			body.page-blog .comment-list .reply-form textarea.comment-input {
+				min-height: 72px;
+			}
+			body.page-blog form[data-comment-form] .comment-input::placeholder {
+				color: var(--muted);
+				opacity: 0.75;
+			}
+			body.page-blog form[data-comment-form] .comment-input:hover {
+				border-color: rgba(255, 255, 255, 0.48);
+			}
+			body.page-blog form[data-comment-form] .comment-input:focus {
+				outline: none;
+				border-color: var(--accent);
+				box-shadow: 0 0 0 3px rgba(108, 247, 197, 0.2);
+				background: rgba(255, 255, 255, 0.08);
+			}
 			body.page-blog .comment-list .reply-btn { font-size:13px; color:var(--accent); }
 			body.page-blog .delete-comment-form button { display: none; }
 			/* Make delete button look like the reply link when visible */
@@ -3043,6 +3082,29 @@ body.page-penulis-panel .danger {background:rgba(255,255,255,0.06);color:var(--t
 			color: #fff;
 		}
 
+		[data-theme="light"] body.page-admin .admin-quick-nav {
+			background: rgba(248, 250, 252, 0.94);
+			border-bottom: 1px solid rgba(15, 23, 42, 0.12);
+		}
+
+		[data-theme="light"] body.page-admin .admin-quick-nav a {
+			color: #1e293b;
+			background: #ffffff;
+			border-color: rgba(15, 23, 42, 0.18);
+		}
+
+		[data-theme="light"] body.page-admin .admin-quick-nav a:hover {
+			color: #0369a1;
+			border-color: #0284c7;
+			background: #e0f2fe;
+		}
+
+		[data-theme="light"] body.page-admin .admin-quick-nav a.is-active {
+			color: #075985;
+			border-color: #0284c7;
+			background: #bae6fd;
+		}
+
 		body.page-admin .autosave-banner {
 			display: flex;
 			align-items: center;
@@ -3399,6 +3461,10 @@ body.page-penulis-panel .danger {background:rgba(255,255,255,0.06);color:var(--t
 			text-decoration: none;
 			background: transparent;
 			border: 0;
+			border-radius: 0;
+			cursor: pointer;
+			margin: 0;
+			box-shadow: none;
 			transition: background 0.15s ease, color 0.15s ease;
 		}
 		body.page-admin .admin-topbar-group .admin-topbar-icon-btn:hover {
@@ -4224,10 +4290,14 @@ body.page-home .hero-split {
   border-color: rgba(30, 130, 76, 0.22);
   color: var(--color-primary);
 }
-[data-theme="light"] body.page-home #shortcut .tag,
+[data-theme="light"] body.page-home #shortcut .tag {
+  background: transparent;
+  border-color: transparent;
+}
 [data-theme="light"] body.page-home #dokumentasi .tag {
   background: transparent;
   border-color: transparent;
+  color: rgba(187, 247, 208, 0.95);
 }
 [data-theme="light"] body.page-home .footer-now {
   background: transparent;
@@ -4279,28 +4349,64 @@ body.page-home .hero-split {
   border-color: rgba(30, 130, 76, 0.25);
 }
 [data-theme="light"] body.page-home .doc-card {
-  background: rgba(245, 246, 242, 0.55);
-  border-color: rgba(34, 40, 37, 0.12);
-  color: var(--color-foreground);
-  box-shadow: 0 8px 24px rgba(34, 40, 37, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  background: #16261e;
+  border-color: rgba(30, 130, 76, 0.28);
+  color: #f8faf9;
+  box-shadow: 0 8px 24px rgba(22, 38, 30, 0.16);
 }
 [data-theme="light"] body.page-home .doc-card:hover,
 [data-theme="light"] body.page-home .doc-card:focus-visible {
-  border-color: rgba(30, 130, 76, 0.35);
-  box-shadow: 0 12px 28px rgba(34, 40, 37, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.75);
+  border-color: rgba(30, 130, 76, 0.55);
+  box-shadow: 0 12px 28px rgba(22, 38, 30, 0.24);
 }
 [data-theme="light"] body.page-home .doc-card > img.doc-thumb {
-  filter: saturate(1.25) brightness(1.05);
-  opacity: 0.45;
+  filter: saturate(1.18) brightness(0.86);
+  opacity: 0.88;
+}
+[data-theme="light"] body.page-home .doc-card h3 {
+  color: #ffffff;
 }
 [data-theme="light"] body.page-home .doc-card p {
-  color: var(--muted);
+  color: rgba(236, 245, 240, 0.88);
 }
 [data-theme="light"] body.page-home .doc-card::after {
-  background: linear-gradient(145deg, rgba(245, 246, 242, 0.55), rgba(236, 238, 233, 0.78));
+  background: linear-gradient(155deg, rgba(14, 24, 19, 0.38), rgba(14, 24, 19, 0.72));
 }
 
-/* Blog (Light) */
+.cta-spotlight-backdrop {
+	position: fixed;
+	inset: 0;
+	z-index: 9998;
+	background: rgba(5, 10, 22, 0.56);
+	backdrop-filter: blur(6px);
+	-webkit-backdrop-filter: blur(6px);
+	opacity: 0;
+	transition: opacity 0.24s ease;
+}
+.cta-spotlight-backdrop.is-visible {
+	opacity: 1;
+}
+[data-theme="light"] .cta-spotlight-backdrop {
+	background: rgba(245, 246, 242, 0.62);
+}
+.cta-spotlight-ring {
+	position: fixed;
+	z-index: 9999;
+	pointer-events: none;
+	border-radius: 14px;
+	border: 2px solid var(--accent);
+	box-shadow: 0 0 0 4px rgba(108, 247, 197, 0.22), 0 12px 30px rgba(0, 0, 0, 0.28);
+	opacity: 0;
+	transform: scale(0.97);
+	transition: opacity 0.24s ease, transform 0.24s ease;
+}
+.cta-spotlight-ring.is-visible {
+	opacity: 1;
+	transform: scale(1);
+}
+[data-theme="light"] .cta-spotlight-ring {
+	box-shadow: 0 0 0 4px rgba(30, 130, 76, 0.22), 0 12px 28px rgba(22, 38, 30, 0.18);
+}
 [data-theme="light"] body.page-blog {
   background: radial-gradient(circle at 20% 15%, rgba(216, 239, 226, 0.65), transparent 38%),
     radial-gradient(circle at 85% 0%, rgba(230, 168, 23, 0.08), transparent 32%),
@@ -4348,6 +4454,19 @@ body.page-home .hero-split {
 [data-theme="light"] body.page-blog .search-form input[type="search"]:focus {
   border-color: var(--color-primary);
   box-shadow: 0 0 0 3px rgba(30, 130, 76, 0.18);
+}
+[data-theme="light"] body.page-blog form[data-comment-form] .comment-input {
+  border-color: rgba(15, 23, 42, 0.3);
+  background: var(--color-surface);
+  color: var(--color-foreground);
+}
+[data-theme="light"] body.page-blog form[data-comment-form] .comment-input:hover {
+  border-color: rgba(15, 23, 42, 0.5);
+}
+[data-theme="light"] body.page-blog form[data-comment-form] .comment-input:focus {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px rgba(30, 130, 76, 0.18);
+  background: var(--color-white);
 }
 [data-theme="light"] body.page-blog .comment-keyboard .ck-emoji:hover,
 [data-theme="light"] body.page-blog .comment-keyboard .ck-paste {
@@ -6327,4 +6446,28 @@ body.page-kotak-saran .ks-add-subpost-btn {
 }
 .ks-section-chip-remove:hover {
     opacity: 1;
+}
+
+/* Status Page (Light) */
+[data-theme="light"] body.page-status .badge {
+  background: #eef2ef;
+  color: #1b2420;
+  border-color: rgba(34, 40, 37, 0.14);
+}
+[data-theme="light"] body.page-status .pill {
+  background: rgba(30, 130, 76, 0.12);
+  color: #16653a;
+  border-color: rgba(30, 130, 76, 0.28);
+}
+[data-theme="light"] body.page-status .kv div {
+  border-color: rgba(34, 40, 37, 0.1);
+}
+[data-theme="light"] body.page-status .btn-flat {
+  background: #ffffff;
+  color: #1b2420;
+  border-color: rgba(34, 40, 37, 0.18);
+}
+[data-theme="light"] body.page-status .btn-flat:hover {
+  border-color: #1e824c;
+  color: #1e824c;
 }

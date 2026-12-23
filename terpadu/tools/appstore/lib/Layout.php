@@ -47,7 +47,7 @@ class Layout {
     <script>
         (function () {
             try {
-                var saved = localStorage.getItem('appstore_theme');
+                var saved = localStorage.getItem('ukmi-theme') || localStorage.getItem('appstore_theme');
                 var theme = (saved === 'dark' || saved === 'light')
                     ? saved
                     : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
@@ -136,7 +136,7 @@ class Layout {
     </div>
 
     <script src="<?= appstore_e($base) ?>/assets/appstore.js?v=<?= appstore_e($ver) ?>" defer></script>
-    <script src="/components/bug-report-widget.js?v=7" defer></script>
+    <script src="/components/bug-report-widget.js?v=20" defer></script>
 </body>
 </html>
         <?php

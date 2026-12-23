@@ -88,6 +88,7 @@ RewriteRule ^(.+?)/?$ $1.php [L,QSA]
     Header set Referrer-Policy "strict-origin-when-cross-origin"
     Header set Permissions-Policy "geolocation=(), microphone=(), camera=()"
     Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
+    Header set Content-Security-Policy "default-src 'self' https: data: blob:; script-src 'self' 'unsafe-inline' https:; style-src 'self' 'unsafe-inline' https:; img-src 'self' https: data: blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self';"
 </IfModule>
 
 # ── Cache static assets (Core Web Vitals / PageSpeed) ──
@@ -198,9 +199,16 @@ RedirectMatch 404 /(?!\.well-known(?:/|$))\.
 <FilesMatch "\.sh$">
     Require all denied
 </FilesMatch>
+<FilesMatch "(?i)\.(log|py|sql|bak|example|env)$">
+    Require all denied
+</FilesMatch>
 
 # Legacy Apache 2.2 fallback
 <IfModule mod_access_compat.c>
+    <FilesMatch "(?i)\.(log|py|sql|bak|example|env)$">
+        Order allow,deny
+        Deny from all
+    </FilesMatch>
     <FilesMatch "^(insights|data)\.json$">
         Order allow,deny
         Deny from all

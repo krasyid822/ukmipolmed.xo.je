@@ -79,13 +79,89 @@ if (!function_exists('ukmi_csrf_valid')) {
 	}
 }
 
+if (!function_exists('ukmi_ip_in_cidr')) {
+	function ukmi_ip_in_cidr(string $ip, string $cidr): bool
+	{
+		if (strpos($cidr, '/') === false) {
+			return false;
+		}
+		[$subnet, $bits] = explode('/', $cidr, 2);
+		$ipBin = @inet_pton($ip);
+		$subnetBin = @inet_pton($subnet);
+		if ($ipBin === false || $subnetBin === false || strlen($ipBin) !== strlen($subnetBin)) {
+			return false;
+		}
+		$maxBits = strlen($ipBin) * 8;
+		$bits = (int) $bits;
+		if ($bits < 0 || $bits > $maxBits) {
+			return false;
+		}
+		$fullBytes = intdiv($bits, 8);
+		$remBits = $bits % 8;
+		if ($fullBytes > 0 && substr($ipBin, 0, $fullBytes) !== substr($subnetBin, 0, $fullBytes)) {
+			return false;
+		}
+		if ($remBits > 0) {
+			$mask = (0xFF << (8 - $remBits)) & 0xFF;
+			if ((ord($ipBin[$fullBytes]) & $mask) !== (ord($subnetBin[$fullBytes]) & $mask)) {
+				return false;
+			}
+		}
+		return true;
+	}
+}
+
+if (!function_exists('ukmi_is_cloudflare_ip')) {
+	function ukmi_is_cloudflare_ip(string $ip): bool
+	{
+		if ($ip === '' || !filter_var($ip, FILTER_VALIDATE_IP)) {
+			return false;
+		}
+		static $ranges = [
+			// IPv4
+			'173.245.48.0/20',
+			'103.21.244.0/22',
+			'103.22.200.0/22',
+			'103.31.4.0/22',
+			'141.101.64.0/18',
+			'108.162.192.0/18',
+			'190.93.240.0/20',
+			'188.114.96.0/20',
+			'197.234.240.0/22',
+			'198.41.128.0/17',
+			'162.158.0.0/15',
+			'104.16.0.0/13',
+			'104.24.0.0/14',
+			'172.64.0.0/13',
+			'131.0.72.0/22',
+			// IPv6
+			'2400:cb00::/32',
+			'2606:4700::/32',
+			'2803:f800::/32',
+			'2405:b500::/32',
+			'2405:8100::/32',
+			'2a06:98c0::/29',
+			'2c0f:f248::/32',
+		];
+		foreach ($ranges as $cidr) {
+			if (ukmi_ip_in_cidr($ip, $cidr)) {
+				return true;
+			}
+		}
+		return false;
+	}
+}
+
 if (!function_exists('ukmi_client_ip')) {
 	function ukmi_client_ip(): string
 	{
-		$candidates = [
-			$_SERVER['HTTP_CF_CONNECTING_IP'] ?? '',
-			$_SERVER['REMOTE_ADDR'] ?? '',
-		];
+		$remoteAddr = trim((string) ($_SERVER['REMOTE_ADDR'] ?? ''));
+		$candidates = [];
+		// Hanya percayai CF-Connecting-IP jika request melewati Cloudflare (CF-Ray ada) dan REMOTE_ADDR milik Cloudflare.
+		if (!empty($_SERVER['HTTP_CF_RAY']) && !empty($_SERVER['HTTP_CF_CONNECTING_IP']) && ukmi_is_cloudflare_ip($remoteAddr)) {
+			$candidates[] = $_SERVER['HTTP_CF_CONNECTING_IP'];
+		}
+		$candidates[] = $remoteAddr;
 		foreach ($candidates as $candidate) {
 			$ip = trim((string) $candidate);
 			if ($ip !== '' && filter_var($ip, FILTER_VALIDATE_IP)) {
@@ -189,5 +265,98 @@ if (!function_exists('ukmi_respond_error')) {
 			require __DIR__ . '/error.php';
 		}
 		exit;
+	}
+}
+
+if (!function_exists('ukmi_audit_notify')) {
+	function ukmi_audit_notify(string $event, array $meta = [], int $cooldownSec = 0): void
+	{
+		if (PHP_SAPI === 'cli' || !function_exists('curl_init')) {
+			return;
+		}
+		$ip = ukmi_client_ip();
+		$host = (string) ($_SERVER['HTTP_HOST'] ?? '-');
+		$lines = [
+			'[UKMI AUDIT] ' . $event,
+			'Waktu: ' . date('Y-m-d H:i:s T'),
+			'IP: ' . $ip,
+			'Host: ' . $host,
+		];
+		foreach ($meta as $k => $v) {
+			$val = trim(str_replace(["\r", "\n"], ' ', (string) $v));
+			if ($val !== '') {
+				$lines[] = (string) $k . ': ' . $val;
+			}
+		}
+		// Fallback log lokal append-only agar event audit tetap tercatat jika Telegram gagal/tidak dikonfigurasi.
+		$logDir = __DIR__ . '/seo-cache';
+		if (!is_dir($logDir)) {
+			@mkdir($logDir, 0750, true);
+		}
+		$logMeta = [];
+		foreach ($meta as $k => $v) {
+			$val = trim(str_replace(["\r", "\n"], ' ', (string) $v));
+			if ($val !== '') {
+				$logMeta[] = (string) $k . '=' . $val;
+			}
+		}
+		$logLine = sprintf(
+			"[%s] event=%s ip=%s host=%s%s\n",
+			date('c'),
+			$event,
+			$ip,
+			$host,
+			$logMeta !== [] ? (' ' . implode(' ', $logMeta)) : ''
+		);
+		@file_put_contents($logDir . '/security-audit.log', $logLine, FILE_APPEND | LOCK_EX);
+
+		$cfg = null;
+		if (function_exists('storage_config')) {
+			$loaded = storage_config();
+			$cfg = is_array($loaded) ? $loaded : null;
+		} else {
+			$cfgPath = __DIR__ . '/storage_config.php';
+			if (is_readable($cfgPath)) {
+				$loaded = @include $cfgPath;
+				$cfg = is_array($loaded) ? $loaded : null;
+			}
+		}
+		if (!is_array($cfg)) {
+			return;
+		}
+		$tg = is_array($cfg['telegram'] ?? null) ? $cfg['telegram'] : [];
+		$token = trim((string) ($tg['bot_token'] ?? ''));
+		$chatId = trim((string) ($tg['audit_chat_id'] ?? ''));
+		$apiBase = rtrim(trim((string) ($tg['api_base'] ?? 'https://api.telegram.org')), '/');
+		if ($token === '' || $chatId === '' || $apiBase === '') {
+			return;
+		}
+		if ($cooldownSec > 0) {
+			$cdFile = rtrim(sys_get_temp_dir(), '/\\') . '/ukmi_audit_cd_' . sha1($event . '|' . $ip) . '.ts';
+			$now = time();
+			$last = is_file($cdFile) ? (int) @file_get_contents($cdFile) : 0;
+			if ($last > 0 && ($now - $last) < $cooldownSec) {
+				return;
+			}
+			@file_put_contents($cdFile, (string) $now, LOCK_EX);
+		}
+		$text = implode("\n", $lines);
+		$ch = @curl_init($apiBase . '/bot' . $token . '/sendMessage');
+		if (!$ch) {
+			return;
+		}
+		@curl_setopt_array($ch, [
+			CURLOPT_POST => true,
+			CURLOPT_POSTFIELDS => [
+				'chat_id' => $chatId,
+				'text' => $text,
+				'disable_web_page_preview' => 'true',
+			],
+			CURLOPT_RETURNTRANSFER => true,
+			CURLOPT_CONNECTTIMEOUT => 2,
+			CURLOPT_TIMEOUT => 3,
+		]);
+		@curl_exec($ch);
+		@curl_close($ch);
 	}
 }

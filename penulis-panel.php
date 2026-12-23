@@ -40,12 +40,11 @@ if (!author_can_write($me)) {
 }
 $username = (string) ($me['username'] ?? '');
 $meFeatures = (isset($me['features']) && is_array($me['features'])) ? $me['features'] : null;
-$allowAssessment = $meFeatures === null ? true : in_array('assessment', $meFeatures, true);
+$allowAssessment = false;
 $allowEmbed = $meFeatures === null ? true : in_array('embed', $meFeatures, true);
 
 if (isset($_GET['logout'])) {
-    session_destroy();
-    header('Location: /admin');
+    header('Location: /penulis-panel');
     exit;
 }
 
@@ -511,7 +510,7 @@ $profileView = isset($_GET['profile']);
     <div class="row" style="margin:0;">
       <a class="btn" href="?profile=1">Pengaturan Profil</a>
       <a class="btn" href="/penulis/<?php echo rawurlencode($username); ?>" target="_blank" rel="noopener">Lihat profil</a>
-      <a class="btn" href="?logout=1">Keluar</a>
+      <form method="post" action="/logout" style="display:inline;margin:0;"><?php echo ukmi_csrf_field(); ?><button type="submit" class="btn" style="cursor:pointer;">Keluar</button></form>
     </div>
   </div>
 

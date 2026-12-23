@@ -19,6 +19,7 @@ class ProfilePhoto {
     public const TARGET_SIZE = 512;          // px (persegi)
     public const JPEG_QUALITY = 80;
     public const WEBP_QUALITY = 80;
+    public const AVIF_QUALITY = 50;
 
     /**
      * Simpan foto profil dari file upload ($_FILES).
@@ -28,7 +29,13 @@ class ProfilePhoto {
      */
     public static function storeUpload(string $entityType, string $entityId, array $file): string {
         $prepared = self::prepareFromUpload($entityType, $file);
-        return self::storePrepared($entityType, $entityId, $prepared['binary']);
+        return self::storePrepared(
+            $entityType,
+            $entityId,
+            $prepared['binary'],
+            $prepared['ext'] ?? null,
+            $prepared['mime'] ?? null
+        );
     }
 
     /**
@@ -57,26 +64,62 @@ class ProfilePhoto {
         }
 
         $info = @getimagesize($file['tmp_name']);
-        if ($info === false) {
-            throw new \InvalidArgumentException('Berkas yang diunggah bukan foto yang valid.');
+        $mime = is_array($info) ? strtolower((string)($info['mime'] ?? '')) : '';
+        if ($mime === '' && function_exists('finfo_open')) {
+            $finfo = @finfo_open(FILEINFO_MIME_TYPE);
+            if ($finfo) {
+                $detected = @finfo_file($finfo, $file['tmp_name']);
+                @finfo_close($finfo);
+                if (is_string($detected)) {
+                    $mime = strtolower(trim($detected));
+                }
+            }
         }
 
-        $mime = strtolower($info['mime'] ?? '');
-        if (!in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true)) {
-            throw new \InvalidArgumentException('Format foto harus JPG, PNG, atau WEBP.');
+        if (!in_array($mime, ['image/jpeg', 'image/png', 'image/webp', 'image/avif'], true)) {
+            throw new \InvalidArgumentException('Format foto harus JPG, PNG, WEBP, atau AVIF.');
+        }
+
+        // Fast-path passthrough: jika foto non-logo sudah AVIF persegi <= 512px dan <= 250 KB,
+        // langsung simpan tanpa re-encode untuk menghemat CPU server saat ramai.
+        if (
+            $entityType !== 'team'
+            && $mime === 'image/avif'
+            && ($file['size'] ?? 0) <= 256000
+            && is_array($info)
+            && (int)($info[0] ?? 0) > 0
+            && (int)($info[0] ?? 0) <= self::TARGET_SIZE
+            && (int)($info[0] ?? 0) === (int)($info[1] ?? 0)
+        ) {
+            $rawBinary = @file_get_contents($file['tmp_name']);
+            if (is_string($rawBinary) && $rawBinary !== '') {
+                return [
+                    'binary' => $rawBinary,
+                    'sha256' => hash('sha256', $rawBinary),
+                    'phash' => self::averageHash($rawBinary),
+                    'width' => (int)$info[0],
+                    'height' => (int)$info[1],
+                    'mime' => 'image/avif',
+                    'ext' => 'avif',
+                ];
+            }
         }
 
         // Logo kelompok tidak boleh terpotong (contain), foto orang dipotong persegi (cover)
         $mode = ($entityType === 'team') ? 'contain' : 'cover';
 
-        $jpegBinary = self::toSquareJpeg($file['tmp_name'], $mime, $mode);
+        $encoded = self::toSquareJpeg($file['tmp_name'], $mime, $mode);
+        $outExt = function_exists('imageavif') ? 'avif' : (function_exists('imagewebp') ? 'webp' : 'jpg');
+        $outMime = $outExt === 'avif' ? 'image/avif' : ($outExt === 'webp' ? 'image/webp' : 'image/jpeg');
 
         return [
-            'binary' => $jpegBinary,
-            'sha256' => hash('sha256', $jpegBinary),
-            'phash' => self::averageHash($jpegBinary),
+            'binary' => $encoded,
+            'sha256' => hash('sha256', $encoded),
+            'phash' => self::averageHash($encoded),
             'width' => self::TARGET_SIZE,
             'height' => self::TARGET_SIZE,
+            'mime' => $outMime,
+            'ext' => $outExt,
         ];
     }
 
@@ -85,7 +128,13 @@ class ProfilePhoto {
      *
      * @throws \RuntimeException
      */
-    public static function storePrepared(string $entityType, string $entityId, string $jpegBinary): string {
+    public static function storePrepared(
+        string $entityType,
+        string $entityId,
+        string $jpegBinary,
+        ?string $ext = null,
+        ?string $mime = null
+    ): string {
         self::validateEntityType($entityType);
 
         if (!preg_match('/^[A-Za-z0-9_-]+$/', $entityId)) {
@@ -93,8 +142,10 @@ class ProfilePhoto {
         }
 
         $folder = Config::get('storage.folders.profil', 'profil/');
-        $ext = function_exists('imagewebp') ? 'webp' : 'jpg';
-        $mime = $ext === 'webp' ? 'image/webp' : 'image/jpeg';
+        if ($ext === null || $mime === null) {
+            $ext = function_exists('imageavif') ? 'avif' : (function_exists('imagewebp') ? 'webp' : 'jpg');
+            $mime = $ext === 'avif' ? 'image/avif' : ($ext === 'webp' ? 'image/webp' : 'image/jpeg');
+        }
         $relativePath = $folder . $entityType . '/' . $entityId . '.' . $ext;
 
         $s3 = new S3Client();
@@ -176,8 +227,8 @@ class ProfilePhoto {
             $hex .= dechex(bindec(substr($bits, $i, 4)));
         }
 
-        imagedestroy($image);
-        imagedestroy($small);
+        if (PHP_VERSION_ID < 80000) { imagedestroy($image); }
+        if (PHP_VERSION_ID < 80000) { imagedestroy($small); }
 
         return $hex;
     }
@@ -233,6 +284,9 @@ class ProfilePhoto {
             case 'image/webp':
                 $src = @imagecreatefromwebp($sourcePath);
                 break;
+            case 'image/avif':
+                $src = function_exists('imagecreatefromavif') ? @imagecreatefromavif($sourcePath) : false;
+                break;
             default:
                 $src = false;
         }
@@ -269,15 +323,17 @@ class ProfilePhoto {
         }
 
         ob_start();
-        if (function_exists('imagewebp')) {
+        if (function_exists('imageavif')) {
+            imageavif($dst, null, self::AVIF_QUALITY);
+        } elseif (function_exists('imagewebp')) {
             imagewebp($dst, null, self::WEBP_QUALITY);
         } else {
             imagejpeg($dst, null, self::JPEG_QUALITY);
         }
         $binary = ob_get_clean();
 
-        imagedestroy($src);
-        imagedestroy($dst);
+        if (PHP_VERSION_ID < 80000) { imagedestroy($src); }
+        if (PHP_VERSION_ID < 80000) { imagedestroy($dst); }
 
         if (!is_string($binary) || $binary === '') {
             throw new \RuntimeException('Gagal memproses foto.');

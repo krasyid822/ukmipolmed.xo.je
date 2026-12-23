@@ -124,6 +124,7 @@ if ($laporanGender !== '') {
     $exportQuery['laporan_gender'] = $laporanGender;
 }
 $exportPdfUrl = $basePath . 'ekspor-pdf' . ($exportQuery !== [] ? '?' . http_build_query($exportQuery) : '');
+$kalenderUrl = $appBase . 'kalender' . ($laporanGender !== '' ? '?' . http_build_query(['gender' => $laporanGender]) : '');
 
 $h = static fn($value): string => htmlspecialchars((string)$value, ENT_QUOTES);
 ?>
@@ -230,6 +231,8 @@ $h = static fn($value): string => htmlspecialchars((string)$value, ENT_QUOTES);
 
         .export-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
         .export-row .btn-action { width: auto; min-height: 42px; padding: 9px 18px; }
+        .export-row .btn-secondary-link { background: #1e293b; border: 1px solid #334155; color: #e2e8f0; }
+        .export-row .btn-secondary-link:hover { background: #334155; border-color: var(--primary); }
         .export-note { font-size: 0.78rem; color: var(--text-muted); flex: 1 1 280px; line-height: 1.5; }
         .recap-summary { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
         .recap-chip { background: #0b1120; border: 1px solid #334155; border-radius: 999px; padding: 5px 12px; font-size: 0.8rem; color: #cbd5e1; }
@@ -238,6 +241,25 @@ $h = static fn($value): string => htmlspecialchars((string)$value, ENT_QUOTES);
         .rate-bar { height: 6px; background: #1e293b; border-radius: 999px; overflow: hidden; margin-top: 5px; }
         .rate-bar span { display: block; height: 100%; background: #10b981; border-radius: 999px; }
         .empty-state { padding: 24px; text-align: center; color: var(--text-muted); font-size: 0.9rem; }
+        [data-theme="light"] .export-row .btn-secondary-link {
+            background: #ffffff;
+            border-color: rgba(34, 40, 37, 0.2);
+            color: #1b2420;
+        }
+        [data-theme="light"] .export-row .btn-secondary-link:hover {
+            background: #eef7f1;
+            border-color: #1e824c;
+            color: #1e824c;
+        }
+        [data-theme="light"] .recap-summary .detail-chip,
+        [data-theme="light"] .recap-summary > * {
+            background: #f8faf9;
+            border-color: rgba(34, 40, 37, 0.14);
+            color: #1b2420;
+        }
+        [data-theme="light"] .rate-bar {
+            background: rgba(34, 40, 37, 0.1);
+        }
     </style>
 </head>
 <body>
@@ -323,6 +345,7 @@ $h = static fn($value): string => htmlspecialchars((string)$value, ENT_QUOTES);
 
         <div class="export-row">
             <a class="btn-action" href="<?= $h($exportPdfUrl) ?>">Ekspor PDF</a>
+            <a class="btn-action btn-secondary-link" href="<?= $h($kalenderUrl) ?>" target="_blank" rel="noopener">Kalender Mingguan (Publik)</a>
             <span class="export-note">
                 PDF memuat seluruh rincian laporan individual pada filter ini. Foto dokumentasi
                 dikompres ulang otomatis agar ukuran file tetap wajar.

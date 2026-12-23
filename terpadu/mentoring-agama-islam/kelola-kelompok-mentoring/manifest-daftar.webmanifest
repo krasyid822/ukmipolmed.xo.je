@@ -5,8 +5,8 @@
   "description": "Formulir pendaftaran peserta Mentoring Agama Islam (MAI) UKMI Politeknik Negeri Medan yang dapat diisi dan dikirim kapan saja meski sedang offline.",
   "lang": "id",
   "dir": "ltr",
-  "start_url": "https://laporan-mai.krasyid822.workers.dev/pwa/daftar?source=pwa",
-  "scope": "https://laporan-mai.krasyid822.workers.dev/",
+  "start_url": "./daftar?source=pwa",
+  "scope": "./",
   "display": "standalone",
   "display_override": [
     "standalone",
@@ -28,44 +28,16 @@
   },
   "icons": [
     {
-      "src": "https://laporan-mai.krasyid822.workers.dev/pwa/icon-daftar-192x192.png",
+      "src": "./public/assets/img/favicon.webp",
       "sizes": "192x192",
-      "type": "image/png",
+      "type": "image/webp",
       "purpose": "any"
     },
     {
-      "src": "https://laporan-mai.krasyid822.workers.dev/pwa/icon-daftar-512x512.png",
+      "src": "./public/assets/img/favicon.jpeg",
       "sizes": "512x512",
-      "type": "image/png",
+      "type": "image/jpeg",
       "purpose": "any"
-    },
-    {
-      "src": "https://laporan-mai.krasyid822.workers.dev/pwa/icon-maskable-192x192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "maskable"
-    },
-    {
-      "src": "https://laporan-mai.krasyid822.workers.dev/pwa/icon-maskable-512x512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "maskable"
-    }
-  ],
-  "screenshots": [
-    {
-      "src": "https://laporan-mai.krasyid822.workers.dev/pwa/screenshot-mobile-1.png",
-      "sizes": "540x720",
-      "type": "image/png",
-      "form_factor": "narrow",
-      "label": "Formulir Pendaftaran Mentoring MAI"
-    },
-    {
-      "src": "https://laporan-mai.krasyid822.workers.dev/pwa/screenshot-desktop-1.png",
-      "sizes": "1280x720",
-      "type": "image/png",
-      "form_factor": "wide",
-      "label": "Pendaftaran Mentoring Agama Islam UKMI Polmed"
     }
   ],
   "shortcuts": [
@@ -73,12 +45,12 @@
       "name": "Formulir Pendaftaran",
       "short_name": "Daftar",
       "description": "Buka formulir pendaftaran peserta mentoring",
-      "url": "https://laporan-mai.krasyid822.workers.dev/pwa/daftar?source=pwa",
+      "url": "./daftar?source=pwa",
       "icons": [
         {
-          "src": "https://laporan-mai.krasyid822.workers.dev/pwa/icon-daftar-192x192.png",
+          "src": "./public/assets/img/favicon.webp",
           "sizes": "192x192",
-          "type": "image/png"
+          "type": "image/webp"
         }
       ]
     }

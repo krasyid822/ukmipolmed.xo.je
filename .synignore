@@ -34,6 +34,7 @@ docs/*
 .crush/*
 .freebuff/*
 .local/*
+.local-certs/*
 node_modules/*
 audit-artifacts/*
 package.json
@@ -59,6 +60,7 @@ find-syn-scr.sh
 ftp-audit.py
 router.php
 localhost.sh
+localhost-php.log
 AGENTS.md
 TEMUAN.TXT
 COLORS.md

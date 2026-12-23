@@ -22,8 +22,8 @@ session_start();
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="public/assets/css/style.css?v=10">
-    <link rel="stylesheet" href="public/assets/css/biometric.css?v=9">
+    <link rel="stylesheet" href="public/assets/css/style.css?v=22">
+    <link rel="stylesheet" href="public/assets/css/biometric.css?v=10">
     <style>
         .waiting-topbar {
             display: flex;
@@ -37,13 +37,16 @@ session_start();
             display: inline-flex;
             align-items: center;
             gap: 8px;
-            background: rgba(14, 165, 233, 0.14);
-            border: 1px solid rgba(56, 189, 248, 0.35);
+            background: transparent;
+            border: 0;
             color: #bae6fd;
-            padding: 8px 14px;
-            border-radius: 999px;
+            padding: 0;
+            border-radius: 0;
             font-size: 0.86rem;
             font-weight: 600;
+        }
+        [data-theme="light"] .waiting-mentor-badge {
+            color: #0369a1;
         }
         .waiting-link-btn {
             display: inline-flex;
@@ -197,6 +200,18 @@ session_start();
             opacity: 0.92;
             transform: translateY(-1px);
         }
+        .waiting-card .btn-claim,
+        .waiting-card .btn-action,
+        .modal-actions .btn-claim,
+        .modal-actions .btn-cancel {
+            min-height: 38px;
+            padding: 8px 14px;
+            font-size: 0.86rem;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: auto;
+        }
         .claim-modal-box {
             width: 100%;
             max-width: 460px;
@@ -216,6 +231,37 @@ session_start();
             color: var(--text-muted);
             line-height: 1.5;
             margin-bottom: 14px;
+        }
+        .claim-single-team-name {
+            padding: 10px 12px;
+            background: #0b1120;
+            border: 1px solid #334155;
+            border-radius: 10px;
+            color: #e2e8f0;
+            font-weight: 600;
+        }
+        [data-theme="light"] .waiting-detail-item {
+            background: #f8fafc;
+            border-color: rgba(15, 23, 42, 0.14);
+        }
+        [data-theme="light"] .waiting-detail-value {
+            color: #0f172a;
+        }
+        [data-theme="light"] .claim-modal-box {
+            background: #ffffff;
+            border-color: rgba(15, 23, 42, 0.14);
+            box-shadow: 0 24px 60px rgba(15, 23, 42, 0.16);
+        }
+        [data-theme="light"] .claim-modal-box h3 {
+            color: #0f172a;
+        }
+        [data-theme="light"] .claim-modal-box p {
+            color: #475569;
+        }
+        [data-theme="light"] .claim-single-team-name {
+            background: #f8fafc;
+            border-color: rgba(15, 23, 42, 0.16);
+            color: #0f172a;
         }
         @media (max-width: 600px) {
             .waiting-details {
@@ -277,15 +323,17 @@ session_start();
             </div>
             <div class="form-group" id="claimSingleTeamBox" style="display:none;">
                 <label>Tim Mentoring Tujuan:</label>
-                <div id="claimSingleTeamName" style="padding:10px 12px; background:#0b1120; border:1px solid #334155; border-radius:10px; color:#e2e8f0; font-weight:600;"></div>
+                <div id="claimSingleTeamName" class="claim-single-team-name"></div>
                 <input type="hidden" id="claimSingleTeamId" value="">
             </div>
             <div id="claimNoTeamNotice" style="display:none; background:rgba(239,68,68,0.15); border:1px solid #ef4444; color:#fca5a5; padding:10px 12px; border-radius:10px; font-size:0.86rem; margin-bottom:12px;">
                 Anda belum memiliki tim mentoring aktif. Hubungi admin terlebih dahulu.
             </div>
             <div class="modal-actions" style="justify-content:flex-end; margin-top:16px;">
-                <button type="button" class="btn-cancel" id="claimCancelBtn">Batal</button>
-                <button type="submit" class="btn-claim" id="claimSubmitBtn">Konfirmasi Klaim</button>
+                <div class="ui-btn-group" role="group" aria-label="Aksi klaim pendaftar">
+                    <button type="button" class="btn-cancel" id="claimCancelBtn">Batal</button>
+                    <button type="submit" class="btn-claim" id="claimSubmitBtn">Konfirmasi Klaim</button>
+                </div>
             </div>
         </form>
     </div>
@@ -371,11 +419,11 @@ session_start();
             if (!phone || !window.WaCopyHelper) return;
             const copied = await window.WaCopyHelper.copyText(phone);
             if (copied) {
-                const defaultLabel = btn.getAttribute('data-default-label') || 'Salin Nomor WA';
-                btn.textContent = 'Nomor Disalin ✓';
+                if (!btn._waDefaultHtml) btn._waDefaultHtml = btn.innerHTML;
+                btn.textContent = '✓ Disalin';
                 clearTimeout(btn._waResetTimer);
                 btn._waResetTimer = setTimeout(() => {
-                    btn.textContent = defaultLabel;
+                    btn.innerHTML = btn._waDefaultHtml;
                 }, 1800);
             }
         });
@@ -416,7 +464,7 @@ session_start();
             ].filter(Boolean).join(' • ');
             const waBtn = r.wa_number
                 ? (window.WaCopyHelper && window.WaCopyHelper.isDesktop()
-                    ? `<button type="button" class="btn-action" data-copy-wa="${esc(r.wa_number)}" data-default-label="Salin Nomor WA" title="Salin Nomor WhatsApp">Salin Nomor WA</button>`
+                    ? `<button type="button" class="btn-action" data-copy-wa="${esc(r.wa_number)}" title="Salin Nomor WhatsApp" aria-label="Salin Nomor WhatsApp" style="display:inline-flex;align-items:center;justify-content:center;gap:5px;"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91C21.95 6.45 17.5 2 12.04 2zm5.82 14.01c-.24.68-1.42 1.3-1.95 1.38-.5.08-1.13.11-1.82-.11-.42-.13-.96-.31-1.65-.61-2.9-1.25-4.79-4.18-4.94-4.38-.14-.2-1.18-1.57-1.18-3s.75-2.13 1.02-2.42c.27-.29.59-.36.79-.36.2 0 .4 0 .57.01.18.01.43-.07.67.51.24.59.84 2.04.91 2.19.07.15.12.32.02.52-.1.2-.15.32-.29.49-.15.17-.31.38-.44.51-.15.15-.3.31-.13.6.17.29.76 1.25 1.63 2.03 1.12.99 2.06 1.3 2.35 1.45.29.15.46.12.63-.07.17-.2.73-.85.92-1.14.2-.29.39-.24.66-.14.27.1 1.71.81 2 .95.29.15.49.22.56.34.07.12.07.7-.17 1.38z"/></svg><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg></button>`
                     : `<a href="https://wa.me/${esc(r.wa_number)}" target="_blank" rel="noopener noreferrer" class="btn-action" style="text-decoration:none;">Hubungi WA ↗</a>`)
                 : '';
             return `

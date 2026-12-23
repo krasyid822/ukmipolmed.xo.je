@@ -152,7 +152,7 @@ class Config {
      *
      * @return array{enabled:bool,max_attempts:int,window_seconds:int}
      */
-    public static function rateLimit(string $scope, int $defaultMax = 5, int $defaultWindow = 900): array {
+    public static function rateLimit(string $scope, int $defaultMax = 5, int $defaultWindow = 900, int $defaultIpMax = 60): array {
         $cfg = self::get('rate_limit.' . $scope, []);
         if (!is_array($cfg)) {
             $cfg = [];
@@ -160,6 +160,7 @@ class Config {
         return [
             'enabled' => array_key_exists('enabled', $cfg) ? (bool)$cfg['enabled'] : true,
             'max_attempts' => max(1, (int)($cfg['max_attempts'] ?? $defaultMax)),
+            'ip_max_attempts' => max(1, (int)($cfg['ip_max_attempts'] ?? $defaultIpMax)),
             'window_seconds' => max(1, (int)($cfg['window_seconds'] ?? $defaultWindow)),
         ];
     }

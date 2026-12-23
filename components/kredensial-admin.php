@@ -32,6 +32,7 @@ if (($adminComponentMode ?? '') === 'handle') {
 				$error = 'Gagal menyimpan user dan key baru.';
 			} else {
 				appendLog($config, $configPath, 'auth-updated', $maxLogs, $archiveLimitDays);
+				ukmi_audit_notify('admin-credentials-updated', ['user' => $newUser]);
 				session_destroy();
 				$_SESSION = [];
 				header('Location: /admin?msg=cred-updated');
@@ -191,6 +192,7 @@ if (($adminComponentMode ?? '') === 'handle') {
 				$error = 'Gagal menyimpan kredensial mentoring ' . $scope . '. [diag: ' . implode('; ', $diagParts) . ']';
 			} else {
 				appendLog($config, $configPath, 'mentoring-cred-updated-' . $scope, $maxLogs, $archiveLimitDays);
+				ukmi_audit_notify('mentoring-credentials-updated', ['scope' => $scope]);
 				$message = 'Kredensial akses mentoring ' . ucfirst($scope) . ' disimpan.';
 			}
 		}
@@ -287,7 +289,7 @@ if (($adminComponentMode ?? '') === 'handle') {
 						<div class="muted-text" style="font-size:12px;">Telah digunakan <strong><?php echo (int) ($recoveryCount ?? 0); ?> kali</strong></div>
 					</td>
 					<td class="muted-text" style="font-size:12px;">
-						<?php echo $hasRecoveryKey ? 'Master Key aktif di <code>default.json</code>; dapat dipakai di halaman login &rarr; <em>Lupa kredensial / Pemulihan darurat?</em>.' : 'Tambahkan <code>recovery_key</code> di <code>default.json</code> untuk mengaktifkan.'; ?>
+						<?php echo $hasRecoveryKey ? 'Master Key aktif di <code>default.json</code>; dapat dipakai di halaman login &rarr; ikon kunci (<em>Pemulihan darurat</em>) di topbar kanan.' : 'Tambahkan <code>recovery_key</code> di <code>default.json</code> untuk mengaktifkan.'; ?>
 					</td>
 					<td>
 						<span class="cred-badge <?php echo $hasRecoveryKey ? 'cred-badge--active' : 'cred-badge--muted'; ?>">

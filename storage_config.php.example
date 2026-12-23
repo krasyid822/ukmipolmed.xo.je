@@ -15,6 +15,9 @@ return [
         'bot_token' => '',
         // ID Private Channel / Group (contoh: '-1001234567890')
         'chat_id' => '',
+        // Opsional: ID Private Channel/Group khusus log audit keamanan (append-only).
+        // Kosongkan untuk menonaktifkan notifikasi audit Telegram.
+        'audit_chat_id' => '',
         // Untuk hosting yang memblokir DNS api.telegram.org (mis. InfinityFree),
         // isi dengan proxy Worker: 'https://<domain-worker-anda>/tg-proxy'
         'api_base' => 'https://api.telegram.org',

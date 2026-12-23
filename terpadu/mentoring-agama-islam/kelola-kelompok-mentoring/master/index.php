@@ -11,6 +11,7 @@ require_once __DIR__ . '/../bootstrap.php';
 use Mentoring\Academic;
 use Mentoring\AdminAuth;
 use Mentoring\BirthdayReminder;
+use Mentoring\ExamWeeks;
 use Mentoring\MasterData;
 use Mentoring\MasterDataException;
 use Mentoring\MasterSchema;
@@ -495,6 +496,7 @@ foreach ($allowedBotChannels as $ch) {
 $botState = $botChannels[$primaryBotChannel]['state'];
 $showBotModal = $botAnyInvalid;
 
+MasterData::flushRegistrantQueue(false);
 MasterData::syncInactivityWarnings();
 $master = AdminAuth::filterMasterData(MasterData::loadAll());
 $archivedRows = [];
@@ -582,6 +584,7 @@ if (in_array($requestedTab, ['tab-mentors', 'tab-teams', 'tab-mentees', 'tab-exp
 
 // ---- Data tab Kelola Laporan (daftar + rekap) ----
 $laporanAll = ReportRepository::summaries();
+$examWeeks = ExamWeeks::all();
 if ($roleGenderLabel !== null) {
     $teamGenders = ReportRepository::teamGenderMap();
     $laporanAll = array_values(array_filter($laporanAll, static function (array $s) use ($roleGenderLabel, $teamGenders): bool {
@@ -670,7 +673,7 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
     <title>Kelola Data Master Mentoring MAI</title>
     <link rel="icon" type="image/jpeg" href="../public/assets/img/favicon.jpeg">
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="<?= htmlspecialchars(mentoring_base_path(dirname(__DIR__))) ?>public/assets/css/style.css?v=13">
+    <link rel="stylesheet" href="<?= htmlspecialchars(mentoring_base_path(dirname(__DIR__))) ?>public/assets/css/style.css?v=22">
     <style>
         .tabs { display: flex; gap: 8px; margin-bottom: 20px; border-bottom: 1px solid var(--card-border); padding-bottom: 12px; overflow-x: auto; -webkit-overflow-scrolling: touch; flex-wrap: nowrap; scrollbar-width: thin; }
         .tab-btn { background: none; border: none; color: var(--text-muted); font-size: 1rem; font-weight: 600; padding: 8px 16px; border-radius: 8px; cursor: pointer; white-space: nowrap; flex: 0 0 auto; }
@@ -836,9 +839,9 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
             white-space: nowrap;
         }
 
-        .tab-actions { gap: 10px; flex-wrap: wrap; }
+        .tab-actions { flex-wrap: wrap; }
         .export-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-        .export-actions .btn-action { padding: 9px 14px; min-height: 40px; font-size: 0.85rem; }
+        .export-actions .btn-action { width: auto; padding: 9px 14px; min-height: 40px; font-size: 0.85rem; }
 
         /* Tab Kelola Laporan */
         .laporan-filter {
@@ -862,6 +865,8 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
             left: auto;
         }
         .laporan-filter .btn-action { width: auto; min-height: 38px; padding: 7px 14px; }
+        .card-toolbar .ui-btn-group .btn-action { width: auto; min-height: 36px; padding: 6px 12px; font-size: 0.84rem; gap: 6px; }
+        .card-toolbar .ui-btn-group .btn-action.ui-btn-icon { padding: 6px 10px; }
         .laporan-filter .btn-cancel {
             min-height: 38px;
             padding: 7px 12px;
@@ -869,6 +874,123 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
             border-radius: 8px;
             display: inline-flex;
             align-items: center;
+        }
+        .laporan-view-switch {
+            display: inline-flex;
+            background: #0b1120;
+            border: 1px solid #334155;
+            border-radius: 10px;
+            padding: 3px;
+            gap: 4px;
+        }
+        .laporan-view-btn {
+            border: none;
+            background: transparent;
+            color: #94a3b8;
+            font-size: 0.82rem;
+            font-weight: 600;
+            font-family: inherit;
+            padding: 6px 12px;
+            border-radius: 7px;
+            cursor: pointer;
+            transition: background 0.15s, color 0.15s;
+            white-space: nowrap;
+        }
+        .laporan-view-btn.active {
+            background: var(--primary);
+            color: #fff;
+        }
+        .laporan-team-tabs {
+            display: flex;
+            flex-wrap: nowrap;
+            gap: 8px;
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+            scroll-behavior: smooth;
+            padding: 2px 2px 10px;
+            margin-bottom: 12px;
+            cursor: grab;
+        }
+        .laporan-team-tabs.is-dragging {
+            cursor: grabbing;
+            user-select: none;
+            scroll-behavior: auto;
+        }
+        .laporan-team-tab {
+            flex: 0 0 auto;
+            white-space: nowrap;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 8px 14px;
+            border-radius: 999px;
+            border: 1px solid #334155;
+            background: #0b1120;
+            color: #cbd5e1;
+            font-size: 0.84rem;
+            font-weight: 600;
+            font-family: inherit;
+            cursor: pointer;
+            transition: border-color 0.15s, background 0.15s, color 0.15s;
+        }
+        .laporan-team-tab:hover {
+            border-color: #38bdf8;
+            color: #e0f2fe;
+        }
+        .laporan-team-tab.active {
+            background: var(--primary);
+            border-color: var(--primary);
+            color: #fff;
+        }
+        .laporan-team-tab-count {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 20px;
+            height: 20px;
+            padding: 0 6px;
+            border-radius: 999px;
+            background: rgba(148, 163, 184, 0.2);
+            color: inherit;
+            font-size: 0.72rem;
+            font-weight: 700;
+        }
+        .laporan-team-tab.active .laporan-team-tab-count {
+            background: rgba(255, 255, 255, 0.22);
+        }
+        .laporan-team-panel {
+            display: none;
+        }
+        .laporan-team-panel.active {
+            display: block;
+        }
+        .laporan-kehadiran-badges {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            flex-wrap: nowrap;
+            white-space: nowrap;
+        }
+        #laporanListCard .card-toolbar {
+            flex-wrap: wrap;
+            gap: 10px 12px;
+            max-width: 100%;
+        }
+        #laporanListCard .card-toolbar > * {
+            min-width: 0;
+            max-width: 100%;
+        }
+        #laporanListCard .table-search-bar {
+            flex: 1 1 220px;
+            min-width: 180px;
+            margin-bottom: 0;
+        }
+        #laporanListCard .table-search-input {
+            width: 100%;
+        }
+        #laporanListCard .laporan-filter {
+            margin-bottom: 0;
+            flex: 1 1 320px;
         }
 
         .recap-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 18px; }
@@ -1298,6 +1420,255 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
             font-weight: 800;
             line-height: 1;
         }
+
+        /* ===== Light Mode Overrides (Data Master) ===== */
+        [data-theme="light"] .row-action,
+        [data-theme="light"] .row-actions .row-action {
+            background: #f8faf9;
+            border-color: rgba(34, 40, 37, 0.18);
+            color: #1b2420;
+        }
+        [data-theme="light"] .row-action:hover,
+        [data-theme="light"] .row-action.edit:hover,
+        [data-theme="light"] .row-action.settings:hover,
+        [data-theme="light"] .row-actions .row-action.settings:hover,
+        [data-theme="light"] .row-action.bio-shortcut.bio-off:hover,
+        [data-theme="light"] .row-actions .row-action.bio-shortcut.bio-off:hover {
+            border-color: #1e824c;
+            color: #1e824c;
+            background: #eef7f1;
+        }
+        [data-theme="light"] .row-action.bio-shortcut.bio-on,
+        [data-theme="light"] .row-actions .row-action.bio-shortcut.bio-on {
+            background: #dcfce7;
+            border-color: rgba(22, 163, 74, 0.45);
+            color: #166534;
+        }
+        [data-theme="light"] .row-action.bio-shortcut.bio-on:hover,
+        [data-theme="light"] .row-actions .row-action.bio-shortcut.bio-on:hover {
+            background: #bbf7d0;
+            border-color: #16a34a;
+            color: #14532d;
+        }
+        [data-theme="light"] .row-action.manage {
+            background: rgba(2, 132, 199, 0.1);
+            border-color: rgba(2, 132, 199, 0.32);
+            color: #0369a1;
+        }
+        [data-theme="light"] .row-action.manage:hover {
+            background: rgba(2, 132, 199, 0.18);
+            border-color: #0284c7;
+            color: #0c4a6e;
+        }
+        [data-theme="light"] .row-action.delete {
+            background: rgba(220, 38, 38, 0.08);
+            border-color: rgba(220, 38, 38, 0.3);
+            color: #b91c1c;
+        }
+        [data-theme="light"] .row-action.delete:hover {
+            background: rgba(220, 38, 38, 0.15);
+            border-color: #dc2626;
+        }
+
+        [data-theme="light"] .pagination-container {
+            border-top-color: rgba(34, 40, 37, 0.12);
+        }
+        [data-theme="light"] .pagination-info {
+            color: #52615a;
+        }
+        [data-theme="light"] .pagination-btn,
+        [data-theme="light"] .pagination-controls button {
+            background: #ffffff;
+            border-color: rgba(34, 40, 37, 0.2);
+            color: #1b2420;
+        }
+        [data-theme="light"] .pagination-btn:hover,
+        [data-theme="light"] .pagination-controls button:hover {
+            border-color: #1e824c;
+            color: #1e824c;
+            background: #eef7f1;
+        }
+        [data-theme="light"] .pagination-btn.active,
+        [data-theme="light"] .pagination-controls button.active {
+            background: var(--primary);
+            border-color: var(--primary);
+            color: #ffffff;
+        }
+        [data-theme="light"] .pagination-btn:disabled,
+        [data-theme="light"] .pagination-controls button:disabled {
+            opacity: 0.45;
+        }
+
+        [data-theme="light"] .mobile-menu-btn {
+            background: #ffffff;
+            border-color: rgba(34, 40, 37, 0.2);
+            color: #1b2420;
+        }
+        [data-theme="light"] .mobile-menu-btn:hover,
+        [data-theme="light"] .mobile-menu-btn:focus-visible {
+            background: #eef7f1;
+            border-color: var(--primary);
+        }
+        [data-theme="light"] .mobile-drawer-overlay {
+            background: rgba(15, 23, 42, 0.35);
+        }
+        [data-theme="light"] .mobile-drawer {
+            background: #ffffff;
+            border-right-color: rgba(34, 40, 37, 0.14);
+        }
+        [data-theme="light"] .mobile-drawer-title {
+            color: #14201a;
+        }
+        [data-theme="light"] .mobile-drawer-close {
+            background: #f1f5f2;
+            border-color: rgba(34, 40, 37, 0.18);
+            color: #334155;
+        }
+        [data-theme="light"] .mobile-drawer-links a {
+            background: #f8faf9;
+            border-color: rgba(34, 40, 37, 0.16);
+            color: #1e824c;
+        }
+        [data-theme="light"] .mobile-drawer-links a:hover {
+            background: #eef7f1;
+            border-color: #1e824c;
+        }
+
+        [data-theme="light"] .warning-summary-minimize-btn {
+            background: #fffbeb;
+            border-color: rgba(217, 119, 6, 0.4);
+            color: #b45309;
+        }
+        [data-theme="light"] .warning-summary-minimize-btn:hover,
+        [data-theme="light"] .warning-summary-minimize-btn:focus-visible {
+            background: #fef3c7;
+            border-color: rgba(217, 119, 6, 0.65);
+        }
+        [data-theme="light"] .warning-summary-balloon {
+            background: rgba(255, 251, 235, 0.96);
+            border-color: rgba(217, 119, 6, 0.55);
+            color: #b45309;
+            box-shadow: 0 8px 24px rgba(20, 32, 26, 0.16), 0 0 0 4px rgba(245, 158, 11, 0.14);
+        }
+        [data-theme="light"] .warning-summary-balloon-count {
+            color: #92400e;
+        }
+
+        [data-theme="light"] .mobile-pendaftar-indicator {
+            background: rgba(255, 255, 255, 0.96);
+            border-color: rgba(30, 130, 76, 0.45);
+            color: #1e824c;
+            box-shadow: -4px 0 12px rgba(20, 32, 26, 0.12);
+        }
+
+        [data-theme="light"] .stat-box {
+            background: #f8faf9;
+            border-color: rgba(34, 40, 37, 0.14);
+        }
+        [data-theme="light"] .stat-box .stat-label {
+            color: #52615a;
+        }
+        [data-theme="light"] .stat-box .stat-value {
+            color: #14201a;
+        }
+        [data-theme="light"] .stat-box .stat-value small {
+            color: #64748b;
+        }
+        [data-theme="light"] .bot-switch {
+            background: #ffffff;
+            border-color: rgba(34, 40, 37, 0.16);
+            color: #1b2420;
+        }
+        [data-theme="light"] .bot-switch-track {
+            background: #cbd5e1;
+        }
+        [data-theme="light"] .bot-gear-btn {
+            background: #ffffff;
+            border-color: rgba(34, 40, 37, 0.18);
+            color: #334155;
+        }
+        [data-theme="light"] .bot-gear-btn:hover {
+            border-color: #1e824c;
+            color: #1e824c;
+        }
+
+        [data-theme="light"] .laporan-view-switch {
+            background: #f1f5f2;
+            border-color: rgba(34, 40, 37, 0.16);
+        }
+        [data-theme="light"] .laporan-view-btn {
+            color: #52615a;
+        }
+        [data-theme="light"] .laporan-view-btn.active {
+            background: var(--primary);
+            color: #ffffff;
+        }
+
+        [data-theme="light"] .laporan-team-tab {
+            background: #f8faf9;
+            border-color: rgba(34, 40, 37, 0.18);
+            color: #1b2420;
+        }
+        [data-theme="light"] .laporan-team-tab:hover {
+            border-color: #1e824c;
+            color: #1e824c;
+            background: #eef7f1;
+        }
+        [data-theme="light"] .laporan-team-tab.active {
+            background: var(--primary);
+            border-color: var(--primary);
+            color: #ffffff;
+        }
+        [data-theme="light"] .laporan-team-tab-count {
+            background: rgba(34, 40, 37, 0.08);
+        }
+        [data-theme="light"] .laporan-team-tab.active .laporan-team-tab-count {
+            background: rgba(255, 255, 255, 0.25);
+        }
+
+        [data-theme="light"] .bio-badge,
+        [data-theme="light"] .bio-chip,
+        [data-theme="light"] .biometric-badge {
+            background: rgba(22, 163, 74, 0.12);
+            border-color: rgba(22, 163, 74, 0.35);
+            color: #15803d;
+        }
+        .warning-summary-title { color: #fbbf24; margin-bottom: 0; }
+        .warning-summary-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 12px; border-radius: 8px; background: rgba(15, 23, 42, 0.55); border: 1px solid rgba(148, 163, 184, 0.18); }
+        .warning-summary-type { font-size: 0.75rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: rgba(56, 189, 248, 0.14); color: #7dd3fc; }
+        .ws-act-wa { text-decoration: none; background: rgba(16, 185, 129, 0.16); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35); }
+        .ws-act-report { text-decoration: none; background: rgba(99, 102, 241, 0.18); color: #a5b4fc; border: 1px solid rgba(99, 102, 241, 0.4); }
+        .ws-act-reset { cursor: pointer; background: rgba(56, 189, 248, 0.16); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.35); }
+        .ws-act-dismiss { cursor: pointer; background: rgba(148, 163, 184, 0.14); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.32); }
+        .ws-act-default { text-decoration: none; background: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.35); }
+        [data-theme="light"] #warning-summary-card,
+        [data-theme="light"] .warning-summary-card,
+        [data-theme="light"] .duplicate-warning-card,
+        [data-theme="light"] .warning-card {
+            background: #fffbeb !important;
+            border-color: rgba(217, 119, 6, 0.4) !important;
+            color: #78350f;
+        }
+        [data-theme="light"] .warning-summary-title { color: #92400e; }
+        [data-theme="light"] .warning-summary-item { background: #ffffff; border-color: rgba(217, 119, 6, 0.28); color: #1e293b; }
+        [data-theme="light"] .warning-summary-type { background: #e0f2fe; color: #0369a1; }
+        [data-theme="light"] .ws-act-wa { background: #ecfdf5; color: #047857; border-color: rgba(5, 150, 105, 0.35); }
+        [data-theme="light"] .ws-act-report { background: #eef2ff; color: #4338ca; border-color: rgba(79, 70, 229, 0.35); }
+        [data-theme="light"] .ws-act-reset { background: #e0f2fe; color: #0369a1; border-color: rgba(2, 132, 199, 0.35); }
+        [data-theme="light"] .ws-act-dismiss { background: #f1f5f9; color: #475569; border-color: rgba(100, 116, 139, 0.35); }
+        [data-theme="light"] .ws-act-default { background: #fef3c7; color: #92400e; border-color: rgba(217, 119, 6, 0.4); }
+        [data-theme="light"] #bot-modal .form-control,
+        [data-theme="light"] #bot-channel,
+        [data-theme="light"] #bot-modal input,
+        [data-theme="light"] #bot-modal select,
+        [data-theme="light"] #bot-modal textarea {
+            background: #f8faf9;
+            border-color: rgba(34, 40, 37, 0.2);
+            color: #1b2420;
+        }
+        [data-theme="light"] #bot-modal label {
+            color: #2c3a33;
+        }
     </style>
 </head>
 <body>
@@ -1313,12 +1684,11 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
             <?php if ($roleGenderLabel !== null): ?>
                 <span style="padding: 4px 10px; border-radius: 999px; background: rgba(56, 189, 248, 0.14); border: 1px solid rgba(56, 189, 248, 0.35); color: #7dd3fc; font-size: 0.78rem; font-weight: 700;">Akses <?= htmlspecialchars($roleGenderLabel) ?></span>
             <?php endif; ?>
-            <a href="<?= htmlspecialchars(mentoring_base_path(dirname(__DIR__))) ?>" style="color: #38bdf8; text-decoration: none; font-size: 0.9rem;">&larr; Kembali ke Form Pelaporan</a>
             <?php if ($isSuperAdmin): ?>
                 <a href="<?= htmlspecialchars($basePath) ?>backup" style="color: #38bdf8; text-decoration: none; font-size: 0.9rem;">Backup Sistem</a>
                 <a href="<?= htmlspecialchars($basePath) ?>restore" style="color: #38bdf8; text-decoration: none; font-size: 0.9rem;">Pulihkan / Rollback</a>
             <?php endif; ?>
-            <a href="/login?logout=1" style="color: #fca5a5; text-decoration: none; font-size: 0.9rem;">Keluar</a>
+            <form method="post" action="/logout" style="display:inline;margin:0;"><?php if (function_exists('ukmi_csrf_field')) { echo ukmi_csrf_field(); } ?><button type="submit" style="background:none;border:0;padding:0;color:#fca5a5;font-size:0.9rem;cursor:pointer;font-family:inherit;">Keluar</button></form>
         </div>
     </header>
 
@@ -1770,7 +2140,7 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
     <?php if (!empty($warningSummaryItems)): ?>
         <div id="warning-summary-card" class="card" style="border-color: rgba(245, 158, 11, 0.4); background: rgba(245, 158, 11, 0.06); margin-bottom: 18px;">
             <div class="warning-summary-header">
-                <h3 class="card-title" style="color: #fbbf24; margin-bottom: 0;">Ringkasan Status Peringatan &amp; Tidak Aktif (<?= count($warningSummaryItems) ?>)</h3>
+                <h3 class="card-title warning-summary-title">Ringkasan Status Peringatan &amp; Tidak Aktif (<?= count($warningSummaryItems) ?>)</h3>
                 <button type="button" id="warning-summary-minimize-btn" class="warning-summary-minimize-btn" aria-label="Minimize Ringkasan Status Peringatan &amp; Tidak Aktif" title="Minimize ke balon overlay">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
                         <line x1="5" y1="12" x2="19" y2="12"></line>
@@ -1781,9 +2151,9 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
             <div style="display: grid; gap: 8px;">
                 <?php foreach ($warningSummaryItems as $wItem): ?>
                     <?php $wBadge = $wItem['status'] === 'Peringatan' ? 'peringatan' : 'tidak_aktif'; ?>
-                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 12px; border-radius: 8px; background: rgba(15, 23, 42, 0.55); border: 1px solid rgba(148, 163, 184, 0.18);">
+                    <div class="warning-summary-item">
                         <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                            <span style="font-size: 0.75rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: rgba(56, 189, 248, 0.14); color: #7dd3fc;"><?= htmlspecialchars($wItem['type']) ?></span>
+                            <span class="warning-summary-type"><?= htmlspecialchars($wItem['type']) ?></span>
                             <b><?= htmlspecialchars($wItem['name']) ?></b>
                             <span class="badge-status <?= $wBadge ?>"><?= htmlspecialchars($wItem['status']) ?></span>
                             <span style="color: var(--text-muted); font-size: 0.86rem;">&mdash; <?= htmlspecialchars($wItem['reason']) ?></span>
@@ -1791,16 +2161,16 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
                         <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
                             <?php foreach ($wItem['actions'] as $act): ?>
                                 <?php if ($act['kind'] === 'wa'): ?>
-                                    <a href="<?= htmlspecialchars($act['url']) ?>" target="_blank" rel="noopener" class="row-action" data-wa-contact="<?= htmlspecialchars((string)($act['phone'] ?? '')) ?>" data-desktop-label="<?= htmlspecialchars(str_replace('Hubungi ', 'Salin WA ', $act['label'])) ?>" style="text-decoration: none; background: rgba(16, 185, 129, 0.16); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35);"><?= htmlspecialchars($act['label']) ?></a>
+                                    <a href="<?= htmlspecialchars($act['url']) ?>" target="_blank" rel="noopener" class="row-action ws-act-wa" data-wa-contact="<?= htmlspecialchars((string)($act['phone'] ?? '')) ?>" data-desktop-label="<?= htmlspecialchars(str_replace('Hubungi ', 'Salin WA ', $act['label'])) ?>"><?= htmlspecialchars($act['label']) ?></a>
                                 <?php elseif ($act['kind'] === 'report'): ?>
-                                    <a href="<?= htmlspecialchars($act['url']) ?>" class="row-action" style="text-decoration: none; background: rgba(99, 102, 241, 0.18); color: #a5b4fc; border: 1px solid rgba(99, 102, 241, 0.4);"><?= htmlspecialchars($act['label']) ?></a>
+                                    <a href="<?= htmlspecialchars($act['url']) ?>" class="row-action ws-act-report"><?= htmlspecialchars($act['label']) ?></a>
                                 <?php elseif ($act['kind'] === 'reset_system'): ?>
                                     <form method="POST" action="<?= htmlspecialchars($basePath) ?>" class="reset-system-status-form" style="display: inline; margin: 0;">
                                         <input type="hidden" name="_csrf" value="<?= htmlspecialchars(AdminAuth::csrfToken(), ENT_QUOTES) ?>">
                                         <input type="hidden" name="action" value="reset_manual_status">
                                         <input type="hidden" name="jenis" value="<?= htmlspecialchars($act['jenis']) ?>">
                                         <input type="hidden" name="id" value="<?= htmlspecialchars($act['id']) ?>">
-                                        <button type="submit" class="row-action" data-target-name="<?= htmlspecialchars($act['name']) ?>" style="cursor: pointer; background: rgba(56, 189, 248, 0.16); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.35);"><?= htmlspecialchars($act['label']) ?></button>
+                                        <button type="submit" class="row-action ws-act-reset" data-target-name="<?= htmlspecialchars($act['name']) ?>"><?= htmlspecialchars($act['label']) ?></button>
                                     </form>
                                 <?php elseif ($act['kind'] === 'dismiss'): ?>
                                     <form method="POST" action="<?= htmlspecialchars($basePath) ?>" class="dismiss-warning-form" style="display: inline; margin: 0;">
@@ -1808,10 +2178,10 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
                                         <input type="hidden" name="action" value="dismiss_warning">
                                         <input type="hidden" name="jenis" value="<?= htmlspecialchars($act['jenis']) ?>">
                                         <input type="hidden" name="id" value="<?= htmlspecialchars($act['id']) ?>">
-                                        <button type="submit" class="row-action" data-target-name="<?= htmlspecialchars($act['name']) ?>" style="cursor: pointer; background: rgba(148, 163, 184, 0.14); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.32);"><?= htmlspecialchars($act['label']) ?></button>
+                                        <button type="submit" class="row-action ws-act-dismiss" data-target-name="<?= htmlspecialchars($act['name']) ?>"><?= htmlspecialchars($act['label']) ?></button>
                                     </form>
                                 <?php else: ?>
-                                    <a href="<?= htmlspecialchars($act['url']) ?>" class="row-action" style="text-decoration: none; background: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.35);"><?= htmlspecialchars($act['label']) ?></a>
+                                    <a href="<?= htmlspecialchars($act['url']) ?>" class="row-action ws-act-default"><?= htmlspecialchars($act['label']) ?></a>
                                 <?php endif; ?>
                             <?php endforeach; ?>
                         </div>
@@ -1866,12 +2236,11 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
                 <?php if ($roleGenderLabel !== null): ?>
                     <div style="padding: 8px 12px; border-radius: 8px; background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.3); color: #7dd3fc; font-size: 0.82rem; font-weight: 700;">Mode: Akses <?= htmlspecialchars($roleGenderLabel) ?></div>
                 <?php endif; ?>
-                <a href="<?= htmlspecialchars(mentoring_base_path(dirname(__DIR__))) ?>">&larr; Kembali ke Form Pelaporan</a>
                 <?php if ($isSuperAdmin): ?>
                     <a href="<?= htmlspecialchars($basePath) ?>backup">Backup Sistem</a>
                     <a href="<?= htmlspecialchars($basePath) ?>restore">Pulihkan / Rollback</a>
                 <?php endif; ?>
-                <a href="/login?logout=1" style="color: #fca5a5;">Keluar</a>
+                <form method="post" action="/logout" style="display:inline;margin:0;"><?php if (function_exists('ukmi_csrf_field')) { echo ukmi_csrf_field(); } ?><button type="submit" style="background:none;border:0;padding:0;color:#fca5a5;font-size:inherit;cursor:pointer;font-family:inherit;">Keluar</button></form>
             </nav>
         </div>
     </div>
@@ -2130,14 +2499,41 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
             ], static fn(string $value): bool => $value !== '');
             $rekapUrl = $basePath . 'rekap-laporan' . ($rekapQuery !== [] ? '?' . http_build_query($rekapQuery) : '');
             ?>
-            <div class="recap-cta">
+            <div class="recap-cta" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <a href="<?= htmlspecialchars($basePath . 'minggu-ujian', ENT_QUOTES) ?>"
+                   class="btn-cancel"
+                   title="Minggu Ujian (Masa Tangguh Mentoring)"
+                   aria-label="Minggu Ujian (Masa Tangguh Mentoring)"
+                   style="display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 8px 12px;">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                    <?php if (count($examWeeks) > 0): ?>
+                        <span style="font-size: 0.78rem; font-weight: 700;"><?= count($examWeeks) ?></span>
+                    <?php endif; ?>
+                </a>
                 <a href="<?= htmlspecialchars($rekapUrl, ENT_QUOTES) ?>" class="btn-action">Lihat Rekap</a>
             </div>
         </div>
 
-        <div class="card card-paginated">
+        <?php
+        $laporanByTeam = [];
+        foreach ($laporanRecap['rows'] as $row) {
+            $tName = trim((string)($row['nama_tim'] ?? ''));
+            if ($tName === '') {
+                $tName = 'Tanpa Tim';
+            }
+            $laporanByTeam[$tName][] = $row;
+        }
+        uksort($laporanByTeam, static fn(string $a, string $b): int => strcasecmp($a, $b));
+        ?>
+        <div class="card card-paginated" id="laporanListCard">
             <div class="card-toolbar">
-                <h3 class="card-title">Daftar Laporan Masuk</h3>
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; flex-shrink: 0;">
+                    <h3 class="card-title" style="margin-bottom: 0;">Daftar Laporan Masuk</h3>
+                    <div class="laporan-view-switch" role="group" aria-label="Mode tampilan daftar laporan">
+                        <button type="button" class="laporan-view-btn active" data-laporan-mode="all">Semua</button>
+                        <button type="button" class="laporan-view-btn" data-laporan-mode="by_team">Per Tim</button>
+                    </div>
+                </div>
                 <div class="table-search-bar">
                     <input type="text" class="table-search-input" placeholder="🔍 Cari tim, tema, tanggal, atau ID laporan...">
                 </div>
@@ -2161,8 +2557,14 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
                     </div>
                     <a class="btn-cancel" href="<?= htmlspecialchars($basePath) ?>?tab=tab-laporan">Reset</a>
                 </form>
+                <div class="ui-btn-group" role="group" aria-label="Form laporan">
+                    <a href="<?= htmlspecialchars($appBase) ?>" target="_blank" rel="noopener noreferrer" class="btn-action secondary">Buka Form &nearr;</a>
+                    <button type="button" class="btn-action secondary ui-btn-icon" onclick="copyDaftarLink(<?= htmlspecialchars(json_encode(mentoring_request_origin() . $appBase), ENT_QUOTES) ?>, this)" title="Salin Link Form Laporan" aria-label="Salin Link Form Laporan" style="display:inline-flex; align-items:center; justify-content:center;">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                    </button>
+                </div>
             </div>
-            <div class="table-scroll">
+            <div class="table-scroll" id="laporanFlatView">
                 <table class="attendance-table">
                     <thead>
                         <tr><th>Tim</th><th>Tanggal</th><th>Tema</th><th>Kehadiran</th><th>Aksi</th></tr>
@@ -2192,7 +2594,7 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
                                     }
                                 ?>
                                 <tr>
-                                    <td><b><?= htmlspecialchars((string)$row['nama_tim']) ?></b><br><small><?= htmlspecialchars((string)$row['id']) ?></small></td>
+                                    <td><b><?= htmlspecialchars((string)$row['nama_tim']) ?></b></td>
                                     <td>
                                         <?= htmlspecialchars($rowTanggalText) ?>
                                         <?php if ($rowJamText !== ''): ?>
@@ -2201,9 +2603,11 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
                                     </td>
                                     <td><?= htmlspecialchars((string)($row['tema'] !== '' ? $row['tema'] : '-')) ?></td>
                                     <td>
-                                        <span class="badge-status aktif">H <?= (int)$row['hadir'] ?></span>
-                                        <span class="badge-status peringatan">I <?= (int)$row['izin'] ?></span>
-                                        <span class="badge-status tidak_aktif">A <?= (int)$row['absen'] ?></span>
+                                        <div class="laporan-kehadiran-badges">
+                                            <span class="badge-status aktif">H <?= (int)$row['hadir'] ?></span>
+                                            <span class="badge-status peringatan">I <?= (int)$row['izin'] ?></span>
+                                            <span class="badge-status tidak_aktif">A <?= (int)$row['absen'] ?></span>
+                                        </div>
                                     </td>
                                     <td>
                                         <a class="row-action manage" href="<?= htmlspecialchars($basePath) ?>laporan?id=<?= urlencode((string)$row['id']) ?>">&#9881; Kelola</a>
@@ -2213,6 +2617,76 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
                         <?php endif; ?>
                     </tbody>
                 </table>
+            </div>
+
+            <div id="laporanByTeamView" style="display: none;">
+                <?php if ($laporanByTeam === []): ?>
+                    <div style="text-align: center; color: var(--text-muted); padding: 24px;">
+                        Belum ada laporan masuk pada filter ini.
+                    </div>
+                <?php else: ?>
+                    <div class="laporan-team-tabs" id="laporanTeamTabs" role="tablist" aria-label="Tab kelompok tim">
+                        <?php $teamIdx = 0; foreach ($laporanByTeam as $tName => $tRows): ?>
+                            <button type="button" role="tab"
+                                    class="laporan-team-tab <?= $teamIdx === 0 ? 'active' : '' ?>"
+                                    aria-selected="<?= $teamIdx === 0 ? 'true' : 'false' ?>"
+                                    data-team-panel="laporan-team-panel-<?= $teamIdx ?>">
+                                <span><?= htmlspecialchars($tName) ?></span>
+                                <span class="laporan-team-tab-count"><?= count($tRows) ?></span>
+                            </button>
+                        <?php $teamIdx++; endforeach; ?>
+                    </div>
+
+                    <?php $teamIdx = 0; foreach ($laporanByTeam as $tName => $tRows): ?>
+                        <div class="laporan-team-panel <?= $teamIdx === 0 ? 'active' : '' ?>" id="laporan-team-panel-<?= $teamIdx ?>" role="tabpanel">
+                            <div class="table-scroll">
+                                <table class="attendance-table">
+                                    <thead>
+                                        <tr><th>Tanggal</th><th>Tema</th><th>Kehadiran</th><th>Aksi</th></tr>
+                                    </thead>
+                                    <tbody>
+                                        <?php foreach ($tRows as $row): ?>
+                                            <?php
+                                                $rowTanggal = (string)($row['tanggal'] !== '' ? $row['tanggal'] : substr((string)$row['created_at'], 0, 10));
+                                                $rowTanggalText = $rowTanggal !== '' ? Watobot::formatTanggalIndonesia($rowTanggal) : '-';
+                                                $rowJamMulai = trim((string)($row['jam_mulai'] ?? ''));
+                                                $rowJamSelesai = trim((string)($row['jam_selesai'] ?? ''));
+                                                if ($rowJamMulai !== '' && $rowJamSelesai !== '') {
+                                                    $rowJamText = $rowJamMulai . ' - ' . $rowJamSelesai . ' WIB';
+                                                } elseif ($rowJamMulai !== '') {
+                                                    $rowJamText = $rowJamMulai . ' WIB';
+                                                } elseif ($rowJamSelesai !== '') {
+                                                    $rowJamText = $rowJamSelesai . ' WIB';
+                                                } else {
+                                                    $rowJamText = '';
+                                                }
+                                            ?>
+                                            <tr data-team-name="<?= htmlspecialchars($tName, ENT_QUOTES) ?>">
+                                                <td>
+                                                    <?= htmlspecialchars($rowTanggalText) ?>
+                                                    <?php if ($rowJamText !== ''): ?>
+                                                        <br><small style="color: var(--text-muted);"><?= htmlspecialchars($rowJamText) ?></small>
+                                                    <?php endif; ?>
+                                                </td>
+                                                <td><?= htmlspecialchars((string)($row['tema'] !== '' ? $row['tema'] : '-')) ?></td>
+                                                <td>
+                                                    <div class="laporan-kehadiran-badges">
+                                                        <span class="badge-status aktif">H <?= (int)$row['hadir'] ?></span>
+                                                        <span class="badge-status peringatan">I <?= (int)$row['izin'] ?></span>
+                                                        <span class="badge-status tidak_aktif">A <?= (int)$row['absen'] ?></span>
+                                                    </div>
+                                                </td>
+                                                <td>
+                                                    <a class="row-action manage" href="<?= htmlspecialchars($basePath) ?>laporan?id=<?= urlencode((string)$row['id']) ?>">&#9881; Kelola</a>
+                                                </td>
+                                            </tr>
+                                        <?php endforeach; ?>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    <?php $teamIdx++; endforeach; ?>
+                <?php endif; ?>
             </div>
         </div>
         </div>
@@ -2257,9 +2731,15 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
                 <div class="table-search-bar">
                     <input type="text" class="table-search-input" placeholder="🔍 Cari nama, NIM, kelas, WA, mentor, atau status...">
                 </div>
-                <div class="tab-actions">
-                    <a href="<?= htmlspecialchars($appBase) ?>daftar" target="_blank" rel="noopener noreferrer" class="btn-action secondary">Buka Form &nearr;</a>
-                    <button type="button" class="btn-action secondary" onclick="copyDaftarLink(<?= htmlspecialchars(json_encode($publicDaftarUrl), ENT_QUOTES) ?>, this)">Salin Link</button>
+                <div class="ui-btn-group" role="group" aria-label="Salin tautan pendaftaran">
+                    <button type="button" class="btn-action secondary" onclick="copyDaftarLink(<?= htmlspecialchars(json_encode($publicDaftarUrl), ENT_QUOTES) ?>, this)" title="Salin Link Form Pendaftaran" aria-label="Salin Link Form Pendaftaran" style="display:inline-flex; align-items:center; justify-content:center; gap:6px;">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                        <span>Form Pendaftaran</span>
+                    </button>
+                    <button type="button" class="btn-action secondary" onclick="copyDaftarLink(<?= htmlspecialchars(json_encode(mentoring_request_origin() . $appBase . 'waiting'), ENT_QUOTES) ?>, this)" title="Salin Link Halaman Waiting List" aria-label="Salin Link Halaman Waiting List" style="display:inline-flex; align-items:center; justify-content:center; gap:6px;">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                        <span>Waiting</span>
+                    </button>
                 </div>
             </div>
             <div class="table-scroll">
@@ -2310,6 +2790,76 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
                     </tbody>
                 </table>
             </div>
+
+            <div id="laporanByTeamView" style="display: none;">
+                <?php if ($laporanByTeam === []): ?>
+                    <div style="text-align: center; color: var(--text-muted); padding: 24px;">
+                        Belum ada laporan masuk pada filter ini.
+                    </div>
+                <?php else: ?>
+                    <div class="laporan-team-tabs" id="laporanTeamTabs" role="tablist" aria-label="Tab kelompok tim">
+                        <?php $teamIdx = 0; foreach ($laporanByTeam as $tName => $tRows): ?>
+                            <button type="button" role="tab"
+                                    class="laporan-team-tab <?= $teamIdx === 0 ? 'active' : '' ?>"
+                                    aria-selected="<?= $teamIdx === 0 ? 'true' : 'false' ?>"
+                                    data-team-panel="laporan-team-panel-<?= $teamIdx ?>">
+                                <span><?= htmlspecialchars($tName) ?></span>
+                                <span class="laporan-team-tab-count"><?= count($tRows) ?></span>
+                            </button>
+                        <?php $teamIdx++; endforeach; ?>
+                    </div>
+
+                    <?php $teamIdx = 0; foreach ($laporanByTeam as $tName => $tRows): ?>
+                        <div class="laporan-team-panel <?= $teamIdx === 0 ? 'active' : '' ?>" id="laporan-team-panel-<?= $teamIdx ?>" role="tabpanel">
+                            <div class="table-scroll">
+                                <table class="attendance-table">
+                                    <thead>
+                                        <tr><th>Tanggal</th><th>Tema</th><th>Kehadiran</th><th>Aksi</th></tr>
+                                    </thead>
+                                    <tbody>
+                                        <?php foreach ($tRows as $row): ?>
+                                            <?php
+                                                $rowTanggal = (string)($row['tanggal'] !== '' ? $row['tanggal'] : substr((string)$row['created_at'], 0, 10));
+                                                $rowTanggalText = $rowTanggal !== '' ? Watobot::formatTanggalIndonesia($rowTanggal) : '-';
+                                                $rowJamMulai = trim((string)($row['jam_mulai'] ?? ''));
+                                                $rowJamSelesai = trim((string)($row['jam_selesai'] ?? ''));
+                                                if ($rowJamMulai !== '' && $rowJamSelesai !== '') {
+                                                    $rowJamText = $rowJamMulai . ' - ' . $rowJamSelesai . ' WIB';
+                                                } elseif ($rowJamMulai !== '') {
+                                                    $rowJamText = $rowJamMulai . ' WIB';
+                                                } elseif ($rowJamSelesai !== '') {
+                                                    $rowJamText = $rowJamSelesai . ' WIB';
+                                                } else {
+                                                    $rowJamText = '';
+                                                }
+                                            ?>
+                                            <tr data-team-name="<?= htmlspecialchars($tName, ENT_QUOTES) ?>">
+                                                <td>
+                                                    <?= htmlspecialchars($rowTanggalText) ?>
+                                                    <?php if ($rowJamText !== ''): ?>
+                                                        <br><small style="color: var(--text-muted);"><?= htmlspecialchars($rowJamText) ?></small>
+                                                    <?php endif; ?>
+                                                </td>
+                                                <td><?= htmlspecialchars((string)($row['tema'] !== '' ? $row['tema'] : '-')) ?></td>
+                                                <td>
+                                                    <div class="laporan-kehadiran-badges">
+                                                        <span class="badge-status aktif">H <?= (int)$row['hadir'] ?></span>
+                                                        <span class="badge-status peringatan">I <?= (int)$row['izin'] ?></span>
+                                                        <span class="badge-status tidak_aktif">A <?= (int)$row['absen'] ?></span>
+                                                    </div>
+                                                </td>
+                                                <td>
+                                                    <a class="row-action manage" href="<?= htmlspecialchars($basePath) ?>laporan?id=<?= urlencode((string)$row['id']) ?>">&#9881; Kelola</a>
+                                                </td>
+                                            </tr>
+                                        <?php endforeach; ?>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    <?php $teamIdx++; endforeach; ?>
+                <?php endif; ?>
+            </div>
         </div>
         </div>
     </div>
@@ -2323,15 +2873,17 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
                 yang berbeda agar mudah dibaca.
             </p>
             <div class="export-actions">
-                <?php if ($isSuperAdmin || $allowedExportScope === 'ikhwan'): ?>
-                    <a href="<?= htmlspecialchars($basePath) ?>export?scope=ikhwan" class="btn-action secondary" download data-no-loading>Ekspor Ikhwan</a>
-                <?php endif; ?>
-                <?php if ($isSuperAdmin || $allowedExportScope === 'akhwat'): ?>
-                    <a href="<?= htmlspecialchars($basePath) ?>export?scope=akhwat" class="btn-action secondary" download data-no-loading>Ekspor Akhwat</a>
-                <?php endif; ?>
-                <?php if ($isSuperAdmin): ?>
-                    <a href="<?= htmlspecialchars($basePath) ?>export?scope=semua" class="btn-action secondary" download data-no-loading>Ekspor Gabungan</a>
-                <?php endif; ?>
+                <div class="ui-btn-group" role="group" aria-label="Ekspor Excel">
+                    <?php if ($isSuperAdmin || $allowedExportScope === 'ikhwan'): ?>
+                        <a href="<?= htmlspecialchars($basePath) ?>export?scope=ikhwan" class="btn-action secondary" download data-no-loading>Ekspor Ikhwan</a>
+                    <?php endif; ?>
+                    <?php if ($isSuperAdmin || $allowedExportScope === 'akhwat'): ?>
+                        <a href="<?= htmlspecialchars($basePath) ?>export?scope=akhwat" class="btn-action secondary" download data-no-loading>Ekspor Akhwat</a>
+                    <?php endif; ?>
+                    <?php if ($isSuperAdmin): ?>
+                        <a href="<?= htmlspecialchars($basePath) ?>export?scope=semua" class="btn-action secondary" download data-no-loading>Ekspor Gabungan</a>
+                    <?php endif; ?>
+                </div>
             </div>
         </div>
     </div>
@@ -3014,9 +3566,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
 function copyDaftarLink(url, btn) {
     const done = () => {
-        const old = btn.textContent;
-        btn.textContent = 'Link Disalin ✓';
-        setTimeout(() => { btn.textContent = old; }, 1600);
+        const oldHtml = btn.innerHTML;
+        const oldTitle = btn.getAttribute('title') || '';
+        btn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+        btn.setAttribute('title', 'Link Disalin');
+        setTimeout(() => {
+            btn.innerHTML = oldHtml;
+            btn.setAttribute('title', oldTitle);
+        }, 1600);
     };
     if (navigator.clipboard && window.isSecureContext) {
         navigator.clipboard.writeText(url).then(done).catch(() => {});
@@ -3141,6 +3698,105 @@ document.addEventListener('DOMContentLoaded', () => {
     const laporanFilterForm = document.getElementById('laporan-filter-form');
     if (laporanFilterForm) {
         laporanFilterForm.addEventListener('change', () => laporanFilterForm.submit());
+    }
+
+    // Mode tampilan Daftar Laporan Masuk: Semua vs Per Tim (tab horizontal)
+    const laporanListCard = document.getElementById('laporanListCard');
+    if (laporanListCard) {
+        const modeBtns = laporanListCard.querySelectorAll('[data-laporan-mode]');
+        const flatView = laporanListCard.querySelector('#laporanFlatView');
+        const byTeamView = document.getElementById('laporanByTeamView');
+        const teamTabsWrap = document.getElementById('laporanTeamTabs');
+        const teamSearchInput = laporanListCard.querySelector('.table-search-input');
+        const MODE_KEY = 'mai_laporan_view_mode';
+
+        const applyLaporanMode = (mode) => {
+            const isByTeam = mode === 'by_team';
+            modeBtns.forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.laporanMode === (isByTeam ? 'by_team' : 'all'));
+            });
+            if (flatView) flatView.style.display = isByTeam ? 'none' : '';
+            if (byTeamView) byTeamView.style.display = isByTeam ? '' : 'none';
+            const paginationEl = laporanListCard.querySelector('.pagination-container');
+            if (paginationEl) paginationEl.style.display = isByTeam ? 'none' : '';
+            try { localStorage.setItem(MODE_KEY, isByTeam ? 'by_team' : 'all'); } catch (_) {}
+            if (!isByTeam && typeof window.recalcAllPaginatedCards === 'function') {
+                window.recalcAllPaginatedCards();
+            }
+        };
+
+        modeBtns.forEach(btn => {
+            btn.addEventListener('click', () => applyLaporanMode(btn.dataset.laporanMode || 'all'));
+        });
+
+        let savedMode = 'all';
+        try { savedMode = localStorage.getItem(MODE_KEY) || 'all'; } catch (_) {}
+        applyLaporanMode(savedMode === 'by_team' ? 'by_team' : 'all');
+
+        if (teamTabsWrap) {
+            const teamTabs = teamTabsWrap.querySelectorAll('.laporan-team-tab');
+            const teamPanels = byTeamView ? byTeamView.querySelectorAll('.laporan-team-panel') : [];
+            let dragMoved = false;
+
+            teamTabs.forEach(tab => {
+                tab.addEventListener('click', (e) => {
+                    if (dragMoved) {
+                        e.preventDefault();
+                        dragMoved = false;
+                        return;
+                    }
+                    const targetId = tab.dataset.teamPanel;
+                    teamTabs.forEach(t => {
+                        const active = t === tab;
+                        t.classList.toggle('active', active);
+                        t.setAttribute('aria-selected', active ? 'true' : 'false');
+                    });
+                    teamPanels.forEach(p => p.classList.toggle('active', p.id === targetId));
+                    tab.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+                });
+            });
+
+            // Geser horizontal dengan mouse drag
+            let isDown = false;
+            let startX = 0;
+            let scrollStart = 0;
+            teamTabsWrap.addEventListener('mousedown', (e) => {
+                isDown = true;
+                dragMoved = false;
+                startX = e.pageX - teamTabsWrap.offsetLeft;
+                scrollStart = teamTabsWrap.scrollLeft;
+                teamTabsWrap.classList.add('is-dragging');
+            });
+            window.addEventListener('mouseup', () => {
+                isDown = false;
+                teamTabsWrap.classList.remove('is-dragging');
+            });
+            teamTabsWrap.addEventListener('mousemove', (e) => {
+                if (!isDown) return;
+                const x = e.pageX - teamTabsWrap.offsetLeft;
+                const walk = x - startX;
+                if (Math.abs(walk) > 5) dragMoved = true;
+                teamTabsWrap.scrollLeft = scrollStart - walk;
+            });
+
+            // Geser horizontal dengan mouse wheel
+            teamTabsWrap.addEventListener('wheel', (e) => {
+                if (teamTabsWrap.scrollWidth > teamTabsWrap.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+                    e.preventDefault();
+                    teamTabsWrap.scrollLeft += e.deltaY;
+                }
+            }, { passive: false });
+        }
+
+        if (teamSearchInput && byTeamView) {
+            teamSearchInput.addEventListener('input', () => {
+                const q = (teamSearchInput.value || '').trim().toLowerCase();
+                byTeamView.querySelectorAll('tbody tr').forEach(tr => {
+                    const text = (tr.textContent + ' ' + (tr.dataset.teamName || '')).toLowerCase();
+                    tr.style.display = (q === '' || text.includes(q)) ? '' : 'none';
+                });
+            });
+        }
     }
 
     // Buka tab sesuai hash (mis. kembali dari subhalaman pengaturan)

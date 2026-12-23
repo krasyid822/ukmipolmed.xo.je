@@ -18,6 +18,7 @@ use Mentoring\BotQueue;
 use Mentoring\ImageProcessor;
 use Mentoring\Biometric;
 use Mentoring\JsonFile;
+use Mentoring\ReportRepository;
 
 Biometric::startSession();
 
@@ -97,6 +98,20 @@ $tadabburInti = trim($_POST['tadabbur_inti'] ?? '');
 $kultumPetugas = trim($_POST['kultum_petugas'] ?? '');
 $kultumJudulInti = trim($_POST['kultum_judul_inti'] ?? '');
 $doaPetugas = trim($_POST['doa_petugas'] ?? '');
+$catatanMode = (($_POST['catatan_mode'] ?? 'teks') === 'link') ? 'link' : 'teks';
+$catatanMentoring = $catatanMode === 'teks'
+    ? mb_substr(trim((string)($_POST['catatan_mentoring'] ?? '')), 0, 50000)
+    : '';
+$catatanLinks = [];
+if ($catatanMode === 'link') {
+    $parsedLinks = ReportRepository::normalizeCatatanLinks((string)($_POST['catatan_links'] ?? ''));
+    if (empty($parsedLinks['ok'])) {
+        $jsonFail(422, 'catatan_link', (string)($parsedLinks['error'] ?? 'Link catatan tidak valid.'));
+        header('Location: ./?error=catatan_link');
+        exit;
+    }
+    $catatanLinks = $parsedLinks['links'];
+}
 
 // Dapatkan nama tim
 $teams = MasterData::getTeamsForForm();
@@ -178,6 +193,55 @@ $reportId = 'rep-' . date('Ymd') . '-' . substr(bin2hex(random_bytes(4)), 0, 8);
 $compressedImages = null;
 $videoUpload = null;
 $videoPosterJpg = '';
+$videoPosterAvif = '';
+
+/** Rata-rata kecerahan (0-255) dari biner gambar; 255 bila tidak dapat dihitung. */
+$posterBrightness = static function (string $bin): float {
+    if ($bin === '' || !function_exists('imagecreatefromstring')) return 255.0;
+    $im = @imagecreatefromstring($bin);
+    if (!$im) return 255.0;
+    $tiny = imagecreatetruecolor(16, 16);
+    imagecopyresampled($tiny, $im, 0, 0, 0, 0, 16, 16, imagesx($im), imagesy($im));
+    $sum = 0;
+    for ($y = 0; $y < 16; $y++) {
+        for ($x = 0; $x < 16; $x++) {
+            $c = imagecolorat($tiny, $x, $y);
+            $sum += (($c >> 16) & 255) * 0.299 + (($c >> 8) & 255) * 0.587 + ($c & 255) * 0.114;
+        }
+    }
+    imagedestroy($im);
+    imagedestroy($tiny);
+    return $sum / 256;
+};
+
+/** Ekstrak frame representatif (bukan hitam) dari video via ffmpeg bila tersedia. */
+$posterFromFfmpeg = static function (string $videoPath): string {
+    $disabled = array_map('trim', explode(',', (string)ini_get('disable_functions')));
+    if (!function_exists('exec') || !function_exists('shell_exec') || in_array('exec', $disabled, true) || in_array('shell_exec', $disabled, true)) return '';
+    $bin = @shell_exec('command -v ffmpeg 2>/dev/null');
+    $bin = is_string($bin) ? trim($bin) : '';
+    if ($bin === '') return '';
+    $out = tempnam(sys_get_temp_dir(), 'mai_pf_') . '.jpg';
+    $cmd = escapeshellarg($bin) . ' -v error -y -i ' . escapeshellarg($videoPath)
+        . ' -vf ' . escapeshellarg("thumbnail=90,scale='min(1280,iw)':-2")
+        . ' -frames:v 1 -q:v 4 ' . escapeshellarg($out) . ' 2>&1';
+    @exec($cmd);
+    $body = is_file($out) ? (string)file_get_contents($out) : '';
+    @unlink($out);
+    return $body;
+};
+
+/** Konversi JPEG ke AVIF terkompresi (kosong bila GD tidak mendukung AVIF). */
+$posterToAvif = static function (string $jpg): string {
+    if ($jpg === '' || !function_exists('imageavif') || !function_exists('imagecreatefromstring')) return '';
+    $im = @imagecreatefromstring($jpg);
+    if (!$im) return '';
+    ob_start();
+    $ok = @imageavif($im, null, 50, 6);
+    $out = (string)ob_get_clean();
+    imagedestroy($im);
+    return $ok ? $out : '';
+};
 $mediaType = 'image';
 
 if (isset($_FILES['dokumentasi']) && $_FILES['dokumentasi']['error'] === UPLOAD_ERR_OK) {
@@ -222,6 +286,16 @@ if (isset($_FILES['dokumentasi']) && $_FILES['dokumentasi']['error'] === UPLOAD_
                         }
                     }
                 }
+                // Poster dari klien kosong/hitam -> ganti dengan frame hasil ffmpeg.
+                if ($videoPosterJpg === '' || $posterBrightness($videoPosterJpg) < 18) {
+                    $ffJpg = $posterFromFfmpeg($tmpPath);
+                    if ($ffJpg !== '' && $posterBrightness($ffJpg) >= $posterBrightness($videoPosterJpg)) {
+                        $videoPosterJpg = $ffJpg;
+                    }
+                }
+                if ($videoPosterJpg !== '') {
+                    $videoPosterAvif = $posterToAvif($videoPosterJpg);
+                }
             }
         }
     } else {
@@ -248,7 +322,9 @@ if ($mediaType === 'video' && $videoUpload !== null) {
     $primaryMime = $videoUpload['mime'];
     $primaryBody = $videoUpload['body'];
     $dokS3Path = $dokFolder . $reportId . '.' . $primaryExt;
-    $dokPosterPath = $videoPosterJpg !== '' ? ($dokFolder . $reportId . '.jpg') : '';
+    $dokPosterPath = $videoPosterAvif !== ''
+        ? ($dokFolder . $reportId . '.avif')
+        : ($videoPosterJpg !== '' ? ($dokFolder . $reportId . '.jpg') : '');
 } else {
     $primaryExt = $compressedImages['webp'] !== null ? 'webp' : 'jpg';
     $primaryMime = $primaryExt === 'webp' ? 'image/webp' : 'image/jpeg';
@@ -275,6 +351,9 @@ $reportPayload = [
     'kultum_petugas' => $kultumPetugas,
     'kultum_judul_inti' => $kultumJudulInti,
     'doa_petugas' => $doaPetugas,
+    'catatan_mode' => $catatanMode,
+    'catatan_links' => $catatanLinks,
+    'catatan_mentoring' => $catatanMentoring,
     'hadir' => $hadirList,
     'izin' => $izinList,
     'izin_keterangan' => $izinKeterangan,
@@ -302,6 +381,11 @@ if (!$dokUploaded || !$laporanUploaded) {
 }
 
 // 8. Update Local Pointer Registry (pointer_laporan.json)
+if ($catatanMode === 'link') {
+    MasterData::updateTeamCatatanSettings($timId, 'link', $catatanLinks);
+} elseif (($selectedTeam['catatan_mode'] ?? 'teks') === 'link') {
+    MasterData::updateTeamCatatanSettings($timId, 'teks', []);
+}
 Storage::savePointer('laporan', [
     'id' => $reportId,
     'tim_id' => $timId,
@@ -330,7 +414,7 @@ Storage::savePointer('laporan', [
 // 9. Antrekan tugas sekunder (salinan .jpg, og_meta, dan update status keaktifan) agar submit instan
 $ogMetaFolder = Config::get('storage.folders.og_meta', 'og_meta/');
 $ogMetaS3Path = $ogMetaFolder . $reportId . '.json';
-$ogImageRef = $dokPosterPath !== '' ? $dokPosterPath : $dokS3Path;
+$ogImageRef = $videoPosterJpg !== '' ? ($dokFolder . $reportId . '.jpg') : ($dokPosterPath !== '' ? $dokPosterPath : $dokS3Path);
 $ogMetaPayload = [
     'title' => "Laporan Mentoring {$namaTim}",
     'description' => "Tema: {$tema} | Waktu: " . Watobot::formatTanggalIndonesia($tanggal) . " | Tempat: {$tempat}",
@@ -362,6 +446,8 @@ $postQueue[] = [
     'og_meta_path' => $ogMetaS3Path,
     'og_meta_json' => json_encode($ogMetaPayload, JSON_UNESCAPED_SLASHES),
     'compat_jpg_path' => $compatJpgBody !== '' ? ($dokFolder . $reportId . '.jpg') : '',
+    'poster_avif_path' => $videoPosterAvif !== '' ? ($dokFolder . $reportId . '.avif') : '',
+    'poster_avif_b64' => $videoPosterAvif !== '' ? base64_encode($videoPosterAvif) : '',
     'compat_jpg_b64' => $compatJpgBody !== '' ? base64_encode($compatJpgBody) : '',
     'attempts' => 0,
     'created_at' => date('c'),

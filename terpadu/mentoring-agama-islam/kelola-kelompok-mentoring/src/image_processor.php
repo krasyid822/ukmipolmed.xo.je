@@ -96,8 +96,8 @@ class ImageProcessor {
         imagejpeg($dst, null, $quality);
         $jpgData = (string)ob_get_clean();
 
-        imagedestroy($src);
-        imagedestroy($dst);
+        if (PHP_VERSION_ID < 80000) { imagedestroy($src); }
+        if (PHP_VERSION_ID < 80000) { imagedestroy($dst); }
 
         return [
             'webp' => $webpData,

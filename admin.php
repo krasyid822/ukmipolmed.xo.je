@@ -91,12 +91,18 @@ $__adminBodyClass = $__adminEarlyLoad
 					<a class="admin-topbar-icon-btn" href="https://github.com/krasyid822/ukmipolmed.xo.je" target="_blank" rel="noopener" aria-label="Repositori GitHub" title="Sisi belakang aplikasi ini!">
 						<svg aria-hidden="true" focusable="false" class="octicon octicon-mark-github" viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 1C5.923 1 1 5.923 1 12c0 4.867 3.149 8.979 7.521 10.436.55.096.756-.233.756-.522 0-.262-.013-1.128-.013-2.049-2.764.509-3.479-.674-3.699-1.292-.124-.317-.66-1.293-1.127-1.554-.385-.207-.936-.715-.014-.729.866-.014 1.485.797 1.691 1.128.99 1.663 2.571 1.196 3.204.907.096-.715.385-1.196.701-1.471-2.448-.275-5.005-1.224-5.005-5.432 0-1.196.426-2.186 1.128-2.956-.111-.275-.496-1.402.11-2.915 0 0 .921-.288 3.024 1.128a10.193 10.193 0 0 1 2.75-.371c.936 0 1.871.123 2.75.371 2.104-1.43 3.025-1.128 3.025-1.128.605 1.513.221 2.64.111 2.915.701.77 1.127 1.747 1.127 2.956 0 4.222-2.571 5.157-5.019 5.432.399.344.743 1.004.743 2.035 0 1.471-.014 2.654-.014 3.025 0 .289.206.632.756.522C19.851 20.979 23 16.854 23 12c0-6.077-4.922-11-11-11Z"></path></svg>
 					</a>
-					<a class="admin-topbar-icon-btn admin-topbar-logout" href="?logout=1" aria-label="Keluar" title="Keluar">
-						<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
-					</a>
+					<form method="post" action="/logout" style="display:inline;margin:0;">
+						<?php echo ukmi_csrf_field(); ?>
+						<button type="submit" class="admin-topbar-icon-btn admin-topbar-logout" aria-label="Keluar" title="Keluar" style="cursor:pointer;">
+							<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+						</button>
+					</form>
 				</div>
 				<?php else: ?>
 				<div class="admin-topbar-group">
+					<button type="button" class="admin-topbar-icon-btn" id="admin_recovery_trigger" aria-label="Lupa kredensial / Pemulihan darurat" title="Lupa kredensial / Pemulihan darurat?">
+						<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>
+					</button>
 					<a class="admin-topbar-icon-btn" href="/" target="_blank" rel="noopener" aria-label="Lihat Situs" title="Lihat Situs">
 						<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
 					</a>
@@ -124,7 +130,7 @@ $__adminBodyClass = $__adminEarlyLoad
 				$wAcc = authors_find_by_id($currentAuthorId);
 				if (is_array($wAcc)) {
 					if (author_can_write($wAcc)) {
-						$portalCards[] = ['title' => 'Panel Penulis', 'desc' => 'Tulis dan kelola artikel blog serta asesmen.', 'url' => '/menulis', 'badge' => 'Menulis', 'logo' => '/logo-ukmi.png', 'logo_alt' => 'Logo Panel Penulis UKMI POLMED'];
+						$portalCards[] = ['title' => 'Panel Penulis', 'desc' => 'Tulis dan kelola artikel blog.', 'url' => '/menulis', 'badge' => 'Menulis', 'logo' => '/logo-ukmi.png', 'logo_alt' => 'Logo Panel Penulis UKMI POLMED'];
 					}
 					if (author_can_appstore($wAcc)) {
 						$portalCards[] = ['title' => 'UKMI AppStore', 'desc' => 'Unggah, perbarui, dan kelola aplikasi Anda.', 'url' => '/upload-aplikasi', 'badge' => 'AppStore', 'logo' => '/terpadu/tools/loading-overlay-logo.svg', 'logo_alt' => 'Logo UKMI AppStore'];
@@ -254,21 +260,26 @@ $__adminBodyClass = $__adminEarlyLoad
 					<button type="submit">Masuk</button>
 				</div>
 			</form>
-			<details class="admin-box" style="margin-top: 16px;">
-				<summary style="cursor:pointer; color:var(--accent); font-size:14px; font-weight:600;">Lupa kredensial / Pemulihan darurat?</summary>
-				<p class="muted-text" style="margin:10px 0 8px;">Masukkan <strong>Master Key</strong> (diatur terpusat di <code>default.json</code>) untuk mereset User &amp; Key kembali ke nilai bawaan (<code>default.json</code>) dan mengeluarkan seluruh sesi aktif.</p>
-				<p class="muted-text" style="margin:0 0 12px; font-size:13px;">Status: Master key telah digunakan <strong><?php echo (int) ($recoveryCount ?? 0); ?> kali</strong>.</p>
-				<form method="post"><?php echo ukmi_csrf_field(); ?>
-					<input type="hidden" name="recover_credentials" value="1">
-					<div>
-						<label for="recovery_key">Recovery Key Master</label>
-						<input type="password" id="recovery_key" name="recovery_key" required autocomplete="off" placeholder="Masukkan recovery key server">
+			<div id="admin_recovery_modal" class="cred-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="recovery_modal_title" aria-hidden="true">
+				<div class="cred-modal">
+					<div class="cred-modal-head">
+						<h3 id="recovery_modal_title">Pemulihan Darurat</h3>
 					</div>
-					<div class="actions">
-						<button type="submit" class="btn-danger">Reset Kredensial ke Default</button>
-					</div>
-				</form>
-			</details>
+					<p class="muted-text" style="margin:0 0 8px; font-size:13px;">Masukkan <strong>Master Key</strong> (diatur terpusat di <code>default.json</code>) untuk mereset User &amp; Key kembali ke nilai bawaan (<code>default.json</code>) dan mengeluarkan seluruh sesi aktif.</p>
+					<p class="muted-text" style="margin:0 0 12px; font-size:13px;">Status: Master key telah digunakan <strong><?php echo (int) ($recoveryCount ?? 0); ?> kali</strong>.</p>
+					<form method="post" class="stack-sm" id="admin_recovery_form"><?php echo ukmi_csrf_field(); ?>
+						<input type="hidden" name="recover_credentials" value="1">
+						<div>
+							<label for="recovery_key">Recovery Key Master</label>
+							<input type="password" id="recovery_key" name="recovery_key" required autocomplete="off" placeholder="Masukkan recovery key server">
+						</div>
+						<div class="inline-actions" style="margin-top:12px; justify-content:flex-end;">
+							<button type="button" class="btn-secondary" onclick="window.ukmiCloseCredModal && window.ukmiCloseCredModal('admin_recovery_modal')" style="width:auto;">Batal</button>
+							<button type="submit" class="btn-danger" style="width:auto;">Reset Kredensial ke Default</button>
+						</div>
+					</form>
+				</div>
+			</div>
 		<?php endif; ?>
 	</div>
 	<script>
@@ -650,6 +661,24 @@ $__adminBodyClass = $__adminEarlyLoad
 			document.addEventListener('keydown', function (e) {
 				if (e.key === 'Escape' && highModal.classList.contains('is-open')) {
 					window.ukmiCloseCredModal('admin_high_access_modal');
+				}
+			});
+		}
+
+		var recoveryTrigger = document.getElementById('admin_recovery_trigger');
+		var recoveryModal = document.getElementById('admin_recovery_modal');
+		if (recoveryTrigger && recoveryModal) {
+			recoveryTrigger.addEventListener('click', function () {
+				window.ukmiOpenCredModal('admin_recovery_modal');
+				var keyInput = document.getElementById('recovery_key');
+				if (keyInput) setTimeout(function () { keyInput.focus(); }, 40);
+			});
+			recoveryModal.addEventListener('click', function (e) {
+				if (e.target === recoveryModal) window.ukmiCloseCredModal('admin_recovery_modal');
+			});
+			document.addEventListener('keydown', function (e) {
+				if (e.key === 'Escape' && recoveryModal.classList.contains('is-open')) {
+					window.ukmiCloseCredModal('admin_recovery_modal');
 				}
 			});
 		}

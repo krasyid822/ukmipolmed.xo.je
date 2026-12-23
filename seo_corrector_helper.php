@@ -617,7 +617,10 @@ function seo_corrector_call_openrouter(string $apiKey, string $model, string $pr
             ],
         ]);
         $respBody = (string) @file_get_contents('https://openrouter.ai/api/v1/chat/completions', false, $ctx);
-        if (!empty($http_response_header[0]) && preg_match('/\s(\d{3})\s/', $http_response_header[0], $m)) {
+        $respHeaders = function_exists('http_get_last_response_headers')
+            ? (http_get_last_response_headers() ?? [])
+            : ($http_response_header ?? []);
+        if (!empty($respHeaders[0]) && preg_match('/\s(\d{3})\s/', $respHeaders[0], $m)) {
             $httpCode = (int) $m[1];
         }
     }

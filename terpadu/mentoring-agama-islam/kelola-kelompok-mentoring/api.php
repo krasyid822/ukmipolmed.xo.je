@@ -922,6 +922,14 @@ switch ($action) {
                     }
                 }
             }
+            if (!empty($job['poster_avif_path']) && !empty($job['poster_avif_b64'])) {
+                $avifBin = base64_decode((string)$job['poster_avif_b64'], true);
+                if ($avifBin !== false && $avifBin !== '') {
+                    if (!$s3->putObject((string)$job['poster_avif_path'], $avifBin, 'image/avif', false)) {
+                        $jobOk = false;
+                    }
+                }
+            }
             if (!empty($job['og_meta_path']) && !empty($job['og_meta_json'])) {
                 if (!$s3->putObject((string)$job['og_meta_path'], (string)$job['og_meta_json'], 'application/json', false)) {
                     $jobOk = false;

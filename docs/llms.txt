@@ -6,6 +6,7 @@
 
 - [Beranda Dokumentasi](https://docs.ukmipolmed.my.id/): Ringkasan panduan, daftar topik utama, dan pintasan navigasi keyboard.
 - [Arsitektur & URL Bersih](https://docs.ukmipolmed.my.id/panduan/arsitektur-sistem/): Struktur layanan terpadu, standar URL bersih tanpa .php, dan penanganan error terpusat.
+- [Peta Halaman (Publik & Privat)](https://docs.ukmipolmed.my.id/panduan/peta-halaman/): Peta treeview halaman utama: publik proyek utama, panel admin, pendaftar, input laporan, dan panel data master.
 - [Panduan Kontributor (Git & Pull Request)](https://docs.ukmipolmed.my.id/panduan/kontribusi/): Panduan pemula berkontribusi lewat jalur Fork dan Collaborator, cara membuat branch fitur, dan alur Pull Request.
 - [Panduan Pengguna Umum](https://docs.ukmipolmed.my.id/panduan/pengguna-umum/): Cara mengakses beranda, membaca blog, dan menelusuri informasi kegiatan UKMI Polmed.
 - [Panduan Modul Mentoring (MAI)](https://docs.ukmipolmed.my.id/panduan/mentoring/): Alur penggunaan sistem Mentoring Agama Islam di jalur produksi /terpadu/mai/mentoring.

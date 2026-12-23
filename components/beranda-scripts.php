@@ -1,22 +1,94 @@
     <script src="/components/insight-helper.js"></script>
     <script>
+        window.ukmiSpotlightTarget = function (target) {
+            if (!target) return;
+            var existingBackdrop = document.querySelector('.cta-spotlight-backdrop');
+            var existingRing = document.querySelector('.cta-spotlight-ring');
+            if (existingBackdrop) existingBackdrop.remove();
+            if (existingRing) existingRing.remove();
+
+            var backdrop = document.createElement('div');
+            backdrop.className = 'cta-spotlight-backdrop';
+            backdrop.setAttribute('aria-hidden', 'true');
+
+            var ring = document.createElement('div');
+            ring.className = 'cta-spotlight-ring';
+            ring.setAttribute('aria-hidden', 'true');
+
+            function updateHole() {
+                var r = target.getBoundingClientRect();
+                var pad = 8;
+                var l = Math.max(0, r.left - pad);
+                var t = Math.max(0, r.top - pad);
+                var ri = Math.min(window.innerWidth, r.right + pad);
+                var b = Math.min(window.innerHeight, r.bottom + pad);
+                backdrop.style.clipPath = 'polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ' +
+                    l + 'px ' + t + 'px, ' +
+                    l + 'px ' + b + 'px, ' +
+                    ri + 'px ' + b + 'px, ' +
+                    ri + 'px ' + t + 'px, ' +
+                    l + 'px ' + t + 'px)';
+                ring.style.left = l + 'px';
+                ring.style.top = t + 'px';
+                ring.style.width = Math.max(0, ri - l) + 'px';
+                ring.style.height = Math.max(0, b - t) + 'px';
+            }
+
+            updateHole();
+            document.body.appendChild(backdrop);
+            document.body.appendChild(ring);
+            requestAnimationFrame(function () {
+                backdrop.classList.add('is-visible');
+                ring.classList.add('is-visible');
+            });
+
+            var cleaned = false;
+            var cleanup = function () {
+                if (cleaned) return;
+                cleaned = true;
+                window.removeEventListener('resize', updateHole);
+                window.removeEventListener('scroll', cleanup);
+                backdrop.removeEventListener('click', cleanup);
+                backdrop.classList.remove('is-visible');
+                ring.classList.remove('is-visible');
+                setTimeout(function () {
+                    if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+                    if (ring.parentNode) ring.parentNode.removeChild(ring);
+                }, 260);
+            };
+
+            window.addEventListener('resize', updateHole, { passive: true });
+            window.addEventListener('scroll', cleanup, { passive: true, once: true });
+            backdrop.addEventListener('click', cleanup, { once: true });
+            setTimeout(cleanup, 2200);
+        };
+
         // Scroll-to-CTA helper, also reused by header.php.
         window.ukmiScrollToCta = function (targetId, sectionId) {
             const target = document.getElementById(targetId);
             if (!target) return false;
             const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
             const header = document.querySelector('.header');
-            const offset = (header ? header.offsetHeight : 0) + 16;
-            const top = target.getBoundingClientRect().top + window.scrollY - offset;
-            window.scrollTo({ top: Math.max(0, top), behavior: reduced ? 'auto' : 'smooth' });
+            const headerHeight = header ? header.offsetHeight : 0;
+            const rect = target.getBoundingClientRect();
+            const vh = window.innerHeight || document.documentElement.clientHeight;
+            const isFullyVisible = rect.width > 0 && rect.height > 0 && rect.top >= headerHeight && rect.bottom <= vh;
 
-            if (!reduced) {
-                setTimeout(() => {
-                    target.classList.remove('cta-attention');
-                    void target.offsetWidth;
-                    target.classList.add('cta-attention');
-                    setTimeout(() => target.classList.remove('cta-attention'), 2000);
-                }, 600);
+            if (isFullyVisible && !reduced && typeof window.ukmiSpotlightTarget === 'function') {
+                window.ukmiSpotlightTarget(target);
+            } else {
+                const offset = headerHeight + 16;
+                const top = rect.top + window.scrollY - offset;
+                window.scrollTo({ top: Math.max(0, top), behavior: reduced ? 'auto' : 'smooth' });
+
+                if (!reduced) {
+                    setTimeout(() => {
+                        target.classList.remove('cta-attention');
+                        void target.offsetWidth;
+                        target.classList.add('cta-attention');
+                        setTimeout(() => target.classList.remove('cta-attention'), 2000);
+                    }, 600);
+                }
             }
 
             if (sectionId) {
@@ -213,10 +285,34 @@
             heroNext && (heroNext.disabled = current >= (maxScroll - 4));
         }
 
+        let heroWheelLockUntil = 0;
+
+        function getHeroActiveIndex() {
+            if (!heroCarousel) return 0;
+            const slides = heroCarousel.querySelectorAll('.hero-slide');
+            if (slides.length < 2) return 0;
+            const rect = heroCarousel.getBoundingClientRect();
+            const centerX = rect.left + (rect.width / 2);
+            let activeIndex = 0;
+            let minDist = Infinity;
+            slides.forEach((slide, idx) => {
+                const r = slide.getBoundingClientRect();
+                const mid = (r.left + r.right) / 2;
+                const d = Math.abs(mid - centerX);
+                if (d < minDist) { minDist = d; activeIndex = idx; }
+            });
+            return activeIndex;
+        }
+
         function scrollHero(direction) {
             if (!heroCarousel) return;
-            const distance = Math.max(heroCarousel.clientWidth, 280);
-            heroCarousel.scrollBy({ left: direction * distance, behavior: 'smooth' });
+            const slides = heroCarousel.querySelectorAll('.hero-slide');
+            if (!slides.length) return;
+            const currentIndex = getHeroActiveIndex();
+            const nextIndex = Math.max(0, Math.min(slides.length - 1, currentIndex + (direction > 0 ? 1 : -1)));
+            const target = slides[nextIndex];
+            if (!target) return;
+            heroCarousel.scrollTo({ left: target.offsetLeft, behavior: 'smooth' });
         }
 
         // Mark the slide closest to the viewport centre so the partially
@@ -252,6 +348,75 @@
                 heroCarousel.scrollTo({ left: target.offsetLeft, behavior: 'smooth' });
             });
         });
+        heroCarousel?.addEventListener('wheel', (e) => {
+            if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) || Math.abs(e.deltaX) < 12) return;
+            e.preventDefault();
+            const now = Date.now();
+            if (now < heroWheelLockUntil) return;
+            heroWheelLockUntil = now + 380;
+            scrollHero(e.deltaX > 0 ? 1 : -1);
+        }, { passive: false });
+        if (heroCarousel) {
+            let touchStartX = 0;
+            let touchStartY = 0;
+            let touchStartIndex = 0;
+            let touchStartLeft = 0;
+            let touchLockAxis = '';
+            let touchLastDx = 0;
+
+            heroCarousel.addEventListener('touchstart', (e) => {
+                if (!e.touches || e.touches.length !== 1) return;
+                const slides = heroCarousel.querySelectorAll('.hero-slide');
+                if (!slides.length) return;
+                touchStartX = e.touches[0].clientX;
+                touchStartY = e.touches[0].clientY;
+                touchStartIndex = getHeroActiveIndex();
+                touchStartLeft = slides[touchStartIndex] ? slides[touchStartIndex].offsetLeft : heroCarousel.scrollLeft;
+                touchLockAxis = '';
+                touchLastDx = 0;
+            }, { passive: true });
+
+            heroCarousel.addEventListener('touchmove', (e) => {
+                if (!e.touches || e.touches.length !== 1) return;
+                const dx = e.touches[0].clientX - touchStartX;
+                const dy = e.touches[0].clientY - touchStartY;
+                if (!touchLockAxis && (Math.abs(dx) > 6 || Math.abs(dy) > 6)) {
+                    touchLockAxis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+                    if (touchLockAxis === 'x') {
+                        heroCarousel.style.scrollBehavior = 'auto';
+                        heroCarousel.style.scrollSnapType = 'none';
+                    }
+                }
+                if (touchLockAxis !== 'x') return;
+                e.preventDefault();
+                touchLastDx = dx;
+                const slideW = Math.max(heroCarousel.clientWidth, 1);
+                const clampedDx = Math.max(-slideW, Math.min(slideW, dx));
+                heroCarousel.scrollLeft = Math.max(0, touchStartLeft - clampedDx);
+            }, { passive: false });
+
+            const finishHeroTouch = () => {
+                if (touchLockAxis !== 'x') {
+                    touchLockAxis = '';
+                    return;
+                }
+                heroCarousel.style.scrollBehavior = '';
+                heroCarousel.style.scrollSnapType = '';
+                const slides = heroCarousel.querySelectorAll('.hero-slide');
+                let targetIndex = touchStartIndex;
+                if (Math.abs(touchLastDx) > 36) {
+                    targetIndex = Math.max(0, Math.min(slides.length - 1, touchStartIndex + (touchLastDx < 0 ? 1 : -1)));
+                }
+                const target = slides[targetIndex];
+                if (target) {
+                    heroCarousel.scrollTo({ left: target.offsetLeft, behavior: 'smooth' });
+                }
+                touchLockAxis = '';
+                touchLastDx = 0;
+            };
+            heroCarousel.addEventListener('touchend', finishHeroTouch, { passive: true });
+            heroCarousel.addEventListener('touchcancel', finishHeroTouch, { passive: true });
+        }
         heroCarousel?.addEventListener('scroll', () => {
             window.requestAnimationFrame(() => { updateHeroNav(); updateHeroActive(); updateHeroHeight(); });
         }, { passive: true });

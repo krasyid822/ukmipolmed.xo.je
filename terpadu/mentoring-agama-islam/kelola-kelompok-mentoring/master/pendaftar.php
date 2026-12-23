@@ -22,6 +22,7 @@ $basePath = mentoring_base_path(__DIR__);
 $appBase = mentoring_base_path(dirname(__DIR__));
 $regId = trim((string)($_GET['id'] ?? $_POST['id'] ?? ''));
 
+MasterData::flushRegistrantQueue(false);
 $master = MasterData::loadAll();
 $regIndex = null;
 foreach ($master['registrants'] ?? [] as $i => $row) {
@@ -420,23 +421,6 @@ $err = match ((string)($_GET['error'] ?? '')) {
             flex-wrap: wrap;
         }
         .reg-page-header .subpage-back { margin-top: 10px; }
-        .btn-reject-top {
-            flex: 0 0 auto;
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            padding: 9px 14px;
-            border-radius: 10px;
-            border: 1px solid #7f1d1d;
-            background: rgba(239, 68, 68, 0.12);
-            color: #fca5a5;
-            font-family: inherit;
-            font-size: 0.83rem;
-            font-weight: 700;
-            cursor: pointer;
-            transition: all 0.2s;
-        }
-        .btn-reject-top:hover { background: rgba(239, 68, 68, 0.25); border-color: #ef4444; }
         .modal-box {
             width: 100%;
             max-width: 480px;
@@ -477,6 +461,60 @@ $err = match ((string)($_GET['error'] ?? '')) {
             .summary-item.full { grid-column: span 1; }
             .reg-page-header { flex-direction: column; }
         }
+        [data-theme="light"] h2 {
+            color: #14201a;
+        }
+        [data-theme="light"] .summary-item {
+            background: #f8faf9;
+            border-color: rgba(34, 40, 37, 0.14);
+            color: #1b2420;
+        }
+        [data-theme="light"] .reg-avatar {
+            background: #eef2ef;
+            border-color: rgba(34, 40, 37, 0.16);
+            color: #1b2420;
+        }
+        [data-theme="light"] .pagination-container {
+            border-top-color: rgba(34, 40, 37, 0.12);
+        }
+        [data-theme="light"] .pagination-info {
+            color: #52615a;
+        }
+        [data-theme="light"] .pagination-btn,
+        [data-theme="light"] .pagination-controls button {
+            background: #ffffff;
+            border-color: rgba(34, 40, 37, 0.2);
+            color: #1b2420;
+        }
+        [data-theme="light"] .pagination-btn.active,
+        [data-theme="light"] .pagination-controls button.active {
+            background: var(--primary);
+            border-color: var(--primary);
+            color: #ffffff;
+        }
+        [data-theme="light"] .summary-label {
+            color: #52615a;
+        }
+        [data-theme="light"] .summary-value {
+            color: #1b2420;
+        }
+        [data-theme="light"] .media-chip {
+            background: #eef2ef;
+            border-color: rgba(34, 40, 37, 0.16);
+            color: #1b2420;
+        }
+        [data-theme="light"] .modal-box {
+            background: #ffffff;
+            border-color: rgba(34, 40, 37, 0.16);
+            color: #1b2420;
+            box-shadow: 0 24px 60px rgba(20, 32, 26, 0.18);
+        }
+        [data-theme="light"] .modal-box h3 {
+            color: #b91c1c;
+        }
+        [data-theme="light"] .modal-box > p {
+            color: #52615a;
+        }
     </style>
 </head>
 <body>
@@ -491,23 +529,13 @@ $err = match ((string)($_GET['error'] ?? '')) {
                 <a href="<?= $h($basePath) ?>#tab-pendaftar">&larr; Kembali ke Tab Pendaftar</a>
             </div>
         </div>
-        <?php if (!$isApprovedMentee): ?>
+        <?php if (!$isApprovedMentee && ($reg['status_pendaftaran'] ?? '') === 'Ditolak'): ?>
             <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
-                <?php if (($reg['status_pendaftaran'] ?? '') === 'Ditolak'): ?>
-                    <form method="POST" style="margin: 0;">
+                <form method="POST" style="margin: 0;">
             <?= AdminAuth::csrfField() ?>
-                        <input type="hidden" name="action" value="restore_to_cadangan">
-                        <input type="hidden" name="id" value="<?= $h($regId) ?>">
-                        <button type="submit" class="btn-action" style="padding: 9px 14px; font-size: 0.83rem;">&#8634; Pulihkan ke Direncanakan</button>
-                    </form>
-                <?php endif; ?>
-                <form method="POST" style="margin: 0;"
-                      data-confirm="Hapus data pendaftar ini secara permanen?"
-                      data-confirm-title="Hapus Data Pendaftar">
-            <?= AdminAuth::csrfField() ?>
-                    <input type="hidden" name="action" value="delete">
+                    <input type="hidden" name="action" value="restore_to_cadangan">
                     <input type="hidden" name="id" value="<?= $h($regId) ?>">
-                    <button type="submit" class="btn-reject-top">&#128465; Hapus Data Pendaftar</button>
+                    <button type="submit" class="btn-action" style="padding: 9px 14px; font-size: 0.83rem;">&#8634; Pulihkan ke Direncanakan</button>
                 </form>
             </div>
         <?php endif; ?>
@@ -545,10 +573,10 @@ $err = match ((string)($_GET['error'] ?? '')) {
                     };
                 ?>
                 <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-                    <h2 style="font-size: 1.25rem; color: #f8fafc;"><?= $h($reg['nama_lengkap'] ?? '-') ?></h2>
+                    <h2 style="font-size: 1.25rem;"><?= $h($reg['nama_lengkap'] ?? '-') ?></h2>
                     <span class="badge-status <?= $curBadgeClass ?>"><?= $h($curStatus) ?></span>
                 </div>
-                <div style="font-size: 0.88rem; color: #94a3b8; margin-top: 2px;">
+                <div style="font-size: 0.88rem; color: var(--text-muted); margin-top: 2px;">
                     <?= $h($reg['gender'] ?? '-') ?> &bull; Mendaftar <?= !empty($reg['created_at']) ? $h(date('d M Y H:i', strtotime((string)$reg['created_at']))) : '-' ?>
                 </div>
                 <?php if ($waNumber !== ''): ?>
@@ -637,6 +665,45 @@ $err = match ((string)($_GET['error'] ?? '')) {
     </div>
 
     <!-- TERIMA & KONVERSI KE MENTEE -->
+    <?php
+    $changeHistory = is_array($reg['change_history'] ?? null) ? array_reverse($reg['change_history']) : [];
+    if ($changeHistory !== []):
+    ?>
+    <div class="card">
+        <h3 class="card-title">Histori Perubahan Data (<?= count($changeHistory) ?>)</h3>
+        <div style="display: grid; gap: 10px;">
+            <?php foreach ($changeHistory as $entry): ?>
+                <?php
+                $entryAt = trim((string)($entry['at'] ?? ''));
+                $entryTime = $entryAt !== '' ? date('d M Y H:i', (int)strtotime($entryAt)) . ' WIB' : '-';
+                $matchField = trim((string)($entry['match_field'] ?? ''));
+                $changes = is_array($entry['changes'] ?? null) ? $entry['changes'] : [];
+                ?>
+                <div class="summary-item" style="display: grid; gap: 6px;">
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
+                        <span class="summary-label" style="margin-bottom: 0;">Merge Pendaftaran<?= $matchField !== '' ? ' • Cocok via ' . $h($matchField) : '' ?></span>
+                        <span style="font-size: 0.78rem; color: var(--text-muted);"><?= $h($entryTime) ?></span>
+                    </div>
+                    <?php if ($changes === []): ?>
+                        <div class="summary-value" style="font-size: 0.85rem; color: var(--text-muted);">Tidak ada perubahan nilai field.</div>
+                    <?php else: ?>
+                        <ul style="margin: 0; padding-left: 18px; font-size: 0.86rem; line-height: 1.55;">
+                            <?php foreach ($changes as $ch): ?>
+                                <li>
+                                    <b><?= $h($ch['field'] ?? '-') ?>:</b>
+                                    <span style="color: #94a3b8; text-decoration: line-through;"><?= $h(($ch['old'] ?? '') !== '' ? $ch['old'] : '(kosong)') ?></span>
+                                    &rarr;
+                                    <span style="color: #10b981; font-weight: 600;"><?= $h(($ch['new'] ?? '') !== '' ? $ch['new'] : '(kosong)') ?></span>
+                                </li>
+                            <?php endforeach; ?>
+                        </ul>
+                    <?php endif; ?>
+                </div>
+            <?php endforeach; ?>
+        </div>
+    </div>
+    <?php endif; ?>
+
     <div class="card">
         <h3 class="card-title">Penempatan Kelompok (Konversi ke Mentee)</h3>
         <?php if ($isApprovedMentee): ?>
@@ -696,25 +763,41 @@ $err = match ((string)($_GET['error'] ?? '')) {
                 <label for="catatan_admin">Rencana Penempatan / Catatan Divisi Mentoring:</label>
                 <textarea name="catatan_admin" id="catatan_admin" class="form-control" rows="7" style="min-height: 150px; line-height: 1.6; resize: vertical;" placeholder="Tuliskan rencana kelompok atau catatan tindak lanjut..."><?= ($reg['status_pendaftaran'] ?? '') === 'Ditolak' ? '' : $h($reg['catatan_admin'] ?? '') ?></textarea>
             </div>
-            <div class="form-actions" style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
+            <div class="form-actions" style="display: flex; flex-wrap: wrap; align-items: center;">
                 <button type="submit" class="submit-btn" style="width: auto; padding: 10px 20px;">
                     <?= ($reg['status_pendaftaran'] ?? '') === 'Ditolak' ? 'Simpan Rencana &amp; Pulihkan ke Direncanakan' : 'Simpan Rencana' ?>
                 </button>
             </div>
         </form>
 
-        <div style="margin-top: 16px; padding-top: 16px; border-top: 1px solid #334155; display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
-            <?php if (($reg['status_pendaftaran'] ?? '') === 'Ditolak'): ?>
-                <form method="POST" style="margin: 0;">
-            <?= AdminAuth::csrfField() ?>
-                    <input type="hidden" name="action" value="restore_to_cadangan">
+        <div style="margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--card-border);">
+            <div class="ui-btn-group" role="group" aria-label="Aksi pendaftar">
+                <?php if (($reg['status_pendaftaran'] ?? '') === 'Ditolak'): ?>
+                    <form method="POST" style="margin: 0;">
+                <?= AdminAuth::csrfField() ?>
+                        <input type="hidden" name="action" value="restore_to_cadangan">
+                        <input type="hidden" name="id" value="<?= $h($regId) ?>">
+                        <button type="submit" class="btn-action" style="padding: 9px 16px;">&#8634; Pulihkan ke Status Direncanakan</button>
+                    </form>
+                    <button type="button" class="modal-btn danger" style="width: 40px; height: 40px; padding: 0; display: inline-flex; align-items: center; justify-content: center;" onclick="openRejectModal()" title="Ubah Alasan Tolak" aria-label="Ubah Alasan Tolak">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                    </button>
+                <?php else: ?>
+                    <button type="button" class="modal-btn danger" style="width: 40px; height: 40px; padding: 0; display: inline-flex; align-items: center; justify-content: center;" onclick="openRejectModal()" title="Tolak Pendaftar" aria-label="Tolak Pendaftar">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                    </button>
+                <?php endif; ?>
+                <form method="POST" style="margin: 0;"
+                      data-confirm="Hapus data pendaftar ini secara permanen?"
+                      data-confirm-title="Hapus Data Pendaftar">
+                    <?= AdminAuth::csrfField() ?>
+                    <input type="hidden" name="action" value="delete">
                     <input type="hidden" name="id" value="<?= $h($regId) ?>">
-                    <button type="submit" class="btn-action" style="padding: 9px 16px;">&#8634; Pulihkan ke Status Direncanakan</button>
+                    <button type="submit" class="modal-btn danger" style="width: 40px; height: 40px; padding: 0; display: inline-flex; align-items: center; justify-content: center;" title="Hapus Data Pendaftar" aria-label="Hapus Data Pendaftar">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+                    </button>
                 </form>
-                <button type="button" class="modal-btn danger" style="padding: 9px 16px;" onclick="openRejectModal()">&#10005; Ubah Alasan Tolak</button>
-            <?php else: ?>
-                <button type="button" class="modal-btn danger" style="padding: 9px 16px;" onclick="openRejectModal()">&#10005; Tolak Pendaftar</button>
-            <?php endif; ?>
+            </div>
         </div>
     </div>
 

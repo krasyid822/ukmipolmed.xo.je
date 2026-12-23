@@ -92,7 +92,7 @@ if (!function_exists('mentoring_biometric_gate')) {
 
         <div class="biometric-modal-footer">
             <button type="button" class="biometric-btn biometric-btn-back" id="bioBtnBack" style="display:none;">Kembali</button>
-            <p class="biometric-hint biometric-hint-help">Belum terdaftar biometrik? Hubungi admin melalui <b>Data Master → Pengaturan</b> untuk membuat link pendaftaran sekali pakai.</p>
+            <p class="biometric-hint biometric-hint-help">Belum terdaftar biometrik? Hubungi admin untuk membuat link pendaftaran sekali pakai.</p>
         </div>
     </div>
 </div>

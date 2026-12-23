@@ -4,5 +4,5 @@
  */
 if (!defined('UKMI_BUG_REPORT_INJECTED')) {
     define('UKMI_BUG_REPORT_INJECTED', true);
-    echo '<script defer src="/components/bug-report-widget.js?v=7"></script>' . "\n";
+    echo '<script defer src="/components/bug-report-widget.js?v=30"></script>' . "\n";
 }

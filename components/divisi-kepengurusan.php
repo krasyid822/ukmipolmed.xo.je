@@ -34,7 +34,7 @@ if (($adminComponentMode ?? '') === 'handle') {
 							ob_start();
 							$okAvif = @imageavif($gdImg, null, 72);
 							$avifBin = ob_get_clean();
-							imagedestroy($gdImg);
+							if (PHP_VERSION_ID < 80000) { imagedestroy($gdImg); }
 							if ($okAvif && is_string($avifBin) && $avifBin !== '') {
 								$avatar = 'data:image/avif;base64,' . base64_encode($avifBin);
 							}

@@ -27,7 +27,7 @@ if ($setup === null) {
     ukmi_respond_error(400, false, [
         'headline' => 'Link Biometrik Tidak Valid',
         'message' => 'Link pendaftaran biometrik tidak valid, kedaluwarsa, atau sudah digunakan (400)',
-        'subdesc' => 'Minta link pendaftaran biometrik baru kepada admin melalui Data Master → Pengaturan.',
+        'subdesc' => 'Minta link pendaftaran biometrik baru kepada admin.',
         'actions' => [
             ['label' => '← Kembali ke Form Pelaporan', 'href' => $appBase, 'style' => 'primary'],
         ],
@@ -49,13 +49,44 @@ $h = static fn($value): string => htmlspecialchars((string)$value, ENT_QUOTES);
     <link rel="icon" type="image/jpeg" href="<?= $h($appBase) ?>public/assets/img/favicon.jpeg">
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/style.css?v=9">
-    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/biometric.css?v=8">
+    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/biometric.css?v=10">
     <style>
         .webauthn-btn { width: 100%; padding: 14px; border-radius: 10px; border: 2px dashed #334155; background: #0b1120; color: #cbd5e1; font-size: 0.9rem; font-weight: 600; font-family: inherit; cursor: pointer; margin-bottom: 10px; transition: all 0.2s; }
         .webauthn-btn:not(:disabled):hover { border-color: #38bdf8; color: #38bdf8; background: rgba(56, 189, 248, 0.08); }
         .webauthn-btn:disabled { opacity: 0.5; cursor: not-allowed; }
         .hint { font-size: 0.82rem; color: var(--text-muted); margin-top: 8px; }
         .expires { font-size: 0.78rem; color: #94a3b8; margin-top: 12px; }
+        .setup-expiry-note { font-size: 0.8rem; color: var(--text-muted); margin: 14px 0 0; text-align: center; }
+        .submit-btn:disabled { background: #334155; color: #94a3b8; border-color: #475569; opacity: 0.65; cursor: not-allowed; box-shadow: none; transform: none; }
+        .submit-btn:disabled:hover { background: #334155; }
+        [data-theme="light"] .submit-btn:disabled { background: #cbd5e1; color: #64748b; border-color: #cbd5e1; opacity: 0.8; }
+        [data-theme="light"] .submit-btn:disabled:hover { background: #cbd5e1; }
+        [data-theme="light"] .biometric-choice-title { color: #0f172a; }
+        [data-theme="light"] .biometric-choice-desc { color: #475569; }
+        [data-theme="light"] .biometric-choice-badge { background: #e0f2fe; color: #0369a1; }
+        [data-theme="light"] .method-label { color: #475569; }
+        [data-theme="light"] .webauthn-btn { background: #f8fafc; border-color: rgba(15, 23, 42, 0.22); color: #1e293b; }
+        [data-theme="light"] .webauthn-btn:not(:disabled):hover { border-color: #0284c7; color: #0369a1; background: #e0f2fe; }
+        .setup-body { padding: 4px 0; }
+        .biometric-choice-grid { position: relative; gap: 24px; }
+        .biometric-choice-grid::after {
+            content: '';
+            position: absolute;
+            top: 8px;
+            bottom: 8px;
+            left: 50%;
+            width: 1px;
+            background: var(--card-border);
+            transform: translateX(-50%);
+            pointer-events: none;
+        }
+        [data-theme="light"] .biometric-choice-grid::after {
+            background: rgba(15, 23, 42, 0.14);
+        }
+        @media (min-width: 768px) {
+            .container { max-width: 1120px; }
+            .setup-page { max-width: 100%; }
+        }
     </style>
 </head>
 <body>
@@ -71,9 +102,7 @@ $h = static fn($value): string => htmlspecialchars((string)$value, ENT_QUOTES);
             </div>
         </header>
 
-        <span class="setup-badge">Link sekali pakai • berlaku hingga <?= $h(date('d M Y H:i', strtotime($setup['expires_at']))) ?> WIB</span>
-
-        <div class="card setup-card">
+        <div class="setup-body">
             <p style="color: var(--text-muted); font-size: 0.88rem; margin-bottom: 14px;">
                 Pilih <b>salah satu</b> metode verifikasi berikut (cukup daftarkan salah satu):
             </p>
@@ -103,7 +132,9 @@ $h = static fn($value): string => htmlspecialchars((string)$value, ENT_QUOTES);
                 <span class="method-label">Pendaftaran Pola 3×3</span>
                 <div class="pattern-grid" id="patternGrid"></div>
                 <div class="pattern-value" id="patternValue">Belum ada pola</div>
-                <button type="button" class="submit-btn" id="btnClearPattern" style="padding: 8px 14px; font-size: 0.82rem; margin-top: 8px;">Hapus Pola</button>
+                <button type="button" class="submit-btn" id="btnClearPattern" title="Hapus Pola" aria-label="Hapus Pola" style="width: 38px; height: 38px; padding: 0; margin: 8px auto 0; display: flex; align-items: center; justify-content: center;">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg>
+                </button>
                 <p class="hint">Gambar pola dengan menggabungkan minimal 3 titik. Pola ini akan dijadikan kunci verifikasi.</p>
                 <div style="margin-top: 18px;">
                     <button type="button" class="submit-btn" id="btnDaftar" disabled>
@@ -111,6 +142,8 @@ $h = static fn($value): string => htmlspecialchars((string)$value, ENT_QUOTES);
                     </button>
                 </div>
             </div>
+
+            <p class="setup-expiry-note">Link sekali pakai • berlaku hingga <?= $h(date('d M Y H:i', strtotime($setup['expires_at']))) ?> WIB</p>
         </div>
     </div>
 </div>

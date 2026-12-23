@@ -42,6 +42,7 @@ $formError = match ((string)($_GET['error'] ?? '')) {
     'wajib' => 'Data pertemuan belum lengkap. Isi tempat dan tema terlebih dahulu.',
     'foto' => 'Media dokumentasi wajib diunggah dalam format gambar atau video (maksimal 15 MB).',
     'storage' => 'Gagal mengunggah laporan ke penyimpanan S3. Silakan coba lagi.',
+    'catatan_link' => 'Link catatan pada poin 5 tidak valid. Gunakan format https://... atau "Label | https://..." (1 link per baris).',
     default => '',
 };
 ?>
@@ -53,29 +54,33 @@ $formError = match ((string)($_GET['error'] ?? '')) {
     <title>Formulir Pelaporan Mentoring Agama Islam</title>
     <link rel="icon" type="image/jpeg" href="public/assets/img/favicon.jpeg">
     <!-- PWA Metadata (Input Laporan) -->
-    <link rel="manifest" href="https://laporan-mai.krasyid822.workers.dev/pwa/manifest-laporan.webmanifest">
+    <link rel="manifest" href="manifest-laporan.webmanifest">
     <meta name="theme-color" content="#0284c7">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="Laporan MAI">
-    <link rel="apple-touch-icon" href="https://laporan-mai.krasyid822.workers.dev/pwa/icon-180x180.png">
+    <link rel="apple-touch-icon" href="public/assets/img/favicon.jpeg">
     <!-- SEO & Metadata -->
     <meta name="description" content="Formulir resmi pelaporan kegiatan mentoring Agama Islam UKMI Politeknik Negeri Medan.">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="public/assets/css/style.css?v=14">
-    <link rel="stylesheet" href="public/assets/css/biometric.css?v=8">
-    <link rel="stylesheet" href="public/assets/css/pwa.css?v=2">
+    <link rel="stylesheet" href="public/assets/css/style.css?v=20">
+    <link rel="stylesheet" href="public/assets/css/biometric.css?v=10">
+    <link rel="stylesheet" href="public/assets/css/pwa.css?v=3">
+    <style>
+        .catatan-link-banner { background: rgba(2, 132, 199, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); color: #bae6fd; padding: 10px 12px; border-radius: 8px; font-size: 0.82rem; margin-bottom: 10px; line-height: 1.5; }
+        [data-theme="light"] .catatan-link-banner { background: rgba(2, 132, 199, 0.08); border-color: rgba(2, 132, 199, 0.35); color: #075985; }
+    </style>
 </head>
 <body>
 <?php mentoring_loading_overlay(); ?>
 <?php mentoring_biometric_gate(); ?>
 
-<div class="container">
+<div class="container container--report">
     <?php if ($formError !== ''): ?>
-        <div style="background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.5); color: #fca5a5; padding: 12px 16px; border-radius: 10px; margin-bottom: 16px; font-size: 0.9rem;">
+        <div class="mai-top-alert" style="background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.5); color: #fca5a5; padding: 12px 16px; border-radius: 10px; margin-bottom: 16px; font-size: 0.9rem;">
             <?= htmlspecialchars($formError) ?>
         </div>
     <?php endif; ?>
@@ -87,58 +92,63 @@ $formError = match ((string)($_GET['error'] ?? '')) {
 
     <?= BirthdayReminder::renderBanner($todayBirthdays, 'ultah') ?>
 
-    <!-- PWA Status, Install Banner, iOS Guide & Offline Queue -->
-    <div id="pwaStatusBar" class="pwa-status-bar">
-        <div class="pwa-status-left">
-            <span class="pwa-dot"></span>
-            <span id="pwaStatusText">Memeriksa koneksi...</span>
-        </div>
-        <div class="pwa-status-actions">
-            <button type="button" id="pwaBtnSyncNow" class="pwa-btn-mini success" style="display:none;">Sinkronkan Sekarang</button>
-            <button type="button" id="btnSwitchBiometric" class="pwa-btn-mini" style="display:none;">Beralih Biometrik</button>
-            <button type="button" id="btnClearForm" class="pwa-btn-mini danger">Bersihkan Form</button>
-        </div>
-    </div>
+    <div class="mai-report-layout">
+        <aside class="mai-side-rail mai-side-left" aria-label="Status &amp; Kontrol Formulir">
+            <!-- PWA Status & Offline Queue -->
+            <div id="pwaStatusBar" class="pwa-status-bar">
+                <div class="pwa-status-left">
+                    <span class="pwa-dot"></span>
+                    <span id="pwaStatusText">Memeriksa koneksi...</span>
+                </div>
+                <div class="pwa-status-actions">
+                    <button type="button" id="pwaBtnSyncNow" class="pwa-btn-mini success" style="display:none;">Sinkronkan Sekarang</button>
+                    <button type="button" id="btnSwitchBiometric" class="pwa-btn-mini" style="display:none;">Beralih Biometrik</button>
+                    <button type="button" id="btnClearForm" class="pwa-btn-mini danger">Bersihkan Form</button>
+                </div>
+            </div>
 
-    <div id="pwaInstallBanner" class="pwa-install-banner">
-        <div class="pwa-install-info">
-            <div class="pwa-install-title">Instal Aplikasi Laporan MAI</div>
-            <div class="pwa-install-desc">Pasang di layar utama untuk akses cepat &amp; pengisian laporan saat offline.</div>
-        </div>
-        <div class="pwa-install-actions">
-            <button type="button" id="pwaBtnInstall" class="pwa-btn-mini">Instal Aplikasi</button>
-            <button type="button" id="pwaBtnDismissInstall" class="pwa-btn-mini danger">Nanti</button>
-        </div>
-    </div>
+            <div id="offlineQueuePanel" class="pwa-queue-panel">
+                <div class="pwa-queue-head">
+                    <div class="pwa-queue-title">Antrean Laporan Offline</div>
+                </div>
+                <div id="offlineQueueList" class="pwa-queue-list"></div>
+            </div>
+        </aside>
 
-    <div id="pwaIosGuide" class="pwa-ios-guide">
-        <div class="pwa-ios-header">
-            <div class="pwa-ios-title">Pasang Aplikasi di iPhone / iPad (Safari)</div>
-            <button type="button" id="pwaBtnDismissIos" class="pwa-btn-mini danger">Tutup</button>
-        </div>
-        <p class="pwa-ios-note">
-            "Yes, Progressive Web Apps (PWAs) work on iOS, but they are installed manually via the Safari Share menu using the Add to Home Screen option, as iOS does not support automatic install prompts."
-        </p>
-        <ol class="pwa-ios-steps">
-            <li>Ketuk ikon <b>Share (Bagikan)</b> di bilah bawah/atas Safari.</li>
-            <li>Gulir ke bawah lalu pilih <b>Add to Home Screen (Tambah ke Layar Utama)</b>.</li>
-            <li>Ketuk <b>Add (Tambah)</b> di pojok kanan atas.</li>
-        </ol>
-    </div>
+        <aside class="mai-side-rail mai-side-right" aria-label="Instalasi &amp; Pemulihan Draft">
+            <div id="pwaInstallBanner" class="pwa-install-banner">
+                <div class="pwa-install-info">
+                    <div class="pwa-install-title">Instal Aplikasi Laporan MAI</div>
+                    <div class="pwa-install-desc">Pasang di layar utama untuk akses cepat &amp; pengisian laporan saat offline.</div>
+                </div>
+                <div class="pwa-install-actions">
+                    <button type="button" id="pwaBtnInstall" class="pwa-btn-mini">Instal Aplikasi</button>
+                    <button type="button" id="pwaBtnDismissInstall" class="pwa-btn-mini danger">Nanti</button>
+                </div>
+            </div>
 
-    <div id="offlineQueuePanel" class="pwa-queue-panel">
-        <div class="pwa-queue-head">
-            <div class="pwa-queue-title">Antrean Laporan Offline</div>
-        </div>
-        <div id="offlineQueueList" class="pwa-queue-list"></div>
-    </div>
+            <div id="pwaIosGuide" class="pwa-ios-guide">
+                <div class="pwa-ios-header">
+                    <div class="pwa-ios-title">Pasang Aplikasi di iPhone / iPad (Safari)</div>
+                    <button type="button" id="pwaBtnDismissIos" class="pwa-btn-mini danger">Tutup</button>
+                </div>
+                <p class="pwa-ios-note">
+                    "Yes, Progressive Web Apps (PWAs) work on iOS, but they are installed manually via the Safari Share menu using the Add to Home Screen option, as iOS does not support automatic install prompts."
+                </p>
+                <ol class="pwa-ios-steps">
+                    <li>Ketuk ikon <b>Share (Bagikan)</b> di bilah bawah/atas Safari.</li>
+                    <li>Gulir ke bawah lalu pilih <b>Add to Home Screen (Tambah ke Layar Utama)</b>.</li>
+                    <li>Ketuk <b>Add (Tambah)</b> di pojok kanan atas.</li>
+                </ol>
+            </div>
 
-    <div id="laporanDraftBanner" style="display:none; background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.35); color: #6ee7b7; padding: 10px 14px; border-radius: 10px; margin-bottom: 16px; font-size: 0.85rem; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
-        <span>Progres pengisian laporan terakhir Anda dipulihkan otomatis.</span>
-        <button type="button" id="btnDismissDraftBanner" style="background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.45); color: #6ee7b7; padding: 4px 10px; border-radius: 7px; font-size: 0.78rem; font-weight: 600; cursor: pointer; font-family: inherit;">Tutup</button>
-    </div>
+            <div id="laporanDraftBanner" style="display:none; background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.35); color: #6ee7b7; padding: 10px 14px; border-radius: 10px; margin-bottom: 16px; font-size: 0.85rem; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+                <span>Progres pengisian laporan terakhir Anda dipulihkan otomatis.</span>
+                <button type="button" id="btnDismissDraftBanner" style="background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.45); color: #6ee7b7; padding: 4px 10px; border-radius: 7px; font-size: 0.78rem; font-weight: 600; cursor: pointer; font-family: inherit;">Tutup</button>
+            </div>
+        </aside>
 
-    <form action="submit" method="POST" enctype="multipart/form-data" id="reportForm" novalidate>
+        <form action="submit" method="POST" enctype="multipart/form-data" id="reportForm" class="mai-report-form" novalidate>
         
         <!-- BAGIAN 1: IDENTITAS PERTEMUAN -->
         <div class="card">
@@ -155,7 +165,7 @@ $formError = match ((string)($_GET['error'] ?? '')) {
                         <?php foreach ($teams as $t): ?>
                             <?php $tLevel = strtoupper(trim((string)($t['level'] ?? ''))); ?>
                             <option value="<?= htmlspecialchars($t['id']) ?>">
-                                <?= htmlspecialchars($t['nama_tim']) ?><?= $tLevel !== '' ? ' [' . htmlspecialchars($tLevel) . ']' : '' ?> &bull; Mentor: <?= htmlspecialchars($t['mentor_nama']) ?>
+                                <?= htmlspecialchars($t['nama_tim']) ?><?= $tLevel !== '' ? ' [' . htmlspecialchars($tLevel) . ']' : '' ?>
                             </option>
                         <?php endforeach; ?>
                     </select>
@@ -280,13 +290,59 @@ $formError = match ((string)($_GET['error'] ?? '')) {
                 <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
                 4. Foto Dokumentasi Kegiatan
             </h2>
+            <p style="font-size: 0.85rem; color: var(--text-muted); margin: -6px 0 14px; line-height: 1.5;">Foto dan video akan diproses serta dikompres otomatis di browser terlebih dahulu sebelum diunggah untuk menghemat kuota (batas akhir video maks. 15 MB).</p>
 
             <div class="form-group">
-                <label for="dokumentasi">Unggah Foto atau Video Dokumentasi (Otomatis Dikompres Client-Side):</label>
-                <input type="file" name="dokumentasi" id="dokumentasi" class="form-control" accept="image/*,video/*">
+                <label for="dokumentasi">Unggah Foto atau Video Dokumentasi:</label>
+                <div class="file-picker-wrap">
+                    <input type="file" name="dokumentasi" id="dokumentasi" class="file-picker-input" accept="image/*,video/*">
+                    <label for="dokumentasi" class="file-picker-btn" id="dokumentasiPickerBtn">Pilih File</label>
+                    <span class="file-picker-name" id="dokumentasiFileName">Belum ada file dipilih</span>
+                </div>
                 <input type="hidden" name="dokumentasi_poster_b64" id="dokumentasiPosterB64" value="">
                 <div id="compressionInfo" class="file-info"></div>
                 <div id="imagePreviewBox" class="preview-box"></div>
+            </div>
+        </div>
+
+        <!-- BAGIAN 5: CATATAN MENTEE & MENTOR -->
+        <div class="card">
+            <h2 class="card-title">
+                <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg>
+                5. Catatan Mentee &amp; Mentor
+            </h2>
+            <p style="font-size: 0.85rem; color: var(--text-muted); margin: -6px 0 14px; line-height: 1.5;">
+                Pilih <b>Mode Teks</b> untuk menempelkan seluruh catatan mentee &amp; mentor agar diolah admin, atau aktifkan <b>Mode Link</b> untuk menautkan platform luar (misalnya NotebookLM, Google Docs, Notion) agar langsung tampil di halaman publik.
+            </p>
+
+            <div class="form-group" style="margin-bottom: 14px;">
+                <label style="margin-bottom: 8px; display: block;">Mode Catatan:</label>
+                <div style="display: flex; gap: 16px; flex-wrap: wrap;">
+                    <label style="display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 500;">
+                        <input type="radio" name="catatan_mode" value="teks" id="catatanModeTeks" checked>
+                        <span>Mode Teks</span>
+                    </label>
+                    <label style="display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 500;">
+                        <input type="radio" name="catatan_mode" value="link" id="catatanModeLink">
+                        <span>Mode Link</span>
+                    </label>
+                </div>
+            </div>
+
+            <div id="catatanModeTeksBox" class="form-group">
+                <label for="catatan_mentoring">Catatan Gabungan (Mentee &amp; Mentor):</label>
+                <textarea name="catatan_mentoring" id="catatan_mentoring" class="form-control" rows="6" placeholder="Tempelkan semua catatan mentee dan mentor di sini..."></textarea>
+            </div>
+
+            <div id="catatanModeLinkBox" class="form-group" style="display: none;">
+                <div class="catatan-link-banner">
+                    Mode Link otomatis aktif di laporan berikutnya untuk tim ini hingga mode dimatikan. Anda bisa langsung mengganti atau menambahkan beberapa link sekaligus (1 link per baris).
+                </div>
+                <label for="catatan_links">Daftar Link Catatan (1 link per baris):</label>
+                <textarea name="catatan_links" id="catatan_links" class="form-control" rows="4" placeholder="Tempel 1 atau beberapa link (1 link per baris), contoh:&#10;https://notebooklm.google.com/notebook/...&#10;NotebookLM Sesi 2 | https://notebooklm.google.com/..."></textarea>
+                <small style="color: var(--text-muted); font-size: 0.78rem; display: block; margin-top: 6px;">
+                    Hanya menerima URL valid (<code>http://</code> atau <code>https://</code>). Opsional beri label di depan URL dengan pemisah <code>|</code>.
+                </small>
             </div>
         </div>
 
@@ -297,10 +353,11 @@ $formError = match ((string)($_GET['error'] ?? '')) {
         </button>
 
     </form>
+    </div>
 </div>
 
 <script src="public/assets/js/searchable-select.js?v=5"></script>
-<script src="public/assets/js/image-compressor.js?v=5"></script>
+<script src="public/assets/js/image-compressor.js?v=29"></script>
 <script src="public/assets/js/modal.js?v=7"></script>
 <script src="public/assets/js/biometric.js?v=20261122-1"></script>
 <script src="public/assets/js/pwa-offline.js?v=3"></script>
@@ -331,6 +388,28 @@ document.addEventListener('DOMContentLoaded', () => {
     const previewBox = document.getElementById('imagePreviewBox');
     const compressionInfo = document.getElementById('compressionInfo');
     new ClientImageCompressor(fileInput, previewBox, compressionInfo);
+
+    function syncDokumentasiPickerUI(fileOverride) {
+        const pickerBtn = document.getElementById('dokumentasiPickerBtn');
+        const fileNameEl = document.getElementById('dokumentasiFileName');
+        const activeFile = fileOverride || (fileInput && fileInput.files && fileInput.files[0]) || null;
+        if (pickerBtn) {
+            pickerBtn.textContent = activeFile ? 'Ganti File' : 'Pilih File';
+            pickerBtn.classList.toggle('has-file', Boolean(activeFile));
+        }
+        if (fileNameEl) {
+            fileNameEl.textContent = activeFile ? (activeFile.name || 'File terpilih') : 'Belum ada file dipilih';
+        }
+    }
+    window.syncDokumentasiPickerUI = syncDokumentasiPickerUI;
+    if (fileInput) {
+        fileInput.addEventListener('change', () => syncDokumentasiPickerUI());
+    }
+    const docPickerFormEl = document.getElementById('reportForm');
+    if (docPickerFormEl) {
+        docPickerFormEl.addEventListener('reset', () => setTimeout(() => syncDokumentasiPickerUI(), 0));
+    }
+    syncDokumentasiPickerUI();
 
     // 3. Dynamic loading saat tim dipilih
     const timSelect = document.getElementById('tim_id');
@@ -391,7 +470,8 @@ document.addEventListener('DOMContentLoaded', () => {
         'tilawah',
         'tadabbur_surah_ayat',
         'tadabbur_inti',
-        'kultum_judul_inti'
+        'kultum_judul_inti',
+        'catatan_mentoring'
     ];
     let currentDraftOwnerKey = '';
     let isRestoringDraft = false;
@@ -638,6 +718,15 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     // Keterangan izin hanya aktif saat Izin; "Tetapkan Tidak Aktif (dikeluarkan)" hanya saat Absen.
+    function syncCatatanKhususColumn() {
+        if (!attendanceContainer) return;
+        const needed = Array.from(attendanceContainer.querySelectorAll('input[type="radio"][data-attendance-mentee]:checked'))
+            .some(r => r.value === 'Izin' || r.value === 'Absen');
+        attendanceContainer.querySelectorAll('[data-catatan-col]').forEach(el => {
+            el.style.display = needed ? '' : 'none';
+        });
+    }
+
     attendanceContainer.addEventListener('change', (e) => {
         const target = e.target;
         if (target.matches('input[type="checkbox"][data-tidak-jelas]')) {
@@ -677,6 +766,7 @@ document.addEventListener('DOMContentLoaded', () => {
             box.disabled = !isAbsen;
             box.checked = isAbsen && (box.dataset.prevTidakJelas === '1');
         });
+        syncCatatanKhususColumn();
     });
 
     timSelect.addEventListener('change', async (e) => {
@@ -723,6 +813,9 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             const teamMentorNama = team.mentor_nama || '';
             const draft = teamDrafts.get(teamId) || null;
+            if (typeof window.applyTeamCatatanMode === 'function') {
+                window.applyTeamCatatanMode(team.catatan_mode || 'teks', team.catatan_links || []);
+            }
             if (teamMentorNama && !Array.from(mentorSelect.options).some(o => o.value === teamMentorNama)) {
                 const extraOpt = document.createElement('option');
                 extraOpt.value = teamMentorNama;
@@ -772,7 +865,7 @@ document.addEventListener('DOMContentLoaded', () => {
                                 <th>Nama Mentee</th>
                                 <th>Status Keaktifan</th>
                                 <th>Presensi Hari Ini</th>
-                                <th>Catatan Khusus</th>
+                                <th data-catatan-col="1">Catatan Khusus</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -781,30 +874,38 @@ document.addEventListener('DOMContentLoaded', () => {
             members.forEach(m => {
                 const statusBadgeClass = (m.status_keaktifan === 'Peringatan') ? 'peringatan' : ((m.status_keaktifan === 'Tidak Aktif') ? 'tidak_aktif' : 'aktif');
                 const defaultAbsen = Boolean(m.tidak_jelas_kabarnya);
+                const metaParts = [m.nim, m.kelas_tampil || m.kelas]
+                    .map(v => String(v || '').trim())
+                    .filter(v => v !== '' && v !== '-');
+                const metaHtml = metaParts.length > 0
+                    ? `<br><small style="color:var(--text-muted);">${metaParts.map(v => escapeHtml(v)).join(' &bull; ')}</small>`
+                    : '';
                 html += `
                     <tr>
                         <td>
-                            <b>${escapeHtml(m.nama_lengkap)}</b><br>
-                            <small style="color:var(--text-muted);">${escapeHtml(m.nim || '-')}${(m.kelas_tampil || m.kelas) ? ' &bull; ' + escapeHtml(m.kelas_tampil || m.kelas) : ''}</small>
+                            <b>${escapeHtml(m.nama_lengkap)}</b>${metaHtml}
                         </td>
                         <td>
                             <span class="badge-status ${statusBadgeClass}">${escapeHtml(m.status_keaktifan || 'Aktif')}</span>
                         </td>
                         <td>
                             <div class="attendance-options">
-                                <label class="radio-label">
-                                    <input type="radio" name="kehadiran[${m.id}]" data-attendance-mentee="${m.id}" value="Hadir" ${defaultAbsen ? '' : 'checked'}> Hadir
+                                <label class="radio-btn-pill">
+                                    <input type="radio" name="kehadiran[${m.id}]" data-attendance-mentee="${m.id}" value="Hadir" ${defaultAbsen ? '' : 'checked'}>
+                                    <span>Hadir</span>
                                 </label>
-                                <label class="radio-label">
-                                    <input type="radio" name="kehadiran[${m.id}]" data-attendance-mentee="${m.id}" value="Izin"> Izin
+                                <label class="radio-btn-pill">
+                                    <input type="radio" name="kehadiran[${m.id}]" data-attendance-mentee="${m.id}" value="Izin">
+                                    <span>Izin</span>
                                 </label>
-                                <label class="radio-label">
-                                    <input type="radio" name="kehadiran[${m.id}]" data-attendance-mentee="${m.id}" value="Absen" ${defaultAbsen ? 'checked' : ''}> Absen
+                                <label class="radio-btn-pill">
+                                    <input type="radio" name="kehadiran[${m.id}]" data-attendance-mentee="${m.id}" value="Absen" ${defaultAbsen ? 'checked' : ''}>
+                                    <span>Absen</span>
                                 </label>
                             </div>
-                            <input type="text" name="keterangan_izin[${m.id}][]" data-izin-note="${m.id}" class="form-control" placeholder="Keterangan izin (opsional)" style="margin-top:8px; display:none;" disabled>
                         </td>
-                        <td>
+                        <td data-catatan-col="1">
+                            <input type="text" name="keterangan_izin[${m.id}][]" data-izin-note="${m.id}" class="form-control" placeholder="Keterangan izin (opsional)" style="display:none;" disabled>
                             <label class="checkbox-label" data-tidak-jelas-wrap="${m.id}" style="${defaultAbsen ? '' : 'display:none;'}">
                                 <input type="checkbox" name="tidak_jelas[${m.id}]" value="1" data-tidak-jelas="${m.id}" data-prev-tidak-jelas="${defaultAbsen ? '1' : '0'}" ${defaultAbsen ? 'checked' : 'disabled'}> Tetapkan Tidak Aktif (dikeluarkan)
                             </label>
@@ -820,12 +921,18 @@ document.addEventListener('DOMContentLoaded', () => {
             members.forEach(m => {
                 const statusBadgeClass = (m.status_keaktifan === 'Peringatan') ? 'peringatan' : ((m.status_keaktifan === 'Tidak Aktif') ? 'tidak_aktif' : 'aktif');
                 const defaultAbsen = Boolean(m.tidak_jelas_kabarnya);
+                const metaParts = [m.nim, m.kelas_tampil || m.kelas]
+                    .map(v => String(v || '').trim())
+                    .filter(v => v !== '' && v !== '-');
+                const metaMobileHtml = metaParts.length > 0
+                    ? `<div class="mentee-card-sub">${metaParts.map(v => escapeHtml(v)).join(' &bull; ')}</div>`
+                    : '';
                 html += `
                     <div class="mentee-card-mobile">
                         <div class="mentee-card-header">
                             <div>
                                 <div class="mentee-card-name">${escapeHtml(m.nama_lengkap)}</div>
-                                <div class="mentee-card-sub">${escapeHtml(m.nim || '-')}${(m.kelas_tampil || m.kelas) ? ' &bull; ' + escapeHtml(m.kelas_tampil || m.kelas) : ''}</div>
+                                ${metaMobileHtml}
                             </div>
                             <span class="badge-status ${statusBadgeClass}">${escapeHtml(m.status_keaktifan || 'Aktif')}</span>
                         </div>
@@ -857,6 +964,7 @@ document.addEventListener('DOMContentLoaded', () => {
             html += `</div>`;
 
             attendanceContainer.innerHTML = html;
+            syncCatatanKhususColumn();
 
             if (draft && draft.attendance) {
                 Object.entries(draft.attendance).forEach(([menteeId, state]) => {
@@ -881,6 +989,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         box.checked = isAbsen && Boolean(state.tidakJelas);
                     });
                 });
+                syncCatatanKhususColumn();
             }
 
             activeTeamId = teamId;
@@ -1168,7 +1277,19 @@ document.addEventListener('DOMContentLoaded', () => {
                 hintWebauthn.style.display = 'none';
                 return false;
             } catch (err) {
-                show('WebAuthn gagal: ' + err.message, 'error');
+                const errName = (err && err.name) ? String(err.name) : '';
+                const errMsg = (err && err.message) ? String(err.message).toLowerCase() : '';
+                let friendly = 'Verifikasi biometrik gagal. Silakan coba lagi atau gunakan Pola 3×3.';
+                if (errName === 'NotAllowedError' || errMsg.includes('timed out') || errMsg.includes('not allowed')) {
+                    friendly = 'Verifikasi biometrik dibatalkan atau waktu habis. Silakan coba lagi atau gunakan Pola 3×3.';
+                } else if (errName === 'AbortError') {
+                    friendly = 'Verifikasi biometrik dibatalkan. Silakan coba lagi.';
+                } else if (errName === 'InvalidStateError') {
+                    friendly = 'Biometrik perangkat ini belum terdaftar untuk akun Anda.';
+                } else if (errName === 'SecurityError' || errName === 'NotSupportedError') {
+                    friendly = 'Biometrik perangkat tidak didukung pada browser/koneksi ini. Silakan gunakan Pola 3×3.';
+                }
+                show(friendly, 'error');
                 hintWebauthn.style.display = 'none';
                 return false;
             }
@@ -1309,7 +1430,6 @@ document.addEventListener('DOMContentLoaded', () => {
                             v.style.width = '100%';
                             v.style.maxHeight = '320px';
                             v.style.borderRadius = '10px';
-                            v.style.background = '#020617';
                             previewBox.appendChild(v);
                         } else {
                             const img = document.createElement('img');
@@ -1323,7 +1443,14 @@ document.addEventListener('DOMContentLoaded', () => {
                         previewBox.style.display = 'block';
                     }
                     if (compressionInfo) {
-                        compressionInfo.innerHTML = '<span style="color:#10b981; font-weight:600;">&#10003; Media dokumentasi sebelumnya dipulihkan.</span>';
+                        const sizeBytes = Number(restoredFile.size || 0);
+                        const sizeLabel = sizeBytes >= 1024 * 1024
+                            ? (sizeBytes / (1024 * 1024)).toFixed(2) + ' MB'
+                            : Math.max(1, Math.round(sizeBytes / 1024)) + ' KB';
+                        compressionInfo.innerHTML = '<span style="color:#10b981; font-weight:600;">&#10003; Media dokumentasi sebelumnya dipulihkan (' + sizeLabel + ').</span>';
+                    }
+                    if (typeof window.syncDokumentasiPickerUI === 'function') {
+                        window.syncDokumentasiPickerUI(restoredFile);
                     }
                     if (draftBannerEl) draftBannerEl.style.display = 'flex';
                 });
@@ -1565,8 +1692,61 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    // Toggle Mode Teks vs Mode Link (Poin 5)
+    const catatanModeTeksRadio = document.getElementById('catatanModeTeks');
+    const catatanModeLinkRadio = document.getElementById('catatanModeLink');
+    const catatanModeTeksBox = document.getElementById('catatanModeTeksBox');
+    const catatanModeLinkBox = document.getElementById('catatanModeLinkBox');
+    const catatanLinksTextarea = document.getElementById('catatan_links');
+
+    function syncCatatanModeUI() {
+        const isLink = Boolean(catatanModeLinkRadio && catatanModeLinkRadio.checked);
+        if (catatanModeTeksBox) catatanModeTeksBox.style.display = isLink ? 'none' : '';
+        if (catatanModeLinkBox) catatanModeLinkBox.style.display = isLink ? '' : 'none';
+    }
+    if (catatanModeTeksRadio) catatanModeTeksRadio.addEventListener('change', syncCatatanModeUI);
+    if (catatanModeLinkRadio) catatanModeLinkRadio.addEventListener('change', syncCatatanModeUI);
+    window.applyTeamCatatanMode = (mode, links) => {
+        const isLink = mode === 'link';
+        if (catatanModeLinkRadio) catatanModeLinkRadio.checked = isLink;
+        if (catatanModeTeksRadio) catatanModeTeksRadio.checked = !isLink;
+        if (catatanLinksTextarea && Array.isArray(links)) {
+            catatanLinksTextarea.value = links
+                .filter(it => it && it.url)
+                .map(it => it.label ? `${it.label} | ${it.url}` : it.url)
+                .join('\n');
+        }
+        syncCatatanModeUI();
+    };
+    syncCatatanModeUI();
+
     if (reportFormEl) {
         reportFormEl.addEventListener('submit', (e) => {
+            if (catatanModeLinkRadio && catatanModeLinkRadio.checked) {
+                const rawLinks = (catatanLinksTextarea ? catatanLinksTextarea.value : '').split(/\r\n|\r|\n/);
+                const nonEmpty = rawLinks.map(s => s.trim()).filter(Boolean);
+                if (nonEmpty.length === 0) {
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                    Modal.warning('Mode Link aktif. Mohon masukkan minimal 1 URL valid (http:// atau https://).', 'Link Belum Diisi');
+                    return;
+                }
+                for (let i = 0; i < nonEmpty.length; i++) {
+                    const line = nonEmpty[i];
+                    const urlPart = line.includes('|') ? line.split('|').slice(1).join('|').trim() : line;
+                    try {
+                        const parsed = new URL(urlPart);
+                        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+                            throw new Error('protocol');
+                        }
+                    } catch (_) {
+                        e.preventDefault();
+                        e.stopImmediatePropagation();
+                        Modal.warning(`Baris ke-${i + 1} bukan URL http/https yang valid: "${urlPart}".`, 'Format Link Tidak Valid');
+                        return;
+                    }
+                }
+            }
             const requiredFields = [
                 { el: timSelect, label: 'Kelompok Mentoring', isFile: false },
                 { el: reportFormEl.elements['tanggal'], label: 'Tanggal Pertemuan', isFile: false },

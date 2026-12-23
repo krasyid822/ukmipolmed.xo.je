@@ -129,7 +129,7 @@ $formError = mentoring_form_error();
     <title>Tambah Tim — Kelola Data Master Mentoring</title>
     <link rel="icon" type="image/jpeg" href="../public/assets/img/favicon.jpeg">
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="<?= htmlspecialchars($appBase) ?>public/assets/css/style.css?v=12">
+    <link rel="stylesheet" href="<?= htmlspecialchars($appBase) ?>public/assets/css/style.css?v=21">
 </head>
 <body>
 <?php mentoring_loading_overlay(); ?>
@@ -170,9 +170,9 @@ $formError = mentoring_form_error();
         </div>
     <?php endif; ?>
 
-    <div id="draftRestoreBanner" style="display:none; background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.35); color: #6ee7b7; padding: 10px 14px; border-radius: 10px; margin-bottom: 16px; font-size: 0.85rem; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+    <div id="draftRestoreBanner" class="draft-restore-banner" style="display:none;">
         <span>Progres pengisian terakhir Anda dipulihkan otomatis.</span>
-        <button type="button" id="btnResetDraft" style="background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.45); color: #fca5a5; padding: 5px 11px; border-radius: 7px; font-size: 0.78rem; font-weight: 600; cursor: pointer; font-family: inherit;">Reset Isian</button>
+        <button type="button" id="btnResetDraft" class="draft-restore-reset-btn">Reset Isian</button>
     </div>
 
     <div class="card">
@@ -255,6 +255,6 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 });
 </script>
-<script src="<?= htmlspecialchars($appBase) ?>public/assets/js/profile-photo.js"></script>
+<script src="<?= htmlspecialchars($appBase) ?>public/assets/js/profile-photo.js?v=8"></script>
 </body>
 </html>

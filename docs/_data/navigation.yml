@@ -4,6 +4,8 @@
       url: "/"
     - title: "Arsitektur & URL Bersih"
       url: "/panduan/arsitektur-sistem/"
+    - title: "Peta Halaman"
+      url: "/panduan/peta-halaman/"
     - title: "Panduan Kontributor"
       url: "/panduan/kontribusi/"
 

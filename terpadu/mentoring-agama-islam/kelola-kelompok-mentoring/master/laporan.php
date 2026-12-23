@@ -221,6 +221,45 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit;
     }
 
+    if ($action === 'process_ai_notes') {
+        $rawAiResponse = (string)($_POST['ai_response'] ?? '');
+        $parsed = ReportRepository::parseAiNotesResponse($rawAiResponse, $reportId);
+        if (empty($parsed['ok'])) {
+            if (session_status() !== PHP_SESSION_ACTIVE) {
+                @session_start();
+            }
+            $_SESSION['ai_notes_error'] = (string)($parsed['error'] ?? 'Format respon AI tidak valid.');
+            header('Location: ' . $detailUrl('', 'ai_invalid'), true, 303);
+            exit;
+        }
+        $report['catatan_terolah'] = $parsed['data'];
+        $report['updated_at'] = date('c');
+        if (!ReportRepository::save($report)) {
+            header('Location: ' . $detailUrl('', 'simpan'), true, 303);
+            exit;
+        }
+        header('Location: ' . $detailUrl('ai_processed'), true, 303);
+        exit;
+    }
+
+    if ($action === 'clear_ai_notes') {
+        unset($report['catatan_terolah']);
+        $report['updated_at'] = date('c');
+        if (!ReportRepository::save($report)) {
+            header('Location: ' . $detailUrl('', 'simpan'), true, 303);
+            exit;
+        }
+        header('Location: ' . $detailUrl('ai_cleared'), true, 303);
+        exit;
+    }
+
+    if ($action === 'restore_doc_version') {
+        $historyIndex = (int)($_POST['history_index'] ?? -1);
+        $ok = ReportRepository::restoreDocumentationVersion($reportId, $historyIndex);
+        header('Location: ' . $detailUrl($ok ? 'doc_restored' : '', $ok ? '' : 'doc_restore'), true, 303);
+        exit;
+    }
+
     if ($action === 'update') {
         $tanggal = trim((string)($_POST['tanggal'] ?? ''));
         $tanggalValid = DateTime::createFromFormat('Y-m-d', $tanggal);
@@ -275,6 +314,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $report['kultum_petugas'] = trim((string)($_POST['kultum_petugas'] ?? ''));
         $report['kultum_judul_inti'] = trim((string)($_POST['kultum_judul_inti'] ?? ''));
         $report['doa_petugas'] = trim((string)($_POST['doa_petugas'] ?? ''));
+        $postedCatatanMode = (($_POST['catatan_mode'] ?? 'teks') === 'link') ? 'link' : 'teks';
+        if ($postedCatatanMode === 'link') {
+            $parsedLinks = ReportRepository::normalizeCatatanLinks((string)($_POST['catatan_links'] ?? ''));
+            if (empty($parsedLinks['ok'])) {
+                if (session_status() !== PHP_SESSION_ACTIVE) {
+                    @session_start();
+                }
+                $_SESSION['catatan_link_error'] = (string)($parsedLinks['error'] ?? 'Link catatan tidak valid.');
+                header('Location: ' . $detailUrl('', 'catatan_link'), true, 303);
+                exit;
+            }
+            $report['catatan_mode'] = 'link';
+            $report['catatan_links'] = $parsedLinks['links'];
+            $report['catatan_mentoring'] = '';
+        } else {
+            $report['catatan_mode'] = 'teks';
+            $report['catatan_links'] = [];
+            $report['catatan_mentoring'] = mb_substr(trim((string)($_POST['catatan_mentoring'] ?? '')), 0, 50000);
+        }
         $report['hadir'] = $hadir;
         $report['izin'] = $izin;
         $report['izin_keterangan'] = $izinKeterangan;
@@ -303,6 +361,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!ReportRepository::save($report, $compressedImages)) {
             header('Location: ' . $detailUrl('', 'simpan'), true, 303);
             exit;
+        }
+
+        if (!empty($report['tim_id'])) {
+            if (($report['catatan_mode'] ?? 'teks') === 'link') {
+                MasterData::updateTeamCatatanSettings((string)$report['tim_id'], 'link', (array)($report['catatan_links'] ?? []));
+            } elseif (($team['catatan_mode'] ?? 'teks') === 'link') {
+                MasterData::updateTeamCatatanSettings((string)$report['tim_id'], 'teks', []);
+            }
         }
 
         if ($tidakJelasByMenteeId !== []) {
@@ -384,7 +450,9 @@ $dokPosterUrl = $dokPosterPath !== ''
     ? $appBase . 'media?key=' . rawurlencode($dokPosterPath) . ($dokVersion !== '' ? '&v=' . rawurlencode($dokVersion) : '')
     : '';
 
-$botText = Watobot::buildMessageText($report);
+$dokHistory = is_array($pointer['dokumentasi_history'] ?? null) ? array_slice($pointer['dokumentasi_history'], 0, 2) : [];
+
+$botText = Watobot::buildMessageText($report, false);
 
 $messages = [
     'updated' => 'Perubahan laporan berhasil disimpan dan file laporan di storage sudah diperbarui.',
@@ -393,16 +461,47 @@ $messages = [
     'updated_queued' => 'Perubahan laporan berhasil disimpan. Pengiriman ke grup WhatsApp sedang dalam antrean dan akan dicoba ulang otomatis.',
     'sent' => 'Laporan berhasil dikirim ulang ke grup WhatsApp.',
     'send_queued' => 'Laporan gagal dikirim saat ini, tetapi sudah masuk antrean dan akan dicoba ulang otomatis.',
+    'ai_processed' => 'Hasil olahan AI berhasil divalidasi dan disimpan ke laporan.',
+    'ai_cleared' => 'Hasil olahan AI berhasil dihapus dari laporan.',
+    'doc_restored' => 'Foto dokumentasi berhasil dikembalikan ke versi sebelumnya.',
 ];
 $errors = [
     'tanggal' => 'Tanggal laporan tidak valid. Gunakan format tanggal yang benar.',
     'foto' => 'Foto dokumentasi tidak valid atau gagal diproses. Gunakan format JPG, PNG, atau WEBP.',
     'simpan' => 'Laporan gagal disimpan ke storage. Silakan coba lagi.',
     'bot_disabled' => 'Fitur bot WhatsApp untuk kategori tim ini sedang dimatikan. Aktifkan kembali di tab Kelola Laporan.',
+    'ai_invalid' => 'Respon AI ditolak oleh guard validasi.',
+    'catatan_link' => 'Link catatan pada poin 5 tidak valid.',
+    'doc_restore' => 'Gagal mengembalikan versi foto dokumentasi sebelumnya.',
 ];
 
 $message = $messages[(string)($_GET['msg'] ?? '')] ?? '';
-$errorMessage = $errors[(string)($_GET['error'] ?? '')] ?? '';
+$errorKey = (string)($_GET['error'] ?? '');
+$errorMessage = $errors[$errorKey] ?? '';
+if ($errorKey === 'ai_invalid') {
+    if (session_status() !== PHP_SESSION_ACTIVE) {
+        @session_start();
+    }
+    if (!empty($_SESSION['ai_notes_error'])) {
+        $errorMessage = 'Respon AI ditolak: ' . (string)$_SESSION['ai_notes_error'];
+        unset($_SESSION['ai_notes_error']);
+    }
+} elseif ($errorKey === 'catatan_link') {
+    if (session_status() !== PHP_SESSION_ACTIVE) {
+        @session_start();
+    }
+    if (!empty($_SESSION['catatan_link_error'])) {
+        $errorMessage = 'Link catatan tidak valid: ' . (string)$_SESSION['catatan_link_error'];
+        unset($_SESSION['catatan_link_error']);
+    }
+}
+
+$catatanMode = ((string)($report['catatan_mode'] ?? 'teks') === 'link') ? 'link' : 'teks';
+$catatanLinks = is_array($report['catatan_links'] ?? null) ? $report['catatan_links'] : [];
+$catatanLinksText = ReportRepository::formatCatatanLinksForTextarea($catatanLinks);
+$catatanMentoring = (string)($report['catatan_mentoring'] ?? '');
+$catatanTerolah = is_array($report['catatan_terolah'] ?? null) ? $report['catatan_terolah'] : null;
+$aiNotesPrompt = ReportRepository::buildAiNotesPrompt($report);
 
 // Opsi nama untuk petugas: mentor + mentee + nilai yang sudah tersimpan.
 $uniqueNames = static function (array $names): array {
@@ -460,47 +559,108 @@ $attendanceRate = ReportRepository::attendanceRate(
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/style.css">
     <style>
-        .laporan-photo { width: 100%; height: 300px; background: #090d16; border-radius: 12px; overflow: hidden; margin-bottom: 16px; }
-        .laporan-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
-        .laporan-photo-empty { display: flex; align-items: center; justify-content: center; height: 100%; color: var(--text-muted); font-size: 0.9rem; }
-        .detail-meta { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
-        .detail-chip { background: #0b1120; border: 1px solid #334155; border-radius: 999px; padding: 5px 12px; font-size: 0.8rem; color: #cbd5e1; }
-        .report-box {
-            background: #0b1120; border: 1px solid #1e293b; border-radius: 12px; padding: 18px;
-            font-family: 'JetBrains Mono', monospace; font-size: 0.84rem; line-height: 1.65;
-            white-space: pre-wrap; color: #e2e8f0; overflow-x: auto; margin-bottom: 16px;
+        .catatan-link-info { background: rgba(2, 132, 199, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); color: #bae6fd; padding: 12px 14px; border-radius: 10px; font-size: 0.88rem; margin-bottom: 14px; line-height: 1.55; }
+        .catatan-link-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 14px; background: #0b1120; border: 1px solid #334155; border-radius: 10px; color: #38bdf8; text-decoration: none; font-weight: 600; font-size: 0.88rem; }
+        .catatan-link-open { color: #94a3b8; font-size: 0.8rem; white-space: nowrap; }
+        [data-theme="light"] .catatan-link-info { background: rgba(2, 132, 199, 0.08); border-color: rgba(2, 132, 199, 0.35); color: #075985; }
+        [data-theme="light"] .catatan-link-item { background: #f0f9ff; border-color: rgba(2, 132, 199, 0.3); color: #0369a1; }
+        [data-theme="light"] .catatan-link-item:hover { background: #e0f2fe; border-color: #0284c7; }
+        [data-theme="light"] .catatan-link-open { color: #475569; }
+        .laporan-main-grid { display: grid; grid-template-columns: 1fr; gap: 20px; align-items: start; }
+        .laporan-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px 16px; flex-wrap: wrap; margin-bottom: 18px; }
+        .laporan-card-head-info { flex: 1; min-width: 220px; }
+        .laporan-card-head-info .card-title { margin-bottom: 6px; }
+        .laporan-card-head-info p { margin: 0; }
+        .laporan-top-actions { margin: 0; align-items: center; flex-wrap: wrap; flex-shrink: 0; }
+        .laporan-top-actions .submit-btn { width: auto; min-height: 42px; padding: 10px 18px; margin: 0; }
+        @media (min-width: 1024px) {
+            .laporan-main-grid { grid-template-columns: minmax(360px, 44%) minmax(0, 1fr); gap: 24px; }
         }
-        .actions-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-        .actions-row form { margin: 0; }
+        .laporan-photo { width: 100%; height: 300px; background: var(--input-bg); border: 1px solid var(--card-border); border-radius: 12px; overflow: hidden; margin-bottom: 14px; }
+        .laporan-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+        .laporan-photo-empty { display: flex; align-items: center; justify-content: center; height: 100%; color: var(--text-muted); font-size: 0.9rem; padding: 12px; text-align: center; }
+        .detail-meta { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0 16px; }
+        .detail-chip { background: var(--input-bg); border: 1px solid var(--card-border); border-radius: 999px; padding: 5px 12px; font-size: 0.8rem; color: var(--text-main); }
+        .report-box {
+            background: var(--input-bg); border: 1px solid var(--card-border); border-radius: 12px; padding: 18px;
+            font-family: 'JetBrains Mono', monospace; font-size: 0.84rem; line-height: 1.65;
+            white-space: pre-wrap; color: var(--text-main); overflow-x: auto; margin-bottom: 16px;
+        }
+        .actions-row { display: inline-flex; flex-wrap: wrap; align-items: stretch; gap: 0; border-radius: 10px; overflow: hidden; border: 1px solid var(--card-border); background: var(--input-bg); max-width: 100%; }
+        .actions-row form { margin: 0; display: inline-flex; }
+        .actions-row > .btn-link,
+        .actions-row > form > .btn-link {
+            border: 0; border-radius: 0; border-right: 1px solid var(--card-border);
+        }
+        .actions-row > *:last-child,
+        .actions-row > form:last-child > .btn-link {
+            border-right: 0;
+        }
         .btn-link {
             display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-            padding: 10px 16px; border-radius: 10px; border: 1px solid #334155; background: #1e293b;
-            color: #cbd5e1; font-size: 0.88rem; font-weight: 600; font-family: inherit;
-            text-decoration: none; cursor: pointer; min-height: 42px;
+            padding: 10px 16px; border-radius: 10px; border: 1px solid var(--card-border); background: var(--input-bg);
+            color: var(--text-main); font-size: 0.88rem; font-weight: 600; font-family: inherit;
+            text-decoration: none; cursor: pointer; min-height: 42px; transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
         }
-        .btn-link:hover { border-color: #38bdf8; color: #e0f2fe; }
+        .btn-link:hover { border-color: #38bdf8; color: #38bdf8; }
         .btn-link.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
-        .btn-link.primary:hover { background: var(--primary-hover); }
+        .btn-link.primary:hover { background: var(--primary-hover); color: #fff; }
         .btn-link.danger { background: rgba(239, 68, 68, 0.12); border-color: #7f1d1d; color: #fca5a5; }
-        .btn-link.danger:hover { background: rgba(239, 68, 68, 0.25); border-color: #ef4444; color: #fecaca; }
+        .btn-link.danger:hover { background: rgba(239, 68, 68, 0.22); border-color: #ef4444; color: #fecaca; }
+        .btn-icon-only { width: 44px; min-width: 44px; padding: 0; }
+        .file-picker-clear {
+            margin-left: auto; flex-shrink: 0; width: 30px; height: 30px; border-radius: 999px;
+            border: 1px solid rgba(239, 68, 68, 0.35); background: rgba(239, 68, 68, 0.12); color: #fca5a5;
+            display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0;
+            transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+        }
+        .file-picker-clear:hover { background: rgba(239, 68, 68, 0.25); border-color: #ef4444; color: #fecaca; }
+        .file-picker-clear[hidden] { display: none; }
+        [data-theme="light"] .file-picker-clear { background: rgba(239, 68, 68, 0.08); border-color: rgba(220, 38, 38, 0.35); color: #b91c1c; }
+        [data-theme="light"] .file-picker-clear:hover { background: rgba(239, 68, 68, 0.16); border-color: #dc2626; color: #991b1b; }
+        .doc-history-box { margin-top: 10px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--card-border); background: var(--input-bg); }
+        .doc-history-title { font-size: 0.78rem; font-weight: 600; color: var(--text-muted); margin-bottom: 8px; }
+        .doc-history-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+        .doc-history-item { display: flex; align-items: center; gap: 10px; padding: 6px; border-radius: 8px; border: 1px solid var(--card-border); background: var(--card-bg); }
+        .doc-history-thumb { width: 52px; height: 40px; object-fit: cover; border-radius: 6px; flex-shrink: 0; background: var(--input-bg); }
+        .doc-history-meta { flex: 1; min-width: 0; font-size: 0.74rem; color: var(--text-muted); line-height: 1.3; }
+        .doc-history-btn { padding: 5px 10px; font-size: 0.76rem; min-height: 30px; flex-shrink: 0; }
+        [data-theme="light"] .doc-history-box { background: #f8fafc; border-color: rgba(15, 23, 42, 0.14); }
+        [data-theme="light"] .doc-history-item { background: #ffffff; border-color: rgba(15, 23, 42, 0.12); }
         .attendance-editor-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; margin-top: 4px; }
-        .attendance-editor { width: 100%; min-width: 780px; border-collapse: collapse; }
-        .attendance-editor th, .attendance-editor td { padding: 10px 12px; border-bottom: 1px solid #334155; text-align: left; }
-        .attendance-editor th { background: #0b1120; font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+        .attendance-editor { width: 100%; min-width: 680px; border-collapse: collapse; }
+        .attendance-editor th, .attendance-editor td { padding: 10px 12px; border-bottom: 1px solid var(--card-border); text-align: left; vertical-align: middle; }
+        .attendance-editor th { background: var(--input-bg); font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
         .attendance-editor .member-meta { display: block; font-size: 0.75rem; color: var(--text-muted); margin-top: 2px; }
-        .status-options { display: flex; gap: 12px; flex-wrap: wrap; }
-        .status-options label { display: inline-flex; align-items: center; gap: 5px; font-size: 0.82rem; cursor: pointer; white-space: nowrap; }
+        .attendance-editor .attendance-options { display: grid; grid-template-columns: repeat(4, minmax(max-content, 1fr)); }
+        .attendance-editor .attendance-options .radio-btn-pill span { white-space: nowrap; padding: 8px 12px; }
+        .ai-result-box { background: var(--input-bg); border: 1px solid var(--card-border); border-radius: 12px; padding: 16px; font-size: 0.88rem; line-height: 1.6; color: var(--text-main); }
         .copy-toast {
             display: none; position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
             background: #10b981; color: #fff; padding: 10px 20px; border-radius: 999px;
             font-weight: 600; font-size: 0.9rem; z-index: 1000;
         }
+        [data-theme="light"] .laporan-photo { background: #f1f5f9; border-color: rgba(15, 23, 42, 0.14); }
+        [data-theme="light"] .detail-chip { background: #f1f5f9; border-color: rgba(15, 23, 42, 0.14); color: #1e293b; }
+        [data-theme="light"] .report-box { background: #f8fafc; border-color: rgba(15, 23, 42, 0.14); color: #0f172a; }
+        [data-theme="light"] .actions-row { background: #f8fafc; border-color: rgba(15, 23, 42, 0.18); }
+        [data-theme="light"] .actions-row > .btn-link,
+        [data-theme="light"] .actions-row > form > .btn-link { border-right-color: rgba(15, 23, 42, 0.14); }
+        [data-theme="light"] .btn-link { background: #f8fafc; border-color: rgba(15, 23, 42, 0.18); color: #1e293b; }
+        [data-theme="light"] .btn-link:hover { background: #e2e8f0; border-color: #0284c7; color: #0369a1; }
+        [data-theme="light"] .btn-link.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+        [data-theme="light"] .btn-link.primary:hover { background: var(--primary-hover); color: #fff; }
+        [data-theme="light"] .btn-link.danger { background: rgba(239, 68, 68, 0.08); border-color: rgba(220, 38, 38, 0.35); color: #b91c1c; }
+        [data-theme="light"] .btn-link.danger:hover { background: rgba(239, 68, 68, 0.16); border-color: #dc2626; color: #991b1b; }
+        [data-theme="light"] .attendance-editor th { background: #f1f5f9; color: #475569; border-bottom-color: rgba(15, 23, 42, 0.14); }
+        [data-theme="light"] .attendance-editor td { border-bottom-color: rgba(15, 23, 42, 0.1); }
+        [data-theme="light"] .ai-result-box { background: #f8fafc; border-color: rgba(15, 23, 42, 0.14); color: #0f172a; }
     </style>
 </head>
 <body>
 <?php mentoring_loading_overlay(); ?>
 
-<div class="container" style="max-width: 960px;">
+<div class="container" style="max-width: 1320px;">
     <header class="page-header">
         <h1 class="page-title">Kelola Laporan Mentoring</h1>
         <p class="page-subtitle"><?= $h($report['nama_tim'] ?? 'Tanpa Tim') ?> &bull; <?= $h($tanggalText) ?> &bull; <?= $h($reportId) ?></p>
@@ -509,243 +669,440 @@ $attendanceRate = ReportRepository::attendanceRate(
         </div>
     </header>
 
-    <?php if ($message !== ''): ?>
-        <div style="background: rgba(16, 185, 129, 0.2); border: 1px solid #10b981; color: #34d399; padding: 12px; border-radius: 8px; margin-bottom: 16px; font-size: 0.9rem;">
-            <?= $h($message) ?>
-        </div>
-    <?php endif; ?>
-
-    <?php if ($errorMessage !== ''): ?>
-        <div style="background: rgba(239, 68, 68, 0.15); border: 1px solid #ef4444; color: #fca5a5; padding: 12px; border-radius: 8px; margin-bottom: 16px; font-size: 0.9rem;">
-            <?= $h($errorMessage) ?>
-        </div>
-    <?php endif; ?>
-
     <div class="card">
-        <?php if ($dokUrl !== ''): ?>
-            <div class="laporan-photo">
-                <?php if ($mediaType === 'video'): ?>
-                    <video src="<?= $h($dokUrl) ?>" <?= $dokPosterUrl !== '' ? 'poster="' . $h($dokPosterUrl) . '"' : '' ?> controls playsinline preload="metadata" style="width:100%;max-height:420px;display:block;background:#020617;"></video>
-                <?php elseif ($mediaType !== 'image'): ?>
-                    <div class="laporan-photo-empty">
-                        Dokumentasi berupa berkas non-gambar. <a href="<?= $h($dokUrl) ?>" target="_blank" rel="noopener" style="color: #38bdf8; text-decoration: underline;">Buka / Unduh Dokumentasi</a>
-                    </div>
-                <?php else: ?>
-                    <img src="<?= $h($dokUrl) ?>" alt="Dokumentasi <?= $h($report['nama_tim'] ?? '') ?>" onerror="this.parentElement.innerHTML='<div class=&quot;laporan-photo-empty&quot;>Dokumentasi tidak dapat dimuat.</div>'">
-                <?php endif; ?>
+        <h3 class="card-title">Catatan Mentee &amp; Mentor<?= $catatanMode === 'link' ? ' (Mode Link)' : ' &amp; Olah AI' ?></h3>
+        <?php if ($catatanMode === 'link'): ?>
+            <div class="catatan-link-info">
+                <b>Mode Link Aktif:</b> Catatan tim ini menggunakan tautan platform luar dan <b>langsung tampil di halaman publik laporan</b> tanpa proses prompt/respon AI. Untuk mengganti, menambah link, atau mematikan Mode Link, ubah di bagian <b>Catatan Mentee &amp; Mentor</b> pada form <i>Perbarui Isi Laporan</i> di bawah lalu simpan.
             </div>
-        <?php else: ?>
-            <div class="laporan-photo"><div class="laporan-photo-empty">Belum ada dokumentasi.</div></div>
-        <?php endif; ?>
-
-        <div class="detail-meta">
-            <span class="detail-chip">Hadir: <?= count($report['hadir'] ?? []) ?></span>
-            <span class="detail-chip">Izin: <?= count($report['izin'] ?? []) ?></span>
-            <span class="detail-chip">Absen: <?= count($report['absen'] ?? []) ?></span>
-            <span class="detail-chip">Kehadiran: <?= $h((string)$attendanceRate) ?>%</span>
-        </div>
-
-        <h3 class="card-title">Pratinjau Teks WhatsApp</h3>
-        <div class="report-box" id="reportText"><?= $h($botText) ?></div>
-
-        <div class="actions-row">
-            <button type="button" class="btn-link" onclick="copyReport()">Salin Teks</button>
-            <a class="btn-link" href="<?= $h($appBase) ?>view?id=<?= urlencode($reportId) ?>" target="_blank" rel="noopener">Lihat Halaman Publik</a>
-            <form method="POST" id="formResend">
-            <?= AdminAuth::csrfField() ?>
-                <input type="hidden" name="id" value="<?= $h($reportId) ?>">
-                <input type="hidden" name="action" value="resend">
-                <button type="button" class="btn-link primary" onclick="confirmSubmit(this.closest('form'), 'Kirim ulang laporan ini ke grup WhatsApp?')">Kirim Ulang ke WhatsApp</button>
-            </form>
-        </div>
-    </div>
-
-    <div class="card">
-        <h3 class="card-title">Perbarui Isi Laporan</h3>
-        <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 16px;">
-            Pilih nama petugas dan status kehadiran langsung dari data tim. Tidak perlu mengetik ulang nama.
-        </p>
-        <form method="POST" action="<?= $h($detailUrl()) ?>" enctype="multipart/form-data">
-            <?= AdminAuth::csrfField() ?>
-            <input type="hidden" name="id" value="<?= $h($reportId) ?>">
-            <input type="hidden" name="action" value="update">
-
-            <div class="form-grid">
-                <div class="form-group">
-                    <label>Nama Tim:</label>
-                    <input type="text" class="form-control" value="<?= $h($report['nama_tim'] ?? '') ?>" disabled>
-                </div>
-                <div class="form-group">
-                    <label>Mentor Pendamping:</label>
-                    <select name="mentor" class="form-control" data-searchable>
-                        <?php if ($mentorOptions === []): ?>
-                            <option value="">-- Belum ada data mentor --</option>
-                        <?php else: ?>
-                            <?php foreach ($mentorOptions as $option): ?>
-                                <option value="<?= $h($option) ?>" <?= ($report['mentor'] ?? '') === $option ? 'selected' : '' ?>><?= $h($option) ?></option>
-                            <?php endforeach; ?>
+            <?php if ($catatanLinks !== []): ?>
+                <div style="display: flex; flex-direction: column; gap: 8px;">
+                    <?php foreach ($catatanLinks as $cl): ?>
+                        <?php if (is_array($cl) && !empty($cl['url'])): ?>
+                            <a href="<?= $h($cl['url']) ?>" target="_blank" rel="noopener noreferrer"
+                               class="catatan-link-item">
+                                <span style="overflow-wrap:anywhere;"><?= $h($cl['label'] ?? $cl['url']) ?></span>
+                                <span class="catatan-link-open">Buka &nearr;</span>
+                            </a>
                         <?php endif; ?>
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label>Tanggal: <span style="color:#f87171">*</span></label>
-                    <input type="date" name="tanggal" class="form-control" required value="<?= $h($reportTanggal) ?>">
-                </div>
-                <div class="form-group">
-                    <label>Tempat:</label>
-                    <input type="text" name="tempat" class="form-control" value="<?= $h($report['tempat'] ?? '') ?>">
-                </div>
-                <div class="form-group">
-                    <label>Jam Mulai:</label>
-                    <input type="time" name="jam_mulai" class="form-control" value="<?= $h($report['jam_mulai'] ?? '16:00') ?>">
-                </div>
-                <div class="form-group">
-                    <label>Jam Selesai:</label>
-                    <input type="time" name="jam_selesai" class="form-control" value="<?= $h($report['jam_selesai'] ?? '17:30') ?>">
-                </div>
-                <div class="form-group col-span-2">
-                    <label>Tema:</label>
-                    <input type="text" name="tema" class="form-control" value="<?= $h($report['tema'] ?? '') ?>">
-                </div>
-            </div>
-
-            <div class="form-section-label">Petugas &amp; Materi</div>
-            <div class="form-grid">
-                <div class="form-group">
-                    <label>Moderator:</label>
-                    <select name="moderator" class="form-control" data-searchable>
-                        <option value="">-- Pilih Anggota --</option>
-                        <?php foreach ($personnelOptions as $option): ?>
-                            <option value="<?= $h($option) ?>" <?= ($report['moderator'] ?? '') === $option ? 'selected' : '' ?>><?= $h($option) ?></option>
-                        <?php endforeach; ?>
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label>Tilawah (progres kelompok):</label>
-                    <input type="text" name="tilawah" class="form-control" value="<?= $h($report['tilawah'] ?? '') ?>">
-                </div>
-                <div class="form-group">
-                    <label>Petugas Tadabbur:</label>
-                    <select name="tadabbur_petugas" class="form-control" data-searchable>
-                        <option value="">-- Pilih Anggota --</option>
-                        <?php foreach ($personnelOptions as $option): ?>
-                            <option value="<?= $h($option) ?>" <?= ($report['tadabbur_petugas'] ?? '') === $option ? 'selected' : '' ?>><?= $h($option) ?></option>
-                        <?php endforeach; ?>
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label>Surah &amp; Ayat Tadabbur:</label>
-                    <input type="text" name="tadabbur_surah_ayat" class="form-control" value="<?= $h($report['tadabbur_surah_ayat'] ?? '') ?>">
-                </div>
-                <div class="form-group col-span-2">
-                    <label>Inti Tadabbur:</label>
-                    <input type="text" name="tadabbur_inti" class="form-control" value="<?= $h($report['tadabbur_inti'] ?? '') ?>">
-                </div>
-                <div class="form-group">
-                    <label>Petugas Kultum:</label>
-                    <select name="kultum_petugas" class="form-control" data-searchable>
-                        <option value="">-- Pilih Anggota --</option>
-                        <?php foreach ($personnelOptions as $option): ?>
-                            <option value="<?= $h($option) ?>" <?= ($report['kultum_petugas'] ?? '') === $option ? 'selected' : '' ?>><?= $h($option) ?></option>
-                        <?php endforeach; ?>
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label>Judul / Inti Kultum:</label>
-                    <input type="text" name="kultum_judul_inti" class="form-control" value="<?= $h($report['kultum_judul_inti'] ?? '') ?>">
-                </div>
-                <div class="form-group">
-                    <label>Petugas Do'a:</label>
-                    <select name="doa_petugas" class="form-control" data-searchable>
-                        <option value="">-- Pilih Anggota --</option>
-                        <?php foreach ($personnelOptions as $option): ?>
-                            <option value="<?= $h($option) ?>" <?= ($report['doa_petugas'] ?? '') === $option ? 'selected' : '' ?>><?= $h($option) ?></option>
-                        <?php endforeach; ?>
-                    </select>
-                </div>
-            </div>
-
-            <div class="form-section-label">Presensi Kehadiran</div>
-            <?php if ($attendanceMembers === []): ?>
-                <div style="padding: 16px; text-align: center; color: var(--text-muted); font-size: 0.88rem;">
-                    Belum ada anggota tim yang bisa ditampilkan.
+                    <?php endforeach; ?>
                 </div>
             <?php else: ?>
-                <div class="attendance-editor-wrap">
-                    <table class="attendance-editor">
-                        <thead>
-                            <tr><th>Nama Mentee</th><th>Status Presensi</th><th>Keterangan Izin</th></tr>
-                        </thead>
-                        <tbody>
-                            <?php foreach ($attendanceMembers as $member): ?>
-                                <tr>
-                                    <td>
-                                        <b><?= $h($member['name']) ?></b>
-                                        <?php if ($member['meta'] !== ''): ?>
-                                            <span class="member-meta"><?= $h($member['meta']) ?></span>
-                                        <?php endif; ?>
-                                    </td>
-                                    <td>
-                                        <div class="status-options">
-                                            <?php foreach (['Hadir', 'Izin', 'Absen', 'Tidak tercatat'] as $status): ?>
-                                                <label>
-                                                    <input type="radio" name="kehadiran[<?= $h($member['key']) ?>]" value="<?= $h($status) ?>" <?= $member['current'] === $status ? 'checked' : '' ?>>
-                                                    <?= $h($status) ?>
-                                                </label>
-                                            <?php endforeach; ?>
-                                        </div>
-                                        <?php if ($member['mentee_id'] !== ''): ?>
-                                            <label style="display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 0.82rem; color: #f87171;">
-                                                <input type="checkbox" name="tidak_jelas[<?= $h($member['key']) ?>]" value="1" data-tidak-jelas-key="<?= $h($member['key']) ?>" <?= !empty($member['tidak_jelas']) ? 'checked' : '' ?> <?= $member['current'] !== 'Absen' ? 'disabled' : '' ?>>
-                                                Tetapkan Tidak Aktif (dikeluarkan)
-                                            </label>
-                                        <?php endif; ?>
-                                    </td>
-                                    <td>
-                                        <input type="text" name="izin_keterangan[<?= $h($member['key']) ?>]" data-izin-keterangan-key="<?= $h($member['key']) ?>" class="form-control" value="<?= $h($member['note']) ?>" placeholder="Opsional, mis. sakit" <?= $member['current'] !== 'Izin' ? 'disabled' : '' ?>>
-                                    </td>
-                                </tr>
-                            <?php endforeach; ?>
-                        </tbody>
-                    </table>
-                </div>
+                <p style="color: var(--text-muted); font-size: 0.88rem;">Belum ada link aktif yang tersimpan.</p>
             <?php endif; ?>
+        <?php else: ?>
+        <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 14px; line-height: 1.5;">
+            Salin prompt AI di bawah ini ke AI pilihan admin, lalu tempelkan kembali respon AI (JSON terapit marker) untuk divalidasi oleh guard sistem dan disimpan rapi.
+        </p>
 
-            <div class="form-section-label">Foto Dokumentasi (Opsional)</div>
+        <div class="actions-row" role="group" style="margin-bottom:14px;">
+            <button type="button" class="btn-link primary" id="btnCopyAiPrompt">Salin Prompt AI</button>
+            <button type="button" class="btn-link" id="btnToggleAiPromptPreview">Lihat / Sembunyikan Prompt</button>
+        </div>
+
+        <details id="aiPromptDetails" style="margin-bottom: 16px;">
+            <summary style="cursor:pointer; font-size:0.85rem; color:#94a3b8; margin-bottom:8px;">Pratinjau Prompt AI</summary>
+            <textarea id="aiPromptText" class="form-control" rows="10" readonly style="font-family:'JetBrains Mono', monospace; font-size:0.8rem;"><?= $h($aiNotesPrompt) ?></textarea>
+        </details>
+
+        <form method="POST" action="<?= $h($detailUrl()) ?>" id="formProcessAiNotes">
+            <?= AdminAuth::csrfField() ?>
+            <input type="hidden" name="id" value="<?= $h($reportId) ?>">
+            <input type="hidden" name="action" value="process_ai_notes">
             <div class="form-group">
-                <label for="dokumentasi">Ganti Foto Dokumentasi (Kosongkan jika tidak ingin mengganti, Max 1280px, Otomatis Dikompres):</label>
-                <input type="file" name="dokumentasi" id="dokumentasi" class="form-control" accept="image/jpeg,image/png,image/webp">
-                <div id="compressionInfo" class="file-info"></div>
-                <div id="imagePreviewBox" class="preview-box" style="display:none; margin-top:10px;"></div>
+                <label for="aiResponseInput">Tempel Respon AI di Sini:</label>
+                <textarea name="ai_response" id="aiResponseInput" class="form-control" rows="8" style="font-family:'JetBrains Mono', monospace; font-size:0.82rem;" placeholder="Tempelkan respon AI yang mengandung <?= $h(ReportRepository::AI_NOTES_START_MARKER) ?> ... <?= $h(ReportRepository::AI_NOTES_END_MARKER) ?>"></textarea>
             </div>
-
-            <div class="form-actions">
-                <button type="submit" class="submit-btn">Simpan Perubahan</button>
-                <a href="<?= $h($listUrl) ?>" class="btn-cancel">Batal</a>
-            </div>
+            <button type="submit" class="btn-link primary">Proses &amp; Simpan Hasil AI</button>
         </form>
+
+        <?php if ($catatanTerolah !== null): ?>
+            <?php
+            $summaryLines = [
+                'Ringkasan Utama: ' . (string)($catatanTerolah['ringkasan_utama'] ?? ''),
+            ];
+            $appendList = static function (string $label, array $items) use (&$summaryLines): void {
+                if ($items === []) return;
+                $summaryLines[] = '';
+                $summaryLines[] = $label . ':';
+                foreach ($items as $it) {
+                    $summaryLines[] = '- ' . (string)$it;
+                }
+            };
+            $appendList('Poin Penting', (array)($catatanTerolah['poin_penting'] ?? []));
+            $appendList('Catatan Mentor', (array)($catatanTerolah['catatan_mentor'] ?? []));
+            if (!empty($catatanTerolah['catatan_mentee'])) {
+                $summaryLines[] = '';
+                $summaryLines[] = 'Catatan Mentee:';
+                foreach ((array)$catatanTerolah['catatan_mentee'] as $cm) {
+                    $summaryLines[] = '- ' . (string)($cm['nama'] ?? 'Anonim') . ': ' . (string)($cm['catatan'] ?? '');
+                }
+            }
+            $appendList('Tindak Lanjut', (array)($catatanTerolah['tindak_lanjut'] ?? []));
+            $appendList('Doa & Harapan', (array)($catatanTerolah['doa_harapan'] ?? []));
+            $processedSummaryText = implode("\n", $summaryLines);
+            ?>
+            <hr style="border:none; border-top:1px solid #334155; margin:20px 0;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+                <h4 style="margin:0; font-size:1rem; color:#34d399;">Hasil Catatan Terolah AI</h4>
+                <?php if (!empty($catatanTerolah['processed_at'])): ?>
+                    <span style="font-size:0.78rem; color:var(--text-muted);">Diproses: <?= $h($catatanTerolah['processed_at']) ?></span>
+                <?php endif; ?>
+            </div>
+            <div id="aiProcessedText" style="display:none;"><?= $h($processedSummaryText) ?></div>
+            <div class="ai-result-box">
+                <p style="margin-bottom:12px;"><b>Ringkasan Utama:</b><br><?= nl2br($h($catatanTerolah['ringkasan_utama'] ?? '')) ?></p>
+                <?php
+                $renderSection = static function (string $title, array $items) use ($h): void {
+                    if ($items === []) return;
+                    echo '<div style="margin-bottom:12px;"><b>' . $h($title) . ':</b><ul style="margin:6px 0 0 18px;">';
+                    foreach ($items as $item) {
+                        echo '<li>' . $h($item) . '</li>';
+                    }
+                    echo '</ul></div>';
+                };
+                $renderSection('Poin Penting', (array)($catatanTerolah['poin_penting'] ?? []));
+                $renderSection('Catatan Mentor', (array)($catatanTerolah['catatan_mentor'] ?? []));
+                ?>
+                <?php if (!empty($catatanTerolah['catatan_mentee'])): ?>
+                    <div style="margin-bottom:12px;">
+                        <b>Catatan Mentee:</b>
+                        <ul style="margin:6px 0 0 18px;">
+                            <?php foreach ((array)$catatanTerolah['catatan_mentee'] as $cm): ?>
+                                <li><b><?= $h($cm['nama'] ?? 'Anonim') ?>:</b> <?= $h($cm['catatan'] ?? '') ?></li>
+                            <?php endforeach; ?>
+                        </ul>
+                    </div>
+                <?php endif; ?>
+                <?php
+                $renderSection('Tindak Lanjut', (array)($catatanTerolah['tindak_lanjut'] ?? []));
+                $renderSection('Doa & Harapan', (array)($catatanTerolah['doa_harapan'] ?? []));
+                ?>
+            </div>
+            <div class="actions-row" style="margin-top:12px;">
+                <button type="button" class="btn-link" id="btnCopyAiSummary">Salin Ringkasan Terolah</button>
+                <form method="POST" action="<?= $h($detailUrl()) ?>">
+                    <?= AdminAuth::csrfField() ?>
+                    <input type="hidden" name="id" value="<?= $h($reportId) ?>">
+                    <input type="hidden" name="action" value="clear_ai_notes">
+                    <button type="button" class="btn-link danger" onclick="confirmSubmit(this.closest('form'), 'Hapus hasil olahan AI dari laporan ini?')">Hapus Hasil Olahan AI</button>
+                </form>
+            </div>
+        <?php endif; ?>
+        <?php endif; ?>
     </div>
 
-    <div class="card" style="border-color: #7f1d1d;">
-        <h3 class="card-title" style="color: #f87171;">Hapus Laporan</h3>
-        <p style="color: var(--text-muted); font-size: 0.88rem; margin-bottom: 14px;">
-            Menghapus laporan akan menghapus data terenkripsi, dokumentasi, dan metadata OG
-            dari storage. Tindakan ini tidak dapat dibatalkan.
-        </p>
-        <form method="POST" action="<?= $h($detailUrl()) ?>">
+    <div class="card">
+        <div class="laporan-card-head">
+            <div class="laporan-card-head-info">
+                <h3 class="card-title">Perbarui Isi Laporan</h3>
+                <p style="color: var(--text-muted); font-size: 0.85rem;">
+                    Pilih nama petugas dan status kehadiran langsung dari data tim. Tidak perlu mengetik ulang nama.
+                </p>
+            </div>
+            <div class="form-actions laporan-top-actions">
+                <button type="submit" form="formUpdateLaporan" class="submit-btn">Simpan Perubahan</button>
+                <button type="button" class="btn-link danger btn-icon-only" title="Hapus Laporan Permanen" aria-label="Hapus Laporan Permanen" onclick="confirmSubmit(document.getElementById('formDeleteLaporan'), 'Hapus laporan ini secara permanen? Tindakan tidak dapat dibatalkan.')">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+                </button>
+                <a href="<?= $h($listUrl) ?>" class="btn-cancel">Batal</a>
+            </div>
+        </div>
+
+        <div class="laporan-main-grid">
+            <div class="laporan-col-media">
+                <?php if ($dokUrl !== ''): ?>
+                    <div class="laporan-photo">
+                        <?php if ($mediaType === 'video'): ?>
+                            <video src="<?= $h($dokUrl) ?>" <?= $dokPosterUrl !== '' ? 'poster="' . $h($dokPosterUrl) . '"' : '' ?> controls playsinline preload="metadata" style="width:100%;max-height:420px;display:block;"></video>
+                        <?php elseif ($mediaType !== 'image'): ?>
+                            <div class="laporan-photo-empty">
+                                Dokumentasi berupa berkas non-gambar. <a href="<?= $h($dokUrl) ?>" target="_blank" rel="noopener" style="color: #38bdf8; text-decoration: underline;">Buka / Unduh Dokumentasi</a>
+                            </div>
+                        <?php else: ?>
+                            <img src="<?= $h($dokUrl) ?>" alt="Dokumentasi <?= $h($report['nama_tim'] ?? '') ?>" onerror="this.parentElement.innerHTML='<div class=&quot;laporan-photo-empty&quot;>Dokumentasi tidak dapat dimuat.</div>'">
+                        <?php endif; ?>
+                    </div>
+                <?php else: ?>
+                    <div class="laporan-photo"><div class="laporan-photo-empty">Belum ada dokumentasi.</div></div>
+                <?php endif; ?>
+
+                <div class="form-section-label" style="margin-top: 8px;">Foto Dokumentasi (Opsional)</div>
+                <div class="form-group">
+                    <label for="dokumentasi">Ganti Foto Dokumentasi (Kosongkan jika tidak ingin mengganti, Max 1280px, Otomatis Dikompres):</label>
+                    <div class="file-picker-wrap">
+                        <input type="file" name="dokumentasi" id="dokumentasi" form="formUpdateLaporan" class="file-picker-input" accept="image/jpeg,image/png,image/webp">
+                        <label for="dokumentasi" class="file-picker-btn" id="dokumentasiPickerBtn">Pilih File</label>
+                        <span class="file-picker-name" id="dokumentasiFileName">Belum ada file dipilih</span>
+                        <button type="button" class="file-picker-clear" id="dokumentasiClearBtn" title="Batalkan pilihan file" aria-label="Batalkan pilihan file" hidden>
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                        </button>
+                    </div>
+                    <div id="compressionInfo" class="file-info"></div>
+                    <div id="imagePreviewBox" class="preview-box" style="display:none; margin-top:10px;"></div>
+                    <?php if (!empty($dokHistory)): ?>
+                        <div class="doc-history-box">
+                            <div class="doc-history-title">Versi Foto Sebelumnya (klik Gunakan untuk menukar)</div>
+                            <div class="doc-history-list">
+                                <?php foreach ($dokHistory as $hIdx => $hItem): ?>
+                                    <?php
+                                        $hPath = (string)($hItem['path'] ?? '');
+                                        if ($hPath === '') continue;
+                                        $hSavedAt = (string)($hItem['saved_at'] ?? '');
+                                        $hUrl = $appBase . 'media?key=' . rawurlencode($hPath) . ($hSavedAt !== '' ? '&v=' . rawurlencode($hSavedAt) : '');
+                                        $hLabel = $hSavedAt !== '' ? date('d/m/Y H:i', strtotime($hSavedAt)) : 'Versi #' . ($hIdx + 1);
+                                    ?>
+                                    <div class="doc-history-item">
+                                        <img src="<?= $h($hUrl) ?>" alt="Versi sebelumnya <?= (int)$hIdx + 1 ?>" class="doc-history-thumb" loading="lazy">
+                                        <div class="doc-history-meta">
+                                            <div style="font-weight:600; color:var(--text-main);">Versi -<?= (int)$hIdx + 1 ?></div>
+                                            <div><?= $h($hLabel) ?></div>
+                                        </div>
+                                        <button type="button" class="btn-link doc-history-btn" onclick="restoreDocVersion(<?= (int)$hIdx ?>)">Gunakan</button>
+                                    </div>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
+                    <?php endif; ?>
+                </div>
+
+                <div class="detail-meta">
+                    <span class="detail-chip">Hadir: <?= count($report['hadir'] ?? []) ?></span>
+                    <span class="detail-chip">Izin: <?= count($report['izin'] ?? []) ?></span>
+                    <span class="detail-chip">Absen: <?= count($report['absen'] ?? []) ?></span>
+                    <span class="detail-chip">Kehadiran: <?= $h((string)$attendanceRate) ?>%</span>
+                </div>
+
+                <div class="form-section-label">Pratinjau Teks WhatsApp</div>
+                <div class="report-box" id="reportText"><?= $h($botText) ?></div>
+
+                <div class="actions-row" role="group" aria-label="Aksi pratinjau laporan">
+                    <button type="button" class="btn-link" onclick="copyReport()">Salin Teks</button>
+                    <a class="btn-link" href="<?= $h($appBase) ?>view?id=<?= urlencode($reportId) ?>" target="_blank" rel="noopener">Lihat Halaman Publik</a>
+                    <form method="POST" id="formResend">
+                    <?= AdminAuth::csrfField() ?>
+                        <input type="hidden" name="id" value="<?= $h($reportId) ?>">
+                        <input type="hidden" name="action" value="resend">
+                        <button type="button" class="btn-link primary" onclick="confirmSubmit(this.closest('form'), 'Kirim ulang laporan ini ke grup WhatsApp?')">Kirim Ulang ke WhatsApp</button>
+                    </form>
+                </div>
+            </div>
+
+            <div class="laporan-col-fields">
+                <form method="POST" action="<?= $h($detailUrl()) ?>" enctype="multipart/form-data" id="formUpdateLaporan">
+                    <?= AdminAuth::csrfField() ?>
+                    <input type="hidden" name="id" value="<?= $h($reportId) ?>">
+                    <input type="hidden" name="action" value="update">
+
+                    <div class="form-grid">
+                        <div class="form-group">
+                            <label>Nama Tim:</label>
+                            <input type="text" class="form-control" value="<?= $h($report['nama_tim'] ?? '') ?>" disabled>
+                        </div>
+                        <div class="form-group">
+                            <label>Mentor Pendamping:</label>
+                            <select name="mentor" class="form-control" data-searchable>
+                                <?php if ($mentorOptions === []): ?>
+                                    <option value="">-- Belum ada data mentor --</option>
+                                <?php else: ?>
+                                    <?php foreach ($mentorOptions as $option): ?>
+                                        <option value="<?= $h($option) ?>" <?= ($report['mentor'] ?? '') === $option ? 'selected' : '' ?>><?= $h($option) ?></option>
+                                    <?php endforeach; ?>
+                                <?php endif; ?>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Tanggal: <span style="color:#f87171">*</span></label>
+                            <input type="date" name="tanggal" class="form-control" required value="<?= $h($reportTanggal) ?>">
+                        </div>
+                        <div class="form-group">
+                            <label>Tempat:</label>
+                            <input type="text" name="tempat" class="form-control" value="<?= $h($report['tempat'] ?? '') ?>">
+                        </div>
+                        <div class="form-group">
+                            <label>Jam Mulai:</label>
+                            <input type="time" name="jam_mulai" class="form-control" value="<?= $h($report['jam_mulai'] ?? '16:00') ?>">
+                        </div>
+                        <div class="form-group">
+                            <label>Jam Selesai:</label>
+                            <input type="time" name="jam_selesai" class="form-control" value="<?= $h($report['jam_selesai'] ?? '17:30') ?>">
+                        </div>
+                        <div class="form-group col-span-2">
+                            <label>Tema:</label>
+                            <input type="text" name="tema" class="form-control" value="<?= $h($report['tema'] ?? '') ?>">
+                        </div>
+                    </div>
+
+                    <div class="form-section-label">Petugas &amp; Materi</div>
+                    <div class="form-grid">
+                        <div class="form-group">
+                            <label>Moderator:</label>
+                            <select name="moderator" class="form-control" data-searchable>
+                                <option value="">-- Pilih Anggota --</option>
+                                <?php foreach ($personnelOptions as $option): ?>
+                                    <option value="<?= $h($option) ?>" <?= ($report['moderator'] ?? '') === $option ? 'selected' : '' ?>><?= $h($option) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Tilawah (progres kelompok):</label>
+                            <input type="text" name="tilawah" class="form-control" value="<?= $h($report['tilawah'] ?? '') ?>">
+                        </div>
+                        <div class="form-group">
+                            <label>Petugas Tadabbur:</label>
+                            <select name="tadabbur_petugas" class="form-control" data-searchable>
+                                <option value="">-- Pilih Anggota --</option>
+                                <?php foreach ($personnelOptions as $option): ?>
+                                    <option value="<?= $h($option) ?>" <?= ($report['tadabbur_petugas'] ?? '') === $option ? 'selected' : '' ?>><?= $h($option) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Surah &amp; Ayat Tadabbur:</label>
+                            <input type="text" name="tadabbur_surah_ayat" class="form-control" value="<?= $h($report['tadabbur_surah_ayat'] ?? '') ?>">
+                        </div>
+                        <div class="form-group col-span-2">
+                            <label>Inti Tadabbur:</label>
+                            <input type="text" name="tadabbur_inti" class="form-control" value="<?= $h($report['tadabbur_inti'] ?? '') ?>">
+                        </div>
+                        <div class="form-group">
+                            <label>Petugas Kultum:</label>
+                            <select name="kultum_petugas" class="form-control" data-searchable>
+                                <option value="">-- Pilih Anggota --</option>
+                                <?php foreach ($personnelOptions as $option): ?>
+                                    <option value="<?= $h($option) ?>" <?= ($report['kultum_petugas'] ?? '') === $option ? 'selected' : '' ?>><?= $h($option) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Judul / Inti Kultum:</label>
+                            <input type="text" name="kultum_judul_inti" class="form-control" value="<?= $h($report['kultum_judul_inti'] ?? '') ?>">
+                        </div>
+                        <div class="form-group">
+                            <label>Petugas Do'a:</label>
+                            <select name="doa_petugas" class="form-control" data-searchable>
+                                <option value="">-- Pilih Anggota --</option>
+                                <?php foreach ($personnelOptions as $option): ?>
+                                    <option value="<?= $h($option) ?>" <?= ($report['doa_petugas'] ?? '') === $option ? 'selected' : '' ?>><?= $h($option) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <div class="form-section-label">Presensi Kehadiran</div>
+        <?php if ($attendanceMembers === []): ?>
+            <div style="padding: 16px; text-align: center; color: var(--text-muted); font-size: 0.88rem;">
+                Belum ada anggota tim yang bisa ditampilkan.
+            </div>
+        <?php else: ?>
+            <div class="attendance-editor-wrap">
+                <table class="attendance-editor" id="attendanceEditorTable">
+                    <thead>
+                        <tr><th>Nama Mentee</th><th>Status Presensi</th><th data-catatan-col="1">Keterangan</th></tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($attendanceMembers as $member): ?>
+                            <?php
+                                $isIzin = $member['current'] === 'Izin';
+                                $isAbsen = $member['current'] === 'Absen';
+                            ?>
+                            <tr>
+                                <td>
+                                    <b><?= $h($member['name']) ?></b>
+                                    <?php if ($member['meta'] !== ''): ?>
+                                        <span class="member-meta"><?= $h($member['meta']) ?></span>
+                                    <?php endif; ?>
+                                </td>
+                                <td>
+                                    <div class="attendance-options">
+                                        <?php foreach (['Hadir', 'Izin', 'Absen', 'Tidak tercatat'] as $status): ?>
+                                            <label class="radio-btn-pill">
+                                                <input type="radio" form="formUpdateLaporan" name="kehadiran[<?= $h($member['key']) ?>]" value="<?= $h($status) ?>" <?= $member['current'] === $status ? 'checked' : '' ?>>
+                                                <span><?= $h($status) ?></span>
+                                            </label>
+                                        <?php endforeach; ?>
+                                    </div>
+                                </td>
+                                <td data-catatan-col="1">
+                                    <input type="text" form="formUpdateLaporan" name="izin_keterangan[<?= $h($member['key']) ?>]" data-izin-keterangan-key="<?= $h($member['key']) ?>" class="form-control" value="<?= $h($member['note']) ?>" placeholder="Opsional, mis. sakit" style="<?= $isIzin ? '' : 'display:none;' ?>" <?= $isIzin ? '' : 'disabled' ?>>
+                                    <?php if ($member['mentee_id'] !== ''): ?>
+                                        <label class="checkbox-label" data-tidak-jelas-wrap="<?= $h($member['key']) ?>" style="<?= $isAbsen ? '' : 'display:none;' ?> color: #f87171;">
+                                            <input type="checkbox" form="formUpdateLaporan" name="tidak_jelas[<?= $h($member['key']) ?>]" value="1" data-tidak-jelas-key="<?= $h($member['key']) ?>" <?= !empty($member['tidak_jelas']) ? 'checked' : '' ?> <?= $isAbsen ? '' : 'disabled' ?>>
+                                            Tetapkan Tidak Aktif (dikeluarkan)
+                                        </label>
+                                    <?php endif; ?>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        <?php endif; ?>
+
+        <div class="form-section-label">Catatan Mentee &amp; Mentor (Opsional)</div>
+        <div class="form-group" style="margin-bottom: 12px;">
+            <label style="margin-bottom: 8px; display: block;">Mode Catatan:</label>
+            <div style="display: flex; gap: 16px; flex-wrap: wrap;">
+                <label style="display: inline-flex; align-items: center; gap: 8px; cursor: pointer;">
+                    <input type="radio" form="formUpdateLaporan" name="catatan_mode" value="teks" id="adminCatatanModeTeks" <?= $catatanMode === 'teks' ? 'checked' : '' ?>>
+                    <span>Mode Teks</span>
+                </label>
+                <label style="display: inline-flex; align-items: center; gap: 8px; cursor: pointer;">
+                    <input type="radio" form="formUpdateLaporan" name="catatan_mode" value="link" id="adminCatatanModeLink" <?= $catatanMode === 'link' ? 'checked' : '' ?>>
+                    <span>Mode Link</span>
+                </label>
+            </div>
+        </div>
+        <div class="form-group" id="adminCatatanModeTeksBox" style="<?= $catatanMode === 'link' ? 'display:none;' : '' ?>">
+            <label for="catatan_mentoring">Catatan Gabungan (Mentee &amp; Mentor):</label>
+            <textarea form="formUpdateLaporan" name="catatan_mentoring" id="catatan_mentoring" class="form-control" rows="6" placeholder="Tempelkan semua catatan mentee dan mentor di sini..."><?= $h($catatanMentoring) ?></textarea>
+        </div>
+        <div class="form-group" id="adminCatatanModeLinkBox" style="<?= $catatanMode === 'link' ? '' : 'display:none;' ?>">
+            <label for="catatan_links">Daftar Link Catatan (1 link per baris):</label>
+            <textarea form="formUpdateLaporan" name="catatan_links" id="catatan_links" class="form-control" rows="4" placeholder="https://notebooklm.google.com/notebook/...&#10;NotebookLM Sesi 2 | https://notebooklm.google.com/..."><?= $h($catatanLinksText) ?></textarea>
+            <small style="color: var(--text-muted); font-size: 0.78rem; display: block; margin-top: 6px;">
+                Mode Link langsung tampil di halaman publik tanpa prompt/respon AI dan otomatis aktif di laporan berikutnya untuk tim ini hingga dimatikan.
+            </small>
+        </div>
+
+        <form method="POST" action="<?= $h($detailUrl()) ?>" id="formDeleteLaporan" hidden>
             <?= AdminAuth::csrfField() ?>
             <input type="hidden" name="id" value="<?= $h($reportId) ?>">
             <input type="hidden" name="action" value="delete">
-            <button type="button" class="btn-link danger" onclick="confirmSubmit(this.closest('form'), 'Hapus laporan ini secara permanen? Tindakan tidak dapat dibatalkan.')">Hapus Laporan Permanen</button>
+        </form>
+        <form method="POST" action="<?= $h($detailUrl()) ?>" id="formRestoreDocVersion" hidden>
+            <?= AdminAuth::csrfField() ?>
+            <input type="hidden" name="id" value="<?= $h($reportId) ?>">
+            <input type="hidden" name="action" value="restore_doc_version">
+            <input type="hidden" name="history_index" id="restoreDocHistoryIndex" value="">
         </form>
     </div>
+
 </div>
 
 <div class="copy-toast" id="toast">✓ Teks laporan berhasil disalin!</div>
 
 <script src="<?= $h($appBase) ?>public/assets/js/searchable-select.js"></script>
-<script src="<?= $h($appBase) ?>public/assets/js/image-compressor.js?v=5"></script>
+<script src="<?= $h($appBase) ?>public/assets/js/image-compressor.js?v=29"></script>
 <script src="<?= $h($appBase) ?>public/assets/js/modal.js?v=7"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    try {
+        var u = new URL(window.location.href);
+        if (u.searchParams.has('msg') || u.searchParams.has('error')) {
+            u.searchParams.delete('msg');
+            u.searchParams.delete('error');
+            window.history.replaceState(null, '', u.pathname + (u.search || '') + u.hash);
+        }
+    } catch (e) {}
+    <?php if ($message !== ''): ?>if (window.Modal) Modal.success(<?= json_encode($message, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?>);
+    <?php endif; ?><?php if ($errorMessage !== ''): ?>if (window.Modal) Modal.error(<?= json_encode($errorMessage, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?>);
+    <?php endif; ?>
+});
+</script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('select[data-searchable]').forEach(select => {
@@ -753,31 +1110,67 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     const fileInput = document.getElementById('dokumentasi');
+    const fileNameEl = document.getElementById('dokumentasiFileName');
+    const clearFileBtn = document.getElementById('dokumentasiClearBtn');
     const previewBox = document.getElementById('imagePreviewBox');
     const compressionInfo = document.getElementById('compressionInfo');
+    if (fileInput && fileNameEl) {
+        fileInput.addEventListener('change', () => {
+            const f = fileInput.files && fileInput.files[0];
+            fileNameEl.textContent = f ? f.name : 'Belum ada file dipilih';
+            if (clearFileBtn) clearFileBtn.hidden = !f;
+        });
+    }
+    if (clearFileBtn && fileInput) {
+        clearFileBtn.addEventListener('click', () => {
+            fileInput.value = '';
+            if (fileNameEl) fileNameEl.textContent = 'Belum ada file dipilih';
+            if (compressionInfo) compressionInfo.innerHTML = '';
+            if (previewBox) {
+                previewBox.innerHTML = '';
+                previewBox.style.display = 'none';
+            }
+            clearFileBtn.hidden = true;
+        });
+    }
     if (fileInput && typeof ClientImageCompressor === 'function') {
         new ClientImageCompressor(fileInput, previewBox, compressionInfo);
     }
 
-    document.querySelectorAll('input[type="radio"][name^="kehadiran["]').forEach(radio => {
-        radio.addEventListener('change', () => {
-            const match = radio.name.match(/^kehadiran\[(.+)\]$/);
-            if (!match) return;
-            const cb = document.querySelector(`input[data-tidak-jelas-key="${CSS.escape(match[1])}"]`);
-            if (cb) {
-                if (radio.value === 'Absen') {
-                    cb.disabled = false;
-                } else {
-                    cb.checked = false;
-                    cb.disabled = true;
-                }
-            }
-            const izinInput = document.querySelector(`input[data-izin-keterangan-key="${CSS.escape(match[1])}"]`);
+    const syncAttendanceConditionalUI = () => {
+        const table = document.getElementById('attendanceEditorTable');
+        if (!table) return;
+        let anyCatatanVisible = false;
+        table.querySelectorAll('tbody tr').forEach(tr => {
+            const checked = tr.querySelector('input[type="radio"][name^="kehadiran["]:checked');
+            const status = checked ? checked.value : '';
+            const izinInput = tr.querySelector('input[data-izin-keterangan-key]');
+            const tidakJelasWrap = tr.querySelector('[data-tidak-jelas-wrap]');
+            const tidakJelasCb = tr.querySelector('input[data-tidak-jelas-key]');
+
             if (izinInput) {
-                izinInput.disabled = radio.value !== 'Izin';
+                const showIzin = status === 'Izin';
+                izinInput.disabled = !showIzin;
+                izinInput.style.display = showIzin ? '' : 'none';
+                if (showIzin) anyCatatanVisible = true;
+            }
+            if (tidakJelasWrap && tidakJelasCb) {
+                const showAbsen = status === 'Absen';
+                tidakJelasWrap.style.display = showAbsen ? '' : 'none';
+                tidakJelasCb.disabled = !showAbsen;
+                if (!showAbsen) tidakJelasCb.checked = false;
+                if (showAbsen) anyCatatanVisible = true;
             }
         });
+        table.querySelectorAll('[data-catatan-col="1"]').forEach(cell => {
+            cell.style.display = anyCatatanVisible ? '' : 'none';
+        });
+    };
+
+    document.querySelectorAll('input[type="radio"][name^="kehadiran["]').forEach(radio => {
+        radio.addEventListener('change', syncAttendanceConditionalUI);
     });
+    syncAttendanceConditionalUI();
 });
 </script>
 <script src="../public/assets/js/copy-report.js"></script>
@@ -790,6 +1183,152 @@ async function confirmSubmit(form, message) {
         form.submit();
     }
 }
+
+async function restoreDocVersion(index) {
+    const form = document.getElementById('formRestoreDocVersion');
+    const idxInput = document.getElementById('restoreDocHistoryIndex');
+    if (!form || !idxInput) return;
+    if (await Modal.confirm('Kembalikan foto dokumentasi ke versi sebelumnya? Foto saat ini akan disimpan ke riwayat agar dapat dikembalikan lagi.')) {
+        idxInput.value = String(index);
+        if (typeof window.ukmiShowLoadingOverlay === 'function') {
+            window.ukmiShowLoadingOverlay('Mengembalikan versi foto, mohon tunggu...');
+        }
+        form.submit();
+    }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    const adminModeTeks = document.getElementById('adminCatatanModeTeks');
+    const adminModeLink = document.getElementById('adminCatatanModeLink');
+    const adminModeTeksBox = document.getElementById('adminCatatanModeTeksBox');
+    const adminModeLinkBox = document.getElementById('adminCatatanModeLinkBox');
+    const syncAdminCatatanMode = () => {
+        const isLink = Boolean(adminModeLink && adminModeLink.checked);
+        if (adminModeTeksBox) adminModeTeksBox.style.display = isLink ? 'none' : '';
+        if (adminModeLinkBox) adminModeLinkBox.style.display = isLink ? '' : 'none';
+    };
+    if (adminModeTeks) adminModeTeks.addEventListener('change', syncAdminCatatanMode);
+    if (adminModeLink) adminModeLink.addEventListener('change', syncAdminCatatanMode);
+
+    const startMarker = <?= json_encode(ReportRepository::AI_NOTES_START_MARKER) ?>;
+    const endMarker = <?= json_encode(ReportRepository::AI_NOTES_END_MARKER) ?>;
+    const expectedReportId = <?= json_encode($reportId) ?>;
+    const expectedSchema = <?= json_encode(ReportRepository::AI_NOTES_SCHEMA_VERSION) ?>;
+    const hasRawNotes = <?= json_encode(trim($catatanMentoring) !== '') ?>;
+
+    const copyTextWithToast = async (text, msg) => {
+        try {
+            await navigator.clipboard.writeText(text);
+        } catch (e) {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            ta.remove();
+        }
+        const toast = document.getElementById('toast');
+        if (toast) {
+            toast.textContent = msg;
+            toast.style.display = 'block';
+            setTimeout(() => { toast.style.display = 'none'; }, 2400);
+        }
+    };
+
+    const btnCopyPrompt = document.getElementById('btnCopyAiPrompt');
+    const promptTextEl = document.getElementById('aiPromptText');
+    if (btnCopyPrompt && promptTextEl) {
+        btnCopyPrompt.addEventListener('click', async () => {
+            if (!hasRawNotes) {
+                await Modal.alert('Catatan mentee & mentor (Poin 5) masih kosong. Silakan isi dan simpan perubahan laporan terlebih dahulu sebelum menyalin prompt AI.');
+                return;
+            }
+            await copyTextWithToast(promptTextEl.value, '✓ Prompt AI berhasil disalin!');
+        });
+    }
+
+    const btnTogglePrompt = document.getElementById('btnToggleAiPromptPreview');
+    const promptDetails = document.getElementById('aiPromptDetails');
+    if (btnTogglePrompt && promptDetails) {
+        btnTogglePrompt.addEventListener('click', () => {
+            promptDetails.open = !promptDetails.open;
+        });
+    }
+
+    const btnCopySummary = document.getElementById('btnCopyAiSummary');
+    const summaryEl = document.getElementById('aiProcessedText');
+    if (btnCopySummary && summaryEl) {
+        btnCopySummary.addEventListener('click', async () => {
+            await copyTextWithToast(summaryEl.textContent || '', '✓ Ringkasan terolah AI berhasil disalin!');
+        });
+    }
+
+    const formAi = document.getElementById('formProcessAiNotes');
+    const aiInput = document.getElementById('aiResponseInput');
+    if (formAi && aiInput) {
+        formAi.addEventListener('submit', async (e) => {
+            const raw = (aiInput.value || '').trim();
+            if (!raw) {
+                e.preventDefault();
+                await Modal.alert('Respon AI masih kosong. Tempelkan hasil dari AI terlebih dahulu.');
+                return;
+            }
+            let jsonCandidate = '';
+            const sIdx = raw.indexOf(startMarker);
+            const eIdx = raw.indexOf(endMarker);
+            if (sIdx !== -1 && eIdx !== -1 && eIdx > sIdx) {
+                jsonCandidate = raw.slice(sIdx + startMarker.length, eIdx).trim();
+            } else {
+                const fenceMatch = raw.match(/```(?:json)?\s*(\{[\s\S]*\})\s*```/i);
+                if (fenceMatch) {
+                    jsonCandidate = fenceMatch[1].trim();
+                } else {
+                    const first = raw.indexOf('{');
+                    const last = raw.lastIndexOf('}');
+                    if (first !== -1 && last !== -1 && last > first) {
+                        jsonCandidate = raw.slice(first, last + 1).trim();
+                    }
+                }
+            }
+            if (!jsonCandidate) {
+                e.preventDefault();
+                await Modal.alert(`Format JSON tidak ditemukan. Pastikan respon AI diapit marker ${startMarker} dan ${endMarker}.`);
+                return;
+            }
+            let data;
+            try {
+                data = JSON.parse(jsonCandidate);
+            } catch (err) {
+                e.preventDefault();
+                await Modal.alert('Respon AI bukan JSON yang valid: ' + err.message);
+                return;
+            }
+            if (String(data.schema_version || '') !== expectedSchema) {
+                e.preventDefault();
+                await Modal.alert(`Versi skema tidak dikenali ("${data.schema_version || ''}"). Wajib "${expectedSchema}".`);
+                return;
+            }
+            if (String(data.report_id || '') !== expectedReportId) {
+                e.preventDefault();
+                await Modal.alert(`ID laporan tidak cocok ("${data.report_id || ''}"). Wajib "${expectedReportId}".`);
+                return;
+            }
+            if (typeof data.ringkasan_utama !== 'string' || !data.ringkasan_utama.trim()) {
+                e.preventDefault();
+                await Modal.alert('Field "ringkasan_utama" wajib berupa teks non-kosong.');
+                return;
+            }
+            const requiredArrays = ['poin_penting', 'catatan_mentor', 'catatan_mentee', 'tindak_lanjut', 'doa_harapan'];
+            for (const key of requiredArrays) {
+                if (!Array.isArray(data[key])) {
+                    e.preventDefault();
+                    await Modal.alert(`Field "${key}" wajib berupa array.`);
+                    return;
+                }
+            }
+        });
+    }
+});
 </script>
 
 </body>

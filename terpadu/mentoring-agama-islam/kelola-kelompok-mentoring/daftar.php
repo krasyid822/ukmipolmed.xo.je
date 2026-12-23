@@ -35,38 +35,82 @@ foreach ($showcaseMentors as $m) {
 }
 
 $formError = '';
+$duplicateOffer = null;
 $isAjax = (($_POST['_ajax'] ?? '') === '1')
     || str_contains(strtolower((string)($_SERVER['HTTP_ACCEPT'] ?? '')), 'application/json');
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $rlCfg = Config::rateLimit('daftar', 5, 900);
+    $rlCfg = Config::rateLimit('daftar', 5, 900, 60);
     if ($rlCfg['enabled']) {
         $rlPath = Config::getSecureDir() . '/daftar_ratelimit.json';
-        $rlData = JsonFile::read($rlPath) ?? [];
+        $rlLockPath = Config::getSecureDir() . '/daftar_ratelimit.lock';
         $rlIp = (string)($_SERVER['REMOTE_ADDR'] ?? 'unknown');
-        $rlKey = hash('sha256', $rlIp);
+        $rlUa = (string)($_SERVER['HTTP_USER_AGENT'] ?? '');
+
+        $clientToken = trim((string)($_COOKIE['mai_daftar_client'] ?? ''));
+        if (!preg_match('/^[a-f0-9]{32}$/', $clientToken)) {
+            $clientToken = bin2hex(random_bytes(16));
+            if (!headers_sent()) {
+                setcookie('mai_daftar_client', $clientToken, [
+                    'expires' => time() + (86400 * 30),
+                    'path' => '/',
+                    'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
+                    'httponly' => true,
+                    'samesite' => 'Lax',
+                ]);
+            }
+            $deviceSource = $rlIp . '|' . $rlUa;
+        } else {
+            $deviceSource = $clientToken;
+        }
+
+        $rlDeviceKey = 'dev:' . hash('sha256', $deviceSource);
+        $rlIpKey = 'ip:' . hash('sha256', $rlIp);
         $rlNow = time();
         $rlWindow = $rlCfg['window_seconds'];
-        $rlMax = $rlCfg['max_attempts'];
-        foreach ($rlData as $k => $v) {
-            if (!is_array($v) || ((int)($v['first_at'] ?? 0) + $rlWindow) <= $rlNow) {
-                unset($rlData[$k]);
+        $rlMaxDevice = $rlCfg['max_attempts'];
+        $rlMaxIp = $rlCfg['ip_max_attempts'];
+
+        $rlBlocked = JsonFile::withLock($rlLockPath, static function () use (
+            $rlPath,
+            $rlDeviceKey,
+            $rlIpKey,
+            $rlNow,
+            $rlWindow,
+            $rlMaxDevice,
+            $rlMaxIp
+        ): bool {
+            $rlData = JsonFile::read($rlPath) ?? [];
+            foreach ($rlData as $k => $v) {
+                if (!is_array($v) || ((int)($v['first_at'] ?? 0) + $rlWindow) <= $rlNow) {
+                    unset($rlData[$k]);
+                }
             }
-        }
-        $rlEntry = $rlData[$rlKey] ?? ['first_at' => $rlNow, 'count' => 0];
-        if ((int)$rlEntry['count'] >= $rlMax) {
+
+            $devEntry = $rlData[$rlDeviceKey] ?? ['first_at' => $rlNow, 'count' => 0];
+            $ipEntry = $rlData[$rlIpKey] ?? ['first_at' => $rlNow, 'count' => 0];
+
+            if ((int)$devEntry['count'] >= $rlMaxDevice || (int)$ipEntry['count'] >= $rlMaxIp) {
+                return true;
+            }
+
+            $devEntry['count'] = (int)$devEntry['count'] + 1;
+            $ipEntry['count'] = (int)$ipEntry['count'] + 1;
+            $rlData[$rlDeviceKey] = $devEntry;
+            $rlData[$rlIpKey] = $ipEntry;
+            JsonFile::writeAtomic($rlPath, $rlData, false);
+            return false;
+        });
+
+        if ($rlBlocked) {
             $waitMinutes = (int)ceil($rlWindow / 60);
-            $formError = "Terlalu banyak pengiriman pendaftaran dari perangkat ini. Silakan coba lagi dalam {$waitMinutes} menit.";
+            $formError = "Terlalu banyak pengiriman pendaftaran dari perangkat atau jaringan ini. Silakan coba lagi dalam {$waitMinutes} menit.";
             if ($isAjax) {
                 http_response_code(429);
                 header('Content-Type: application/json; charset=utf-8');
                 echo json_encode(['success' => false, 'message' => $formError]);
                 exit;
             }
-        } else {
-            $rlEntry['count'] = (int)$rlEntry['count'] + 1;
-            $rlData[$rlKey] = $rlEntry;
-            JsonFile::writeAtomic($rlPath, $rlData, false);
         }
     }
 
@@ -114,18 +158,178 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($tanggalLahir !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $tanggalLahir)) {
         $formError = 'Format tanggal lahir tidak valid.';
     } else {
-        $newId = 'reg-' . gmdate('Ymd') . '-' . substr(bin2hex(random_bytes(3)), 0, 5);
-        $fotoPath = null;
-
-        if (!empty($_FILES['foto_profil']['name'])) {
-            try {
-                $fotoPath = ProfilePhoto::storeUpload('pendaftar', $newId, $_FILES['foto_profil']);
-            } catch (\Throwable $e) {
-                $formError = 'Foto selfie gagal diproses: ' . $e->getMessage();
+        // Guard anti-duplikat: tawarkan merge untuk pendaftar aktif; tolak bila sudah mentee.
+        $nimNorm = preg_replace('/\s+/', '', strtoupper($nim));
+        $confirmMerge = (($_POST['confirm_merge'] ?? '') === '1');
+        $duplicateMatch = null;
+        $duplicateMatchField = '';
+        $masterCheck = MasterData::load();
+        foreach (($masterCheck['pendaftar'] ?? []) as $existing) {
+            if (!is_array($existing)) continue;
+            if ((string)($existing['status_pendaftaran'] ?? '') === 'Ditolak') continue;
+            $exNim = preg_replace('/\s+/', '', strtoupper(trim((string)($existing['nim'] ?? ''))));
+            $exWa = MasterSchema::normalizePhone((string)($existing['nomor_whatsapp'] ?? ''));
+            if ($nimNorm !== '' && $exNim === $nimNorm) {
+                $duplicateMatch = $existing;
+                $duplicateMatchField = 'NIM';
+                break;
+            }
+            if ($nomorWa !== '' && $exWa === $nomorWa) {
+                $duplicateMatch = $existing;
+                $duplicateMatchField = 'Nomor WhatsApp';
+                break;
+            }
+        }
+        if ($duplicateMatch === null) {
+            foreach (($masterCheck['mentee'] ?? []) as $existing) {
+                if (!is_array($existing)) continue;
+                $exNim = preg_replace('/\s+/', '', strtoupper(trim((string)($existing['nim'] ?? ''))));
+                $exWa = MasterSchema::normalizePhone((string)($existing['nomor_whatsapp'] ?? ''));
+                if ($nimNorm !== '' && $exNim === $nimNorm) {
+                    $formError = 'NIM ' . $nim . ' sudah terdaftar sebagai mentee.';
+                    break;
+                }
+                if ($nomorWa !== '' && $exWa === $nomorWa) {
+                    $formError = 'Nomor WhatsApp tersebut sudah terdaftar sebagai mentee.';
+                    break;
+                }
+            }
+        } elseif (!$confirmMerge) {
+            $dupName = (string)($duplicateMatch['nama_lengkap'] ?? '');
+            $dupId = (string)($duplicateMatch['id'] ?? '');
+            $dupMsg = "Data dengan {$duplicateMatchField} ini sudah terdaftar atas nama {$dupName}. Apakah Anda ingin menggabungkan (memperbarui) data pendaftaran Anda dengan isian terbaru?";
+            $duplicateOffer = [
+                'id' => $dupId,
+                'name' => $dupName,
+                'match_field' => $duplicateMatchField,
+                'message' => $dupMsg,
+            ];
+            if ($isAjax) {
+                header('Content-Type: application/json; charset=utf-8');
+                echo json_encode([
+                    'success' => false,
+                    'duplicate' => true,
+                    'existing_id' => $dupId,
+                    'match_field' => $duplicateMatchField,
+                    'message' => $dupMsg,
+                ]);
+                exit;
             }
         }
 
-        if ($formError === '') {
+        if ($formError === '' && $duplicateOffer === null) {
+            $isMerging = ($duplicateMatch !== null && $confirmMerge);
+            $newId = $isMerging
+                ? (string)$duplicateMatch['id']
+                : ('reg-' . gmdate('Ymd') . '-' . substr(bin2hex(random_bytes(3)), 0, 5));
+            $fotoPath = null;
+
+            if (!empty($_FILES['foto_profil']['name'])) {
+                try {
+                    $fotoPath = ProfilePhoto::storeUpload('pendaftar', $newId, $_FILES['foto_profil']);
+                } catch (\Throwable $e) {
+                    $formError = 'Foto selfie gagal diproses: ' . $e->getMessage();
+                }
+            }
+        } else {
+            $isMerging = false;
+            $newId = '';
+            $fotoPath = null;
+        }
+
+        if ($formError === '' && $duplicateOffer === null && $isMerging) {
+            $incomingFields = [
+                'nama_lengkap' => $namaLengkap,
+                'gender' => $gender,
+                'nomor_whatsapp' => $nomorWa,
+                'email' => $email,
+                'nim' => $nim,
+                'kelas' => $kelas,
+                'jadwal_kuliah' => $jadwalKuliah,
+                'media_komunikasi_lain' => $mediaLainRaw,
+                'media_komunikasi_list' => $mediaLainList,
+                'alasan_daftar' => $alasanDaftar,
+                'preferred_mentor_id' => $preferredMentorId,
+                'preferred_mentor_nama' => $preferredMentorNama,
+                'tempat_lahir' => $tempatLahir,
+                'tanggal_lahir' => $tanggalLahir,
+                'alamat_sekarang' => $alamatSekarang,
+                'alamat_orang_tua' => $alamatOrangTua,
+                'kegiatan_utama' => $kegiatanUtama,
+                'pengalaman_mentoring' => $pengalaman,
+            ];
+            if ($fotoPath !== null) {
+                $incomingFields['foto_profil'] = $fotoPath;
+            }
+            $fieldLabels = [
+                'nama_lengkap' => 'Nama Lengkap',
+                'gender' => 'Gender',
+                'nomor_whatsapp' => 'Nomor WhatsApp',
+                'email' => 'Email',
+                'nim' => 'NIM',
+                'kelas' => 'Kelas',
+                'jadwal_kuliah' => 'Jadwal Kuliah',
+                'media_komunikasi_lain' => 'Media Komunikasi Lain',
+                'alasan_daftar' => 'Alasan Daftar',
+                'preferred_mentor_nama' => 'Preferensi Mentor',
+                'tempat_lahir' => 'Tempat Lahir',
+                'tanggal_lahir' => 'Tanggal Lahir',
+                'alamat_sekarang' => 'Alamat Sekarang',
+                'alamat_orang_tua' => 'Alamat Orang Tua',
+                'kegiatan_utama' => 'Kegiatan Utama',
+                'pengalaman_mentoring' => 'Pengalaman Mentoring',
+                'foto_profil' => 'Foto Profil',
+            ];
+            $mergeSaved = MasterData::mutate(static function (array &$master) use ($newId, $incomingFields, $fieldLabels, $duplicateMatchField): void {
+                foreach ($master['pendaftar'] as &$row) {
+                    if (!is_array($row) || (string)($row['id'] ?? '') !== $newId) continue;
+                    $changes = [];
+                    foreach ($fieldLabels as $k => $label) {
+                        if (!array_key_exists($k, $incomingFields)) continue;
+                        $oldVal = (string)($row[$k] ?? '');
+                        $newVal = (string)($incomingFields[$k] ?? '');
+                        if ($oldVal !== $newVal) {
+                            $changes[] = ['field' => $label, 'old' => $oldVal, 'new' => $newVal];
+                        }
+                    }
+                    foreach ($incomingFields as $k => $v) {
+                        $row[$k] = $v;
+                    }
+                    $history = is_array($row['change_history'] ?? null) ? $row['change_history'] : [];
+                    $history[] = [
+                        'at' => date('c'),
+                        'source' => 'merge_pendaftaran',
+                        'match_field' => $duplicateMatchField,
+                        'changes' => $changes,
+                    ];
+                    $row['change_history'] = $history;
+                    $row['updated_at'] = date('c');
+                    break;
+                }
+                unset($row);
+            }, 'merge-pendaftar');
+
+            if ($mergeSaved) {
+                $redirectUrl = $appBase . 'daftar?sukses=1&merged=1&id=' . urlencode($newId) . '&nama=' . urlencode($namaLengkap);
+                if ($isAjax) {
+                    header('Content-Type: application/json; charset=utf-8');
+                    echo json_encode([
+                        'success' => true,
+                        'merged' => true,
+                        'id' => $newId,
+                        'nama' => $namaLengkap,
+                        'redirect_url' => $redirectUrl,
+                        'message' => 'Data pendaftaran Anda berhasil digabungkan.',
+                    ]);
+                    exit;
+                }
+                header('Location: ' . $redirectUrl);
+                exit;
+            }
+            $formError = 'Gagal menggabungkan data pendaftaran. Silakan coba lagi.';
+        }
+
+        if ($formError === '' && $duplicateOffer === null) {
             $record = [
                 'id' => $newId,
                 'foto_profil' => $fotoPath,
@@ -155,15 +359,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'updated_at' => date('c'),
             ];
 
-            $result = MasterData::transaction(static function (array $master) use ($record): array {
-                if (!isset($master['registrants']) || !is_array($master['registrants'])) {
-                    $master['registrants'] = [];
-                }
-                $master['registrants'][] = $record;
-                return $master;
-            }, 'daftar-publik');
+            $result = MasterData::enqueueRegistrant($record);
 
             if ($result['ok']) {
+                if (function_exists('fastcgi_finish_request')) {
+                    register_shutdown_function(static function (): void {
+                        @fastcgi_finish_request();
+                        MasterData::flushRegistrantQueue(false);
+                    });
+                }
+
                 $redirectUrl = $appBase . 'daftar?sukses=1&id=' . urlencode($newId) . '&nama=' . urlencode($namaLengkap);
                 if ($isAjax) {
                     header('Content-Type: application/json; charset=utf-8');
@@ -197,6 +402,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $isSuccess = (($_GET['sukses'] ?? '') === '1');
+$isMergedSuccess = (($_GET['merged'] ?? '') === '1');
 $successId = trim((string)($_GET['id'] ?? ''));
 $successNama = trim((string)($_GET['nama'] ?? ''));
 
@@ -215,18 +421,18 @@ if (!in_array($selectedGender, ['Laki-laki', 'Perempuan'], true)) {
     <title>Pendaftaran Mentoring Agama Islam — UKMI Polmed</title>
     <link rel="icon" type="image/jpeg" href="<?= $h($appBase) ?>public/assets/img/favicon.jpeg">
     <!-- PWA Metadata (Form Pendaftaran) -->
-    <link rel="manifest" href="https://laporan-mai.krasyid822.workers.dev/pwa/manifest-daftar.webmanifest">
+    <link rel="manifest" href="<?= $h($appBase) ?>manifest-daftar.webmanifest">
     <meta name="theme-color" content="#0284c7">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="Daftar MAI">
-    <link rel="apple-touch-icon" href="https://laporan-mai.krasyid822.workers.dev/pwa/icon-daftar-192x192.png">
+    <link rel="apple-touch-icon" href="<?= $h($appBase) ?>public/assets/img/favicon.jpeg">
     <meta name="description" content="Formulir pendaftaran resmi peserta Mentoring Agama Islam (MAI) UKMI Politeknik Negeri Medan.">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/style.css?v=14">
+    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/style.css?v=21">
     <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/pwa.css?v=2">
     <style>
         .req-badge {
@@ -431,6 +637,94 @@ if (!in_array($selectedGender, ['Laki-laki', 'Perempuan'], true)) {
             font-size: 2rem;
             margin: 0 auto 16px;
         }
+        [data-theme="light"] .form-group label {
+            color: #2c3a33;
+        }
+        [data-theme="light"] .form-group input,
+        [data-theme="light"] .form-group select,
+        [data-theme="light"] .form-group textarea {
+            background: #f8faf9;
+            border-color: rgba(34, 40, 37, 0.2);
+            color: #1b2420;
+        }
+        [data-theme="light"] .mentor-card {
+            background: #ffffff;
+            border-color: rgba(34, 40, 37, 0.16);
+            color: #1b2420;
+        }
+        [data-theme="light"] .mentor-card:hover {
+            border-color: #1e824c;
+        }
+        [data-theme="light"] .mentor-card.selected {
+            background: #eef7f1;
+            border-color: #1e824c;
+        }
+        [data-theme="light"] .mentor-card-name {
+            color: #14201a;
+        }
+        [data-theme="light"] .mentor-card-sub {
+            color: #52615a;
+        }
+        [data-theme="light"] .mentor-card-meta {
+            color: #334155;
+        }
+        [data-theme="light"] .gender-pill span {
+            background: #ffffff;
+            border-color: rgba(34, 40, 37, 0.2);
+            color: #3d4d45;
+        }
+        [data-theme="light"] .gender-pill span:hover {
+            border-color: #1e824c;
+            background: #f8faf9;
+        }
+        [data-theme="light"] .gender-pill input:checked + span {
+            background: #eef7f1;
+            border-color: #1e824c;
+            color: #16653a;
+            box-shadow: 0 0 0 2px rgba(30, 130, 76, 0.18);
+        }
+        [data-theme="light"] .pagination-container {
+            border-top-color: rgba(34, 40, 37, 0.14);
+        }
+        [data-theme="light"] .pagination-info,
+        [data-theme="light"] .page-nav-ellipsis {
+            color: #52615a;
+        }
+        [data-theme="light"] .page-nav-btn {
+            background: #ffffff;
+            border-color: rgba(34, 40, 37, 0.2);
+            color: #1b2420;
+        }
+        [data-theme="light"] .page-nav-btn:hover:not(:disabled) {
+            background: #eef7f1;
+            border-color: #1e824c;
+            color: #1e824c;
+        }
+        [data-theme="light"] .page-nav-btn.active {
+            background: var(--primary);
+            border-color: var(--primary);
+            color: #ffffff;
+        }
+        [data-theme="light"] .page-nav-btn:disabled {
+            opacity: 0.45;
+        }
+        .kode-daftar-box { display: inline-block; background: #0b1120; border: 1px solid #334155; padding: 8px 16px; border-radius: 8px; font-size: 0.85rem; color: #7dd3fc; margin-bottom: 20px; }
+        [data-theme="light"] .kode-daftar-box { background: #f0f9ff; border-color: rgba(2, 132, 199, 0.35); color: #075985; }
+        [data-theme="light"] .info-banner {
+            background: rgba(2, 132, 199, 0.08);
+            border-color: rgba(2, 132, 199, 0.28);
+            color: #075985;
+        }
+        [data-theme="light"] #mentorShowcaseEmpty {
+            background: #f8faf9 !important;
+            border-color: rgba(34, 40, 37, 0.2) !important;
+            color: #52615a !important;
+        }
+        [data-theme="light"] .mentor-avatar-initial {
+            background: #eef7f1;
+            border-color: rgba(30, 130, 76, 0.3);
+            color: #1e824c;
+        }
     </style>
 </head>
 <body>
@@ -492,13 +786,13 @@ if (!in_array($selectedGender, ['Laki-laki', 'Perempuan'], true)) {
     <?php if ($isSuccess): ?>
         <div class="card success-card">
             <div class="success-icon">✓</div>
-            <h2 style="font-size: 1.35rem; color: #f8fafc; margin-bottom: 8px;">Pendaftaran Berhasil Dikirim!</h2>
+            <h2 style="font-size: 1.35rem; color: #f8fafc; margin-bottom: 8px;"><?= $isMergedSuccess ? 'Data Pendaftaran Berhasil Digabungkan!' : 'Pendaftaran Berhasil Dikirim!' ?></h2>
             <p style="color: var(--text-muted); font-size: 0.95rem; max-width: 540px; margin: 0 auto 18px; line-height: 1.6;">
                 Jazakumullahu khairan<?= $successNama !== '' ? ', <b>' . $h($successNama) . '</b>' : '' ?>.
                 Data pendaftaran Anda telah masuk ke <b>daftar tunggu (waiting list)</b> Divisi Mentoring UKMI Polmed.
             </p>
             <?php if ($successId !== ''): ?>
-                <div style="display: inline-block; background: #0b1120; border: 1px solid #334155; padding: 8px 16px; border-radius: 8px; font-size: 0.85rem; color: #7dd3fc; margin-bottom: 20px;">
+                <div class="kode-daftar-box">
                     Kode Pendaftaran: <b><?= $h($successId) ?></b>
                 </div>
             <?php endif; ?>
@@ -521,12 +815,13 @@ if (!in_array($selectedGender, ['Laki-laki', 'Perempuan'], true)) {
             </div>
         <?php endif; ?>
 
-        <div id="draftRestoreBanner" style="display:none; background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.35); color: #6ee7b7; padding: 10px 14px; border-radius: 10px; margin-bottom: 16px; font-size: 0.85rem; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+        <div id="draftRestoreBanner" class="draft-restore-banner" style="display:none;">
             <span>Progres pengisian terakhir Anda dipulihkan otomatis.</span>
-            <button type="button" id="btnResetDraft" style="background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.45); color: #fca5a5; padding: 5px 11px; border-radius: 7px; font-size: 0.78rem; font-weight: 600; cursor: pointer; font-family: inherit;">Reset Isian</button>
+            <button type="button" id="btnResetDraft" class="draft-restore-reset-btn">Reset Isian</button>
         </div>
 
         <form method="POST" enctype="multipart/form-data" id="daftarForm">
+            <input type="hidden" name="confirm_merge" id="confirmMergeInput" value="0">
             <!-- BAGIAN 1: IDENTITAS & KONTAK UTAMA (WAJIB) -->
             <div class="card">
                 <h2 class="card-title">1. Identitas &amp; Akademik Utama</h2>
@@ -614,7 +909,7 @@ if (!in_array($selectedGender, ['Laki-laki', 'Perempuan'], true)) {
                 </div>
 
                 <div id="mentorShowcaseEmpty" style="display:none; padding: 16px; text-align: center; color: var(--text-muted); background: #0b1120; border: 1px dashed #334155; border-radius: 10px; margin-bottom: 14px; font-size: 0.88rem;">
-                    Belum ada profil mentor aktif untuk gender ini. Anda tetap dapat melanjutkan pendaftaran.
+                    Belum ada profil mentor untuk gender ini. Anda tetap dapat melanjutkan pendaftaran.
                 </div>
 
                 <div class="mentor-showcase-grid" id="mentorShowcaseGrid"></div>
@@ -691,8 +986,25 @@ if (!in_array($selectedGender, ['Laki-laki', 'Perempuan'], true)) {
 </div>
 
 <script src="<?= $h($appBase) ?>public/assets/js/searchable-select.js"></script>
-<script src="<?= $h($appBase) ?>public/assets/js/profile-photo.js"></script>
+<script src="<?= $h($appBase) ?>public/assets/js/profile-photo.js?v=8"></script>
 <script src="<?= $h($appBase) ?>public/assets/js/modal.js?v=7"></script>
+<?php if ($duplicateOffer !== null): ?>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    var msg = <?= json_encode($duplicateOffer['message'], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?>;
+    if (window.Modal && typeof window.Modal.confirm === 'function') {
+        window.Modal.confirm(msg, 'Data Sudah Terdaftar').then(function (ok) {
+            if (ok) {
+                var f = document.getElementById('daftarForm');
+                var flag = document.getElementById('confirmMergeInput');
+                if (flag) flag.value = '1';
+                if (f) f.submit();
+            }
+        });
+    }
+});
+</script>
+<?php endif; ?>
 <script src="<?= $h($appBase) ?>public/assets/js/pwa-offline.js?v=3"></script>
 <script>
 const SHOWCASE_MENTORS = <?= json_encode($showcaseMentors, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
@@ -1104,7 +1416,9 @@ document.addEventListener('DOMContentLoaded', () => {
             fetch(draft.foto_data_url)
                 .then(res => res.blob())
                 .then(blob => {
-                    const file = new File([blob], 'foto-profil.webp', { type: 'image/webp', lastModified: Date.now() });
+                    const mime = blob.type || 'image/webp';
+                    const ext = mime === 'image/avif' ? 'avif' : (mime === 'image/webp' ? 'webp' : 'jpg');
+                    const file = new File([blob], `foto-profil.${ext}`, { type: mime, lastModified: Date.now() });
                     const dt = new DataTransfer();
                     dt.items.add(file);
                     const fileInput = document.getElementById('foto_profil');

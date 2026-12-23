@@ -520,7 +520,6 @@ if ($flash === 'cred-recovered') {
 }
 
 if (isset($_GET['logout'])) {
-	session_destroy();
 	header('Location: /admin');
 	exit;
 }
@@ -535,6 +534,7 @@ if (!$csrfOk) {
 
 if ($csrfOk && isset($_POST['recover_credentials'], $_POST['recovery_key'])) {
 	if (ukmi_rate_limit('auth', 10, 600)) {
+		ukmi_audit_notify('recovery-rate-limited', ['context' => 'recovery'], 900);
 		$error = 'Terlalu banyak percobaan. Coba lagi dalam beberapa menit.';
 	} else {
 	$inputRecoveryKey = trim((string) $_POST['recovery_key']);
@@ -565,6 +565,7 @@ if ($csrfOk && isset($_POST['recover_credentials'], $_POST['recovery_key'])) {
 				@rename($tmpDefault, $defaultPath);
 			}
 			appendLog($config, $configPath, 'auth-recovered', $maxLogs, $archiveLimitDays);
+			ukmi_audit_notify('admin-credentials-recovered', ['recovery_count' => $recoveryCount]);
 			session_destroy();
 			$_SESSION = [];
 			header('Location: /admin?msg=cred-recovered');
@@ -576,6 +577,7 @@ if ($csrfOk && isset($_POST['recover_credentials'], $_POST['recovery_key'])) {
 
 if ($csrfOk && isset($_POST['user'], $_POST['key'])) {
 	if (ukmi_rate_limit('auth', 10, 600)) {
+		ukmi_audit_notify('login-rate-limited', ['user' => (string) ($_POST['user'] ?? '')], 900);
 		$error = 'Terlalu banyak percobaan login. Coba lagi dalam beberapa menit.';
 	} else {
 	$user = (string) $_POST['user'];
@@ -583,8 +585,10 @@ if ($csrfOk && isset($_POST['user'], $_POST['key'])) {
 	if (hash_equals($config['user'], $user) && ukmi_verify_admin_key($config['key'], $key)) {
 		if (!ukmi_is_password_hashed($config['key'])) {
 			$config['key'] = password_hash($key, PASSWORD_DEFAULT);
+			store_save_json($configPath, $config);
 		}
 		appendLog($config, $configPath, 'login-success', $maxLogs, $archiveLimitDays);
+		ukmi_audit_notify('admin-login-success', ['user' => $user, 'role' => 'admin']);
 		session_regenerate_id(true);
 		$_SESSION['admin_logged_in'] = true;
 		$_SESSION['session_version'] = $sessionVersion;
@@ -598,6 +602,7 @@ if ($csrfOk && isset($_POST['user'], $_POST['key'])) {
 	$writer = authors_find_by_username($user);
 	if ($writer && !empty($writer['password_hash']) && password_verify($key, (string) $writer['password_hash'])) {
 		appendLog($config, $configPath, 'login-success', $maxLogs, $archiveLimitDays);
+		ukmi_audit_notify('admin-login-success', ['user' => $user, 'role' => 'admin']);
 		session_regenerate_id(true);
 		$_SESSION['admin_logged_in'] = true;
 		$_SESSION['session_version'] = $sessionVersion;

@@ -14,6 +14,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/bootstrap.php';
 
 use Mentoring\AdminAuth;
+use Mentoring\Biometric;
 use Mentoring\Config;
 use Mentoring\S3Client;
 
@@ -38,8 +39,8 @@ if (
     ukmi_respond_error(404, true, ['headline' => 'Media Tidak Ditemukan', 'message' => 'Berkas media yang diminta tidak ditemukan (404)']);
 }
 
-// Foto profil hanya untuk admin yang login; jangan pernah publik.
-if (str_starts_with($key, 'profil/') && !AdminAuth::isAdmin()) {
+// Foto profil hanya untuk admin yang login atau mentor/pengguna yang lolos biometrik.
+if (str_starts_with($key, 'profil/') && !AdminAuth::isAdmin() && Biometric::checkVerified() === null) {
     ukmi_respond_error(403, true, ['headline' => 'Akses Foto Profil Ditolak', 'message' => 'Foto profil hanya dapat diakses oleh admin yang sudah login (403)']);
 }
 if (session_status() === PHP_SESSION_ACTIVE) {
@@ -52,6 +53,7 @@ $contentTypes = [
     'jpeg' => 'image/jpeg',
     'png' => 'image/png',
     'webp' => 'image/webp',
+    'avif' => 'image/avif',
     'mp4' => 'video/mp4',
     'webm' => 'video/webm',
     'json' => 'application/json',
@@ -60,7 +62,7 @@ if (!isset($contentTypes[$ext])) {
     ukmi_respond_error(404, true, ['headline' => 'Media Tidak Ditemukan', 'message' => 'Format media tidak didukung (404)']);
 }
 
-$cacheableExts = ['webp', 'jpg', 'jpeg', 'png', 'json'];
+$cacheableExts = ['avif', 'webp', 'jpg', 'jpeg', 'png', 'json'];
 $isCacheable = in_array($ext, $cacheableExts, true);
 $cacheDir = Config::getSecureDir() . '/media_cache';
 $cacheVersion = trim((string)($_GET['v'] ?? ''));

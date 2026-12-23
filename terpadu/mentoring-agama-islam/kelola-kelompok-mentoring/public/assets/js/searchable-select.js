@@ -82,17 +82,40 @@ function initSearchableSelect(selectElement) {
         }
     }
 
-    function openDropdown() {
+function positionDropdownPanel(anchorEl, panelEl, listEl) {
+    if (!anchorEl || !panelEl) return;
+    panelEl.style.top = '';
+    panelEl.style.bottom = '';
+    if (listEl) listEl.style.maxHeight = '';
+    const rect = anchorEl.getBoundingClientRect();
+    const spaceBelow = Math.max(0, window.innerHeight - rect.bottom - 12);
+    const spaceAbove = Math.max(0, rect.top - 12);
+    const panelH = panelEl.offsetHeight || 260;
+    const openUp = spaceBelow < panelH && spaceAbove > spaceBelow;
+    if (openUp) {
+        panelEl.style.top = 'auto';
+        panelEl.style.bottom = 'calc(100% + 6px)';
+        if (listEl) listEl.style.maxHeight = Math.max(110, Math.min(240, spaceAbove - 58)) + 'px';
+    } else if (listEl && spaceBelow < panelH) {
+        listEl.style.maxHeight = Math.max(110, Math.min(240, spaceBelow - 58)) + 'px';
+    }
+}
+
+function openDropdown() {
         // Tutup dropdown lain
         document.querySelectorAll('.searchable-select-panel.active').forEach(p => p.classList.remove('active'));
         panel.classList.add('active');
         searchInput.value = '';
         renderOptions();
+        positionDropdownPanel(trigger, panel, list);
         setTimeout(() => searchInput.focus(), 50);
     }
 
     function closeDropdown() {
         panel.classList.remove('active');
+        panel.style.top = '';
+        panel.style.bottom = '';
+        list.style.maxHeight = '';
     }
 
     trigger.addEventListener('click', (e) => {

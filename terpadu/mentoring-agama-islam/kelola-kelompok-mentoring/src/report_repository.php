@@ -211,19 +211,45 @@ class ReportRepository {
 
         $dokFolder = Config::get('storage.folders.dokumentasi', 'dokumentasi/');
         $dokPath = (string)($pointer['dokumentasi_path'] ?? ($dokFolder . $id . '.' . ImageProcessor::outputExtension()));
+        $dokHistory = is_array($pointer['dokumentasi_history'] ?? null) ? array_values($pointer['dokumentasi_history']) : [];
 
         $ogFolder = Config::get('storage.folders.og_meta', 'og_meta/');
         $ogPath = $ogFolder . $id . '.json';
 
         $s3 = new S3Client();
 
-        // 0. Jika ada foto dokumentasi baru, unggah ke S3 terlebih dahulu (WebP + salinan JPG)
+        // 0. Jika ada foto dokumentasi baru, arsipkan versi lama (maks. 2) lalu unggah versi baru
         if ($compressedImages !== null) {
             $primaryExt = ($compressedImages['webp'] ?? null) !== null ? 'webp' : 'jpg';
             $primaryMime = $primaryExt === 'webp' ? 'image/webp' : 'image/jpeg';
             $primaryBody = $compressedImages['webp'] ?? ($compressedImages['jpg'] ?? '');
             if ($primaryBody === '') {
                 return false;
+            }
+            if ($dokPath !== '') {
+                $oldBody = $s3->getObject($dokPath);
+                if (is_string($oldBody) && $oldBody !== '') {
+                    $oldExt = strtolower((string)pathinfo($dokPath, PATHINFO_EXTENSION)) ?: 'jpg';
+                    $oldMime = $oldExt === 'webp' ? 'image/webp' : ($oldExt === 'png' ? 'image/png' : 'image/jpeg');
+                    $archivePath = $dokFolder . $id . '_prev_' . date('YmdHis') . '.' . $oldExt;
+                    if ($s3->putObject($archivePath, $oldBody, $oldMime, false)) {
+                        array_unshift($dokHistory, [
+                            'path' => $archivePath,
+                            'saved_at' => (string)($pointer['updated_at'] ?? date('c')),
+                            'media_type' => (string)($pointer['media_type'] ?? 'image'),
+                        ]);
+                        if (count($dokHistory) > 2) {
+                            $dropped = array_slice($dokHistory, 2);
+                            $dokHistory = array_slice($dokHistory, 0, 2);
+                            foreach ($dropped as $oldEntry) {
+                                $oldKey = (string)($oldEntry['path'] ?? '');
+                                if ($oldKey !== '') {
+                                    $s3->deleteObject($oldKey);
+                                }
+                            }
+                        }
+                    }
+                }
             }
             $dokPath = $dokFolder . $id . '.' . $primaryExt;
             if (!$s3->putObject($dokPath, $primaryBody, $primaryMime, false)) {
@@ -268,6 +294,7 @@ class ReportRepository {
             'absen_count' => count($report['absen'] ?? []),
             's3_path' => $laporanPath,
             'dokumentasi_path' => $dokPath,
+            'dokumentasi_history' => $dokHistory,
             'created_at' => (string)($pointer['created_at'] ?? date('c')),
             'updated_at' => date('c'),
             'crypto' => [
@@ -279,6 +306,80 @@ class ReportRepository {
     }
 
     /**
+     * Pulihkan foto dokumentasi dari riwayat versi sebelumnya (maks. 2 versi).
+     * Versi aktif saat ini akan ditukar masuk ke riwayat agar admin bisa bolak-balik.
+     */
+    public static function restoreDocumentationVersion(string $id, int $historyIndex): bool {
+        $pointer = Storage::findPointer('laporan', $id);
+        if (!$pointer) {
+            return false;
+        }
+        $dokHistory = is_array($pointer['dokumentasi_history'] ?? null) ? array_values($pointer['dokumentasi_history']) : [];
+        if ($historyIndex < 0 || !isset($dokHistory[$historyIndex]) || !is_array($dokHistory[$historyIndex])) {
+            return false;
+        }
+        $target = $dokHistory[$historyIndex];
+        $targetPath = (string)($target['path'] ?? '');
+        if ($targetPath === '') {
+            return false;
+        }
+
+        $s3 = new S3Client();
+        $targetBody = $s3->getObject($targetPath);
+        if (!is_string($targetBody) || $targetBody === '') {
+            return false;
+        }
+
+        $dokFolder = Config::get('storage.folders.dokumentasi', 'dokumentasi/');
+        $currentPath = (string)($pointer['dokumentasi_path'] ?? '');
+        $targetExt = strtolower((string)pathinfo($targetPath, PATHINFO_EXTENSION)) ?: 'jpg';
+        $targetMime = $targetExt === 'webp' ? 'image/webp' : ($targetExt === 'png' ? 'image/png' : 'image/jpeg');
+
+        // Arsipkan versi aktif saat ini agar dapat dikembalikan lagi
+        unset($dokHistory[$historyIndex]);
+        $dokHistory = array_values($dokHistory);
+        if ($currentPath !== '') {
+            $currentBody = $s3->getObject($currentPath);
+            if (is_string($currentBody) && $currentBody !== '') {
+                $curExt = strtolower((string)pathinfo($currentPath, PATHINFO_EXTENSION)) ?: 'jpg';
+                $curMime = $curExt === 'webp' ? 'image/webp' : ($curExt === 'png' ? 'image/png' : 'image/jpeg');
+                $archivePath = $dokFolder . $id . '_prev_' . date('YmdHis') . '.' . $curExt;
+                if ($s3->putObject($archivePath, $currentBody, $curMime, false)) {
+                    array_unshift($dokHistory, [
+                        'path' => $archivePath,
+                        'saved_at' => (string)($pointer['updated_at'] ?? date('c')),
+                        'media_type' => (string)($pointer['media_type'] ?? 'image'),
+                    ]);
+                }
+            }
+        }
+
+        // Hapus arsip target yang sudah dipromosikan menjadi aktif
+        $s3->deleteObject($targetPath);
+        if (count($dokHistory) > 2) {
+            $dropped = array_slice($dokHistory, 2);
+            $dokHistory = array_slice($dokHistory, 0, 2);
+            foreach ($dropped as $oldEntry) {
+                $oldKey = (string)($oldEntry['path'] ?? '');
+                if ($oldKey !== '') {
+                    $s3->deleteObject($oldKey);
+                }
+            }
+        }
+
+        $newDokPath = $dokFolder . $id . '.' . $targetExt;
+        if (!$s3->putObject($newDokPath, $targetBody, $targetMime, false)) {
+            return false;
+        }
+
+        $pointer['dokumentasi_path'] = $newDokPath;
+        $pointer['dokumentasi_history'] = $dokHistory;
+        $pointer['updated_at'] = date('c');
+        @unlink(self::cacheFilePath($id));
+        return Storage::savePointer('laporan', $pointer);
+    }
+
+    /**
      * Hapus satu laporan beserta objek S3-nya.
      */
     public static function delete(string $id): bool {
@@ -286,6 +387,13 @@ class ReportRepository {
         $pointer = Storage::findPointer('laporan', $id);
         if (!$pointer) {
             return false;
+        }
+        $s3 = new S3Client();
+        foreach ((array)($pointer['dokumentasi_history'] ?? []) as $oldEntry) {
+            $oldKey = is_array($oldEntry) ? (string)($oldEntry['path'] ?? '') : '';
+            if ($oldKey !== '') {
+                $s3->deleteObject($oldKey);
+            }
         }
 
         $s3 = new S3Client();
@@ -634,5 +742,337 @@ class ReportRepository {
             'skipped' => $skipped,
             'error' => null,
         ];
+    }
+
+    public const AI_NOTES_START_MARKER = '<<<MAI_AI_NOTES_START>>>';
+    public const AI_NOTES_END_MARKER = '<<<MAI_AI_NOTES_END>>>';
+    public const AI_NOTES_SCHEMA_VERSION = '1.0';
+
+    /**
+     * Menyusun prompt AI terstruktur agar menghasilkan JSON konsisten yang dikenali sistem.
+     */
+    public static function buildAiNotesPrompt(array $report): string {
+        $reportId = trim((string)($report['id'] ?? ''));
+        $namaTim = trim((string)($report['nama_tim'] ?? '-'));
+        $tanggal = trim((string)($report['tanggal'] ?? '-'));
+        $tema = trim((string)($report['tema'] ?? '-'));
+        $mentor = trim((string)($report['mentor'] ?? '-'));
+        $hadir = array_values(array_filter(array_map(static fn($v): string => trim((string)$v), (array)($report['hadir'] ?? []))));
+        $izin = array_values(array_filter(array_map(static fn($v): string => trim((string)$v), (array)($report['izin'] ?? []))));
+        $absen = array_values(array_filter(array_map(static fn($v): string => trim((string)$v), (array)($report['absen'] ?? []))));
+        $catatanMentah = trim((string)($report['catatan_mentoring'] ?? ''));
+
+        $hadirText = $hadir !== [] ? implode(', ', $hadir) : '-';
+        $izinText = $izin !== [] ? implode(', ', $izin) : '-';
+        $absenText = $absen !== [] ? implode(', ', $absen) : '-';
+
+        $schemaJson = json_encode([
+            'schema_version' => self::AI_NOTES_SCHEMA_VERSION,
+            'report_id' => $reportId,
+            'ringkasan_utama' => 'Ringkasan padat 2-4 kalimat berdasarkan catatan mentah.',
+            'poin_penting' => ['Poin penting 1', 'Poin penting 2'],
+            'catatan_mentor' => ['Catatan/arahan mentor 1'],
+            'catatan_mentee' => [
+                ['nama' => 'Nama Mentee atau Anonim', 'catatan' => 'Inti catatan mentee'],
+            ],
+            'tindak_lanjut' => ['Action item atau PR pertemuan berikutnya'],
+            'doa_harapan' => ['Doa atau harapan yang tertulis di catatan'],
+        ], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+        return implode("\n", [
+            'Tugas: Olah catatan mentah sesi Mentoring Agama Islam di bawah ini menjadi JSON terstruktur yang VALID dan KONSISTEN agar bisa diproses otomatis oleh sistem.',
+            '',
+            'ATURAN KETAT (WAJIB DIPATUHI):',
+            '1. Keluarkan HANYA blok JSON valid yang diapit PERSIS oleh marker:',
+            '   ' . self::AI_NOTES_START_MARKER,
+            '   { ...JSON valid... }',
+            '   ' . self::AI_NOTES_END_MARKER,
+            '2. JANGAN menambahkan teks pengantar, penutup, penjelasan, komentar (// atau /* */), atau trailing comma di luar/dalam JSON.',
+            '3. Gunakan Bahasa Indonesia yang rapi dan ringkas. JANGAN mengarang fakta di luar catatan mentah.',
+            '4. Pertahankan nilai "schema_version" PERSIS "' . self::AI_NOTES_SCHEMA_VERSION . '" dan "report_id" PERSIS "' . $reportId . '".',
+            '5. Jika suatu kategori tidak ada di catatan mentah, isi dengan array kosong [].',
+            '6. Untuk "catatan_mentee", pertahankan nama mentee bila disebutkan; jika tidak disebutkan gunakan "Anonim".',
+            '',
+            'DATA KONTEKS LAPORAN:',
+            '- report_id: ' . $reportId,
+            '- nama_tim: ' . $namaTim,
+            '- tanggal: ' . $tanggal,
+            '- mentor: ' . $mentor,
+            '- tema: ' . $tema,
+            '- hadir: ' . $hadirText,
+            '- izin: ' . $izinText,
+            '- absen: ' . $absenText,
+            '',
+            'FORMAT JSON WAJIB:',
+            self::AI_NOTES_START_MARKER,
+            $schemaJson,
+            self::AI_NOTES_END_MARKER,
+            '',
+            'CATATAN MENTAH (MENTEE & MENTOR):',
+            '"""',
+            $catatanMentah !== '' ? $catatanMentah : '(Belum ada catatan mentah)',
+            '"""',
+        ]);
+    }
+
+    /**
+     * Memvalidasi & mem-parse respon AI dengan guard berlapis.
+     *
+     * @return array{ok: bool, data?: array<string, mixed>, error?: string}
+     */
+    public static function parseAiNotesResponse(string $rawResponse, string $expectedReportId): array {
+        $rawResponse = trim($rawResponse);
+        if ($rawResponse === '') {
+            return ['ok' => false, 'error' => 'Respon AI masih kosong. Tempelkan hasil dari AI terlebih dahulu.'];
+        }
+        if (strlen($rawResponse) > 200000) {
+            return ['ok' => false, 'error' => 'Ukuran respon AI melebihi batas maksimal 200 KB.'];
+        }
+
+        $jsonCandidate = '';
+        $startPos = strpos($rawResponse, self::AI_NOTES_START_MARKER);
+        $endPos = strpos($rawResponse, self::AI_NOTES_END_MARKER);
+
+        if ($startPos !== false && $endPos !== false && $endPos > $startPos) {
+            $offset = $startPos + strlen(self::AI_NOTES_START_MARKER);
+            $jsonCandidate = trim(substr($rawResponse, $offset, $endPos - $offset));
+        } elseif (preg_match('/```(?:json)?\s*(\{.*\})\s*```/is', $rawResponse, $m)) {
+            $jsonCandidate = trim($m[1]);
+        } else {
+            $firstBrace = strpos($rawResponse, '{');
+            $lastBrace = strrpos($rawResponse, '}');
+            if ($firstBrace !== false && $lastBrace !== false && $lastBrace > $firstBrace) {
+                $jsonCandidate = trim(substr($rawResponse, $firstBrace, $lastBrace - $firstBrace + 1));
+            }
+        }
+
+        if ($jsonCandidate === '') {
+            return [
+                'ok' => false,
+                'error' => 'Format JSON tidak ditemukan. Pastikan respon AI mengandung blok di antara ' . self::AI_NOTES_START_MARKER . ' dan ' . self::AI_NOTES_END_MARKER . '.',
+            ];
+        }
+
+        $decoded = json_decode($jsonCandidate, true);
+        if (json_last_error() !== JSON_ERROR_NONE || !is_array($decoded)) {
+            return [
+                'ok' => false,
+                'error' => 'JSON tidak valid: ' . json_last_error_msg() . '.',
+            ];
+        }
+
+        $schemaVersion = trim((string)($decoded['schema_version'] ?? ''));
+        if ($schemaVersion !== self::AI_NOTES_SCHEMA_VERSION) {
+            return [
+                'ok' => false,
+                'error' => 'Versi skema tidak dikenali ("' . $schemaVersion . '"). Wajib "' . self::AI_NOTES_SCHEMA_VERSION . '".',
+            ];
+        }
+
+        $actualReportId = trim((string)($decoded['report_id'] ?? ''));
+        if ($actualReportId !== $expectedReportId) {
+            return [
+                'ok' => false,
+                'error' => 'ID laporan pada respon AI ("' . $actualReportId . '") tidak cocok dengan laporan ini ("' . $expectedReportId . '"). Pastikan Anda tidak menempel hasil dari laporan lain.',
+            ];
+        }
+
+        $cleanText = static function (string $value, int $maxLen): string {
+            $cleaned = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]+/u', ' ', $value);
+            if ($cleaned === null) {
+                $cleaned = $value;
+            }
+            $cleaned = trim($cleaned);
+            return mb_substr($cleaned, 0, $maxLen);
+        };
+
+        $ringkasan = is_string($decoded['ringkasan_utama'] ?? null)
+            ? $cleanText($decoded['ringkasan_utama'], 4000)
+            : '';
+        if ($ringkasan === '') {
+            return ['ok' => false, 'error' => 'Field "ringkasan_utama" wajib berupa teks non-kosong.'];
+        }
+
+        $stringListFields = ['poin_penting', 'catatan_mentor', 'tindak_lanjut', 'doa_harapan'];
+        $normalizedLists = [];
+        foreach ($stringListFields as $field) {
+            if (!array_key_exists($field, $decoded) || !is_array($decoded[$field])) {
+                return ['ok' => false, 'error' => 'Field "' . $field . '" wajib berupa array string.'];
+            }
+            $items = [];
+            foreach ($decoded[$field] as $item) {
+                if (!is_string($item)) {
+                    return ['ok' => false, 'error' => 'Semua elemen pada "' . $field . '" harus berupa teks (string).'];
+                }
+                $txt = $cleanText($item, 1000);
+                if ($txt !== '') {
+                    $items[] = $txt;
+                    if (count($items) >= 50) {
+                        break;
+                    }
+                }
+            }
+            $normalizedLists[$field] = $items;
+        }
+
+        if (!array_key_exists('catatan_mentee', $decoded) || !is_array($decoded['catatan_mentee'])) {
+            return ['ok' => false, 'error' => 'Field "catatan_mentee" wajib berupa array objek {nama, catatan}.'];
+        }
+        $normalizedMenteeNotes = [];
+        foreach ($decoded['catatan_mentee'] as $entry) {
+            if (!is_array($entry)) {
+                return ['ok' => false, 'error' => 'Setiap item pada "catatan_mentee" harus berupa objek {nama, catatan}.'];
+            }
+            $catatan = is_string($entry['catatan'] ?? null) ? $cleanText($entry['catatan'], 1000) : '';
+            if ($catatan === '') {
+                continue;
+            }
+            $nama = is_string($entry['nama'] ?? null) ? $cleanText($entry['nama'], 120) : '';
+            $normalizedMenteeNotes[] = [
+                'nama' => $nama !== '' ? $nama : 'Anonim',
+                'catatan' => $catatan,
+            ];
+            if (count($normalizedMenteeNotes) >= 100) {
+                break;
+            }
+        }
+
+        return [
+            'ok' => true,
+            'data' => [
+                'schema_version' => self::AI_NOTES_SCHEMA_VERSION,
+                'report_id' => $expectedReportId,
+                'ringkasan_utama' => $ringkasan,
+                'poin_penting' => $normalizedLists['poin_penting'],
+                'catatan_mentor' => $normalizedLists['catatan_mentor'],
+                'catatan_mentee' => $normalizedMenteeNotes,
+                'tindak_lanjut' => $normalizedLists['tindak_lanjut'],
+                'doa_harapan' => $normalizedLists['doa_harapan'],
+                'processed_at' => date('c'),
+            ],
+        ];
+    }
+
+    /**
+     * Memvalidasi & menormalisasi daftar link catatan (platform luar seperti NotebookLM, dll.).
+     * Mendukung 1 baris per link dengan format:
+     *   - https://contoh.com/...
+     *   - Label Kustom | https://contoh.com/...
+     *
+     * @param string|array $raw
+     * @return array{ok: bool, links?: array<int, array{label: string, url: string}>, error?: string}
+     */
+    public static function normalizeCatatanLinks(string|array $raw): array {
+        $lines = is_array($raw)
+            ? $raw
+            : (preg_split('/\r\n|\r|\n/', $raw) ?: []);
+
+        $knownHosts = [
+            'notebooklm.google.com' => 'NotebookLM',
+            'docs.google.com' => 'Google Docs',
+            'drive.google.com' => 'Google Drive',
+            'notion.so' => 'Notion',
+            'www.notion.so' => 'Notion',
+            'notion.site' => 'Notion',
+            'chat.openai.com' => 'ChatGPT',
+            'chatgpt.com' => 'ChatGPT',
+            'gemini.google.com' => 'Gemini',
+            'claude.ai' => 'Claude',
+        ];
+
+        $links = [];
+        $seen = [];
+
+        foreach ($lines as $idx => $lineRaw) {
+            if (is_array($lineRaw)) {
+                $label = trim((string)($lineRaw['label'] ?? ''));
+                $url = trim((string)($lineRaw['url'] ?? ''));
+                if ($url === '' && $label === '') {
+                    continue;
+                }
+            } else {
+                $line = trim((string)$lineRaw);
+                if ($line === '') {
+                    continue;
+                }
+                if (str_contains($line, '|')) {
+                    [$labelPart, $urlPart] = explode('|', $line, 2);
+                    $label = trim($labelPart);
+                    $url = trim($urlPart);
+                } else {
+                    $label = '';
+                    $url = $line;
+                }
+            }
+
+            if ($url === '' || !filter_var($url, FILTER_VALIDATE_URL)) {
+                return [
+                    'ok' => false,
+                    'error' => 'Baris ke-' . ($idx + 1) . ' bukan URL yang valid. Gunakan format https://... atau "Label | https://...".',
+                ];
+            }
+
+            $scheme = strtolower((string)(parse_url($url, PHP_URL_SCHEME) ?? ''));
+            if (!in_array($scheme, ['http', 'https'], true)) {
+                return [
+                    'ok' => false,
+                    'error' => 'Link pada baris ke-' . ($idx + 1) . ' wajib menggunakan protokol http:// atau https://.',
+                ];
+            }
+
+            $dedupKey = strtolower($url);
+            if (isset($seen[$dedupKey])) {
+                continue;
+            }
+            $seen[$dedupKey] = true;
+
+            if ($label === '') {
+                $host = strtolower((string)(parse_url($url, PHP_URL_HOST) ?? ''));
+                $label = $knownHosts[$host] ?? ($host !== '' ? preg_replace('/^www\./i', '', $host) : 'Tautan Catatan');
+            }
+            $label = mb_substr($label, 0, 120);
+
+            $links[] = [
+                'label' => $label,
+                'url' => $url,
+            ];
+
+            if (count($links) >= 20) {
+                break;
+            }
+        }
+
+        if ($links === []) {
+            return [
+                'ok' => false,
+                'error' => 'Mode Link aktif, tetapi belum ada URL valid yang dimasukkan. Isi minimal 1 link https://...',
+            ];
+        }
+
+        return [
+            'ok' => true,
+            'links' => $links,
+        ];
+    }
+
+    /**
+     * Memformat array link catatan kembali menjadi teks multi-baris untuk textarea.
+     *
+     * @param array<int, array{label?: string, url?: string}> $links
+     */
+    public static function formatCatatanLinksForTextarea(array $links): string {
+        $lines = [];
+        foreach ($links as $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            $url = trim((string)($item['url'] ?? ''));
+            if ($url === '') {
+                continue;
+            }
+            $label = trim((string)($item['label'] ?? ''));
+            $lines[] = $label !== '' ? ($label . ' | ' . $url) : $url;
+        }
+        return implode("\n", $lines);
     }
 }

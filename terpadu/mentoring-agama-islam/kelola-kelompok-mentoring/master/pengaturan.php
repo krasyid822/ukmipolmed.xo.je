@@ -298,6 +298,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $isSingle) {
         header('Location: ' . $settingsUrl . '&open_biometric=1&msg=biometric_cancelled', true, 303);
         exit;
     }
+
+    if ($action === 'save_delegates' && $tipe === 'mentor') {
+        $delegateByTeam = $_POST['delegate_by_team'] ?? [];
+        $ok = true;
+        if (is_array($delegateByTeam)) {
+            $ok = Biometric::setTeamDelegates($focusId, $delegateByTeam);
+        }
+        $isXhr = strtolower((string)($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'xmlhttprequest';
+        if ($isXhr) {
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['ok' => (bool)$ok]);
+            exit;
+        }
+        header('Location: ' . $settingsUrl . '&msg=delegates_saved', true, 303);
+        exit;
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -455,7 +471,7 @@ if ($record !== null) {
     <title><?= $isSingle ? 'Pengaturan ' . $h($focusName !== '' ? $focusName : $focusId) : 'Pengaturan Data ' . $h($cfg['label']) ?> — Kelola Data Master Mentoring</title>
     <link rel="icon" type="image/jpeg" href="../public/assets/img/favicon.jpeg">
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/style.css?v=12">
+    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/style.css?v=22">
     <style>
         .settings-head {
             display: flex;
@@ -554,6 +570,14 @@ if ($record !== null) {
             object-fit: cover;
         }
         .settings-avatar .avatar-initial { font-size: 2.4rem; }
+        [data-theme="light"] .settings-avatar {
+            background: #f1f5f9;
+            border-color: rgba(15, 23, 42, 0.14);
+            color: #334155;
+        }
+        [data-theme="light"] .settings-avatar .avatar-initial {
+            color: #1e293b;
+        }
         .settings-profile-body { flex: 1 1 280px; min-width: 0; }
         .settings-profile-body .card-title { margin-bottom: 4px; }
         .settings-profile-body .photo-fields { margin-top: 8px; }
@@ -592,11 +616,47 @@ if ($record !== null) {
             color: #e2e8f0;
             word-break: break-word;
         }
+        [data-theme="light"] .summary-item {
+            background: #f8fafc;
+            border-color: rgba(15, 23, 42, 0.14);
+        }
+        [data-theme="light"] .summary-label {
+            color: #64748b;
+        }
+        [data-theme="light"] .summary-value {
+            color: #0f172a;
+        }
         .settings-card-actions {
             display: flex;
             gap: 10px;
             flex-wrap: wrap;
             margin-top: 16px;
+        }
+        .settings-card-actions .ui-btn-group .btn-action,
+        .settings-card-actions .ui-btn-group .btn-cancel {
+            width: auto;
+            min-height: 40px;
+            padding: 8px 14px;
+            font-size: 0.88rem;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .bio-btn-on {
+            background: rgba(16, 185, 129, 0.14);
+            color: #6ee7b7;
+        }
+        .bio-btn-off {
+            background: rgba(148, 163, 184, 0.12);
+            color: #cbd5e1;
+        }
+        [data-theme="light"] .bio-btn-on {
+            background: #dcfce7;
+            color: #166534;
+        }
+        [data-theme="light"] .bio-btn-off {
+            background: #f1f5f9;
+            color: #334155;
         }
 
         /* Modal konfirmasi hapus */
@@ -653,6 +713,27 @@ if ($record !== null) {
             background: rgba(239, 68, 68, 0.08);
         }
         .modal-option input { margin-top: 3px; accent-color: #ef4444; }
+        [data-theme="light"] .modal-box {
+            background: #ffffff;
+            border-color: rgba(34, 40, 37, 0.16);
+            color: #1b2420;
+            box-shadow: 0 24px 60px rgba(20, 32, 26, 0.18);
+        }
+        [data-theme="light"] .modal-box h3 {
+            color: #b91c1c;
+        }
+        [data-theme="light"] .modal-box > p {
+            color: #52615a;
+        }
+        [data-theme="light"] .modal-option {
+            border-color: rgba(34, 40, 37, 0.16);
+            color: #1b2420;
+            background: #f8faf9;
+        }
+        [data-theme="light"] .modal-option:has(input:checked) {
+            border-color: #dc2626;
+            background: rgba(239, 68, 68, 0.08);
+        }
         .modal-option small {
             display: block;
             color: var(--text-muted);
@@ -754,36 +835,6 @@ if ($record !== null) {
             </div>
         </div>
     <?php elseif ($isSingle): ?>
-        <div class="card">
-            <div class="settings-profile">
-                <div class="settings-avatar" id="settings-photo-preview">
-                    <?php if ($fotoUrl): ?>
-                        <img src="<?= $h($fotoUrl) ?>" alt="Foto <?= $h($focusName) ?>">
-                    <?php else: ?>
-                        <span class="avatar-initial"><?= $h(strtoupper(substr($focusName !== '' ? $focusName : '?', 0, 1))) ?></span>
-                    <?php endif; ?>
-                </div>
-                <div class="settings-profile-body">
-                    <h3 class="card-title"><?= $h($cfg['photo_label']) ?></h3>
-                    <form method="post" enctype="multipart/form-data">
-            <?= AdminAuth::csrfField() ?>
-                        <input type="hidden" name="action" value="upload_photo">
-                        <input type="hidden" name="tipe" value="<?= $h($tipe) ?>">
-                        <input type="hidden" name="id" value="<?= $h($focusId) ?>">
-                        <div class="photo-fields">
-                            <input type="file" name="foto_profil" accept="image/*"
-                                   class="form-control" data-profile-photo
-                                   data-allow-clipboard="true"
-                                   <?= $tipe === 'tim' ? 'data-require-face="false" data-crop="contain"' : 'capture="user"' ?>
-                                   data-preview="settings-photo-preview" data-info="settings-photo-info">
-                            <div class="photo-hint" id="settings-photo-info"><?= $h($cfg['photo_hint']) ?></div>
-                            <button type="submit" class="submit-btn settings-save-photo">Simpan Foto</button>
-                        </div>
-                    </form>
-                </div>
-            </div>
-        </div>
-
         <?php
         $isBiometricEnrolled = $cfg['is_person'] && !empty($record['biometric']['enrolled']);
         $biometricMethod = $cfg['is_person'] ? (string)($record['biometric']['method'] ?? '') : '';
@@ -807,6 +858,33 @@ if ($record !== null) {
         ?>
         <div class="card">
             <h3 class="card-title">Ringkasan Data</h3>
+            <div class="settings-profile" style="margin-bottom: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--card-border);">
+                <div class="settings-avatar" id="settings-photo-preview">
+                    <?php if ($fotoUrl): ?>
+                        <img src="<?= $h($fotoUrl) ?>" alt="Foto <?= $h($focusName) ?>">
+                    <?php else: ?>
+                        <span class="avatar-initial"><?= $h(strtoupper(substr($focusName !== '' ? $focusName : '?', 0, 1))) ?></span>
+                    <?php endif; ?>
+                </div>
+                <div class="settings-profile-body">
+                    <div class="form-section-label" style="margin-top: 0;"><?= $h($cfg['photo_label']) ?></div>
+                    <form method="post" enctype="multipart/form-data">
+                        <?= AdminAuth::csrfField() ?>
+                        <input type="hidden" name="action" value="upload_photo">
+                        <input type="hidden" name="tipe" value="<?= $h($tipe) ?>">
+                        <input type="hidden" name="id" value="<?= $h($focusId) ?>">
+                        <div class="photo-fields">
+                            <input type="file" name="foto_profil" accept="image/*"
+                                   class="form-control" data-profile-photo
+                                   data-allow-clipboard="true"
+                                   <?= $tipe === 'tim' ? 'data-require-face="false" data-crop="contain"' : 'capture="user"' ?>
+                                   data-preview="settings-photo-preview" data-info="settings-photo-info">
+                            <div class="photo-hint" id="settings-photo-info"><?= $h($cfg['photo_hint']) ?></div>
+                            <button type="submit" class="submit-btn settings-save-photo">Simpan Foto</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
             <div class="summary-grid">
                 <?php foreach ($summaryFields as $label => $value): ?>
                     <div class="summary-item">
@@ -815,17 +893,110 @@ if ($record !== null) {
                     </div>
                 <?php endforeach; ?>
             </div>
-            <div class="settings-card-actions">
-                <a class="btn-action" href="<?= $h($basePath . $cfg['edit'] . '?id=' . urlencode($focusId)) ?>">Ubah Biodata</a>
-                <?php if ($cfg['is_person']): ?>
-                <button type="button" class="btn-action" onclick="openBiometricModal()"
-                        style="<?= $isBiometricEnrolled
-                            ? 'background:rgba(16,185,129,0.14);border-color:#065f46;color:#6ee7b7;'
-                            : 'background:rgba(148,163,184,0.12);border-color:#334155;color:#cbd5e1;' ?>">
-                    <?= $isBiometricEnrolled ? '● Biometrik Terpasang' : '○ Biometrik Belum Terpasang' ?>
-                </button>
+            <?php
+            if ($tipe === 'mentor'):
+                $teamsOfMentor = [];
+                foreach ($master['teams'] ?? [] as $t) {
+                    if ((string)($t['mentor_id'] ?? '') === $focusId) {
+                        $teamsOfMentor[] = $t;
+                    }
+                }
+                $menteesByTeam = [];
+                $allMenteesById = [];
+                $currentDelegatesByTeam = [];
+                $mentorTeamIdMap = [];
+                foreach ($teamsOfMentor as $t) {
+                    $tidKey = (string)($t['id'] ?? '');
+                    if ($tidKey !== '') {
+                        $mentorTeamIdMap[$tidKey] = true;
+                        $menteesByTeam[$tidKey] = [];
+                    }
+                }
+                foreach ($master['mentees'] ?? [] as $m) {
+                    $mId = (string)($m['id'] ?? '');
+                    if ($mId === '') continue;
+                    $mEntry = [
+                        'id' => $mId,
+                        'nama_lengkap' => (string)($m['nama_lengkap'] ?? ''),
+                        'nim' => (string)($m['nim'] ?? '-'),
+                    ];
+                    $allMenteesById[$mId] = $mEntry;
+                    $mTimId = (string)($m['tim_id'] ?? '');
+                    if ($mTimId !== '' && isset($mentorTeamIdMap[$mTimId])) {
+                        $menteesByTeam[$mTimId][] = $mEntry;
+                    }
+                    $delegatedTeams = isset($m['delegate_for_teams']) && is_array($m['delegate_for_teams'])
+                        ? $m['delegate_for_teams']
+                        : ((!empty($m['delegate_for'] ?? '') && !empty($m['tim_id'] ?? '')) ? [(string)$m['tim_id']] : []);
+                    foreach ($delegatedTeams as $dtid) {
+                        $dtid = (string)$dtid;
+                        if (isset($mentorTeamIdMap[$dtid]) && !isset($currentDelegatesByTeam[$dtid])) {
+                            $currentDelegatesByTeam[$dtid] = $mId;
+                        }
+                    }
+                }
+                foreach ($currentDelegatesByTeam as $dtid => $mId) {
+                    if (!isset($allMenteesById[$mId])) continue;
+                    $existsInTeam = false;
+                    foreach ($menteesByTeam[$dtid] as $me) {
+                        if ($me['id'] === $mId) { $existsInTeam = true; break; }
+                    }
+                    if (!$existsInTeam) {
+                        $menteesByTeam[$dtid][] = $allMenteesById[$mId];
+                    }
+                }
+            ?>
+            <form method="POST" action="<?= $h($settingsUrl) ?>" id="delegate-form" style="margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--card-border);">
+                <?= AdminAuth::csrfField() ?>
+                <input type="hidden" name="action" value="save_delegates">
+                <div class="form-section-label" style="margin-top: 0;">Mentee Perwakilan (Penginput Laporan)<span id="delegate-save-status" style="margin-left:8px;font-size:0.8rem;font-weight:600;color:var(--text-muted);text-transform:none;letter-spacing:0;"></span></div>
+                <?php if ($teamsOfMentor === []): ?>
+                    <div class="photo-hint">Mentor ini belum mengelola tim mentoring mana pun. Tambahkan atau tugaskan tim terlebih dahulu untuk mengatur mentee perwakilan.</div>
+                <?php else: ?>
+                    <div style="margin-top: 8px; overflow: visible;">
+                        <table class="attendance-table">
+                            <thead>
+                                <tr>
+                                    <th>Kelompok Mentoring</th>
+                                    <th>Mentee Perwakilan</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php foreach ($teamsOfMentor as $t): ?>
+                                    <?php
+                                    $tid = (string)($t['id'] ?? '');
+                                    $curId = $currentDelegatesByTeam[$tid] ?? '';
+                                    ?>
+                                    <tr>
+                                        <td><b><?= $h($t['nama_tim'] ?? '') ?></b></td>
+                                        <td>
+                                            <select name="delegate_by_team[<?= $h($tid) ?>]" class="form-control" data-searchable>
+                                                <option value="">-- Tidak ada perwakilan --</option>
+                                                <?php foreach (($menteesByTeam[$tid] ?? []) as $m): ?>
+                                                    <option value="<?= $h($m['id']) ?>" <?= $m['id'] === $curId ? 'selected' : '' ?>>
+                                                        <?= $h($m['nama_lengkap']) ?> (<?= $h($m['nim']) ?>)
+                                                    </option>
+                                                <?php endforeach; ?>
+                                            </select>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
                 <?php endif; ?>
-                <a class="btn-cancel" href="<?= $h($basePath) ?>#<?= $h($cfg['tab']) ?>">Kembali</a>
+            </form>
+            <?php endif; ?>
+            <div class="settings-card-actions">
+                <div class="ui-btn-group" role="group" aria-label="Aksi pengaturan">
+                    <a class="btn-action" href="<?= $h($basePath . $cfg['edit'] . '?id=' . urlencode($focusId)) ?>">Ubah Biodata</a>
+                    <?php if ($cfg['is_person']): ?>
+                    <button type="button" class="btn-action <?= $isBiometricEnrolled ? 'bio-btn-on' : 'bio-btn-off' ?>" onclick="openBiometricModal()">
+                        <?= $isBiometricEnrolled ? '● Biometrik Terpasang' : '○ Biometrik Belum Terpasang' ?>
+                    </button>
+                    <?php endif; ?>
+                    <a class="btn-cancel" href="<?= $h($basePath) ?>#<?= $h($cfg['tab']) ?>">Kembali</a>
+                </div>
             </div>
         </div>
 
@@ -1192,8 +1363,52 @@ function copyLink(btn) {
 }
 </script>
 <?php if ($isSingle): ?>
-<script src="<?= $h($appBase) ?>public/assets/js/profile-photo.js"></script>
+<script src="<?= $h($appBase) ?>public/assets/js/profile-photo.js?v=8"></script>
 <?php endif; ?>
 
+<script src="<?= $h($appBase) ?>public/assets/js/searchable-select.js?v=6"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('select[data-searchable]').forEach(function (sel) {
+        if (typeof initSearchableSelect === 'function') initSearchableSelect(sel);
+    });
+    var delegateForm = document.getElementById('delegate-form');
+    var delegateStatus = document.getElementById('delegate-save-status');
+    if (delegateForm) {
+        var saveTimer = null;
+        delegateForm.querySelectorAll('select[name^="delegate_by_team["]').forEach(function (sel) {
+            sel.addEventListener('change', function () {
+                if (delegateStatus) {
+                    delegateStatus.style.color = 'var(--text-muted)';
+                    delegateStatus.textContent = 'Menyimpan...';
+                }
+                fetch(delegateForm.getAttribute('action') || window.location.href, {
+                    method: 'POST',
+                    body: new FormData(delegateForm),
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                    credentials: 'same-origin'
+                }).then(function (r) { return r.json(); }).then(function (data) {
+                    if (delegateStatus) {
+                        if (data && data.ok) {
+                            delegateStatus.style.color = '#10b981';
+                            delegateStatus.textContent = '✓ Tersimpan';
+                        } else {
+                            delegateStatus.style.color = '#ef4444';
+                            delegateStatus.textContent = 'Gagal menyimpan';
+                        }
+                        clearTimeout(saveTimer);
+                        saveTimer = setTimeout(function () { delegateStatus.textContent = ''; }, 2200);
+                    }
+                }).catch(function () {
+                    if (delegateStatus) {
+                        delegateStatus.style.color = '#ef4444';
+                        delegateStatus.textContent = 'Gagal menyimpan';
+                    }
+                });
+            });
+        });
+    }
+});
+</script>
 </body>
 </html>

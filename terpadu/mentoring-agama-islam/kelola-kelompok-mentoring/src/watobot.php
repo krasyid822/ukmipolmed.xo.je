@@ -54,7 +54,7 @@ class Watobot {
     /**
      * Menyusun format teks pesan bot persis sesuai spesifikasi Bagian 5B
      */
-    public static function buildMessageText(array $report): string {
+    public static function buildMessageText(array $report, bool $includeBotFooter = true): string {
         $reportId = rawurlencode((string)($report['id'] ?? ''));
         $redirectorBase = trim((string)Config::get('app.worker_redirector_url', ''));
 
@@ -125,8 +125,10 @@ class Watobot {
         $msg .= "Do'a: {$doaText}\n\n";
         $msg .= "Hadir:\n{$hadirFormatted}\n\n";
         $msg .= "Izin:\n{$izinFormatted}\n\n";
-        $msg .= "Absen:\n{$absenFormatted}\n\n";
-        $msg .= "~Pesan otomatis oleh bot.";
+        $msg .= "Absen:\n{$absenFormatted}";
+        if ($includeBotFooter) {
+            $msg .= "\n\n~Pesan otomatis oleh bot.";
+        }
 
         return $msg;
     }

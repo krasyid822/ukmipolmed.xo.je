@@ -227,7 +227,7 @@ Absen:
    * **Nama Mentor tidak boleh dimasukkan** ke dalam daftar `Hadir`.
    * Jika ada peserta, gunakan penomoran berurut: `     1. Nama Peserta`.
    * Jika tidak ada peserta pada kategori tersebut (misal tidak ada yang izin atau absen), isi dengan tanda strip berindentasi 5 spasi: `     -`.
-4. **Penutup:** Selalu diakhiri dengan baris kosong diikuti teks persis `~Pesan otomatis oleh bot.`.
+4. **Penutup:** Baris kosong diikuti teks persis `~Pesan otomatis oleh bot.` **hanya** disertakan saat pesan dikirim lewat API WhatsApp (`$includeBotFooter = true`), bukan saat teks disalin ke clipboard (`$includeBotFooter = false`).
 
 ## 6. Alur Eksekusi End-to-End Saat Submit Form Laporan
 

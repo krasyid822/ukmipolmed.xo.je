@@ -10,9 +10,10 @@ if (!defined('UKMI_LOADING_OVERLAY')) {
 	$statusCheckUrl = (string) ($cfg['statusCheckUrl'] ?? '');
 	$cssHref = (string) ($cfg['cssHref'] ?? '/components/loading-overlay.css');
 	if (strpos($cssHref, '?') === false) {
-		$cssHref .= '?v=5';
+		$cssHref .= '?v=6';
 	}
 	?>
+<script>try{var _t=localStorage.getItem('ukmi-theme');if(_t==='light'||_t==='dark')document.documentElement.setAttribute('data-theme',_t);}catch(e){}</script>
 <style>
 .ukmi-loading-overlay{position:fixed;inset:0;z-index:2147483000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;background:rgba(6,9,16,0.92);color:#f6f8fb;opacity:1;visibility:visible}
 .ukmi-loading-overlay.is-hidden{opacity:0;visibility:hidden;pointer-events:none}
@@ -21,6 +22,9 @@ if (!defined('UKMI_LOADING_OVERLAY')) {
 .ukmi-loading-media img.ukmi-loading-logo{position:absolute;width:38%;height:auto;max-width:110px;max-height:110px;aspect-ratio:1/1;object-fit:contain}
 .ukmi-loading-card{width:min(360px,88vw);padding:14px 16px 16px;border-radius:14px;background:rgba(0,0,0,0.55);border:1px solid rgba(255,255,255,0.08);text-align:center;font-size:14px;font-weight:600}
 .ukmi-loading-track{position:relative;width:100%;height:8px;margin-top:10px;border-radius:999px;background:rgba(255,255,255,0.12);overflow:hidden}
+[data-theme="light"] .ukmi-loading-overlay{background:rgba(236,238,233,0.94);color:#1b2420}
+[data-theme="light"] .ukmi-loading-card{background:#ffffff;border-color:rgba(34,40,37,0.12);box-shadow:0 12px 30px rgba(34,40,37,0.08)}
+[data-theme="light"] .ukmi-loading-track{background:#e6efe9}
 </style>
 <link rel="stylesheet" href="<?= htmlspecialchars($cssHref, ENT_QUOTES, 'UTF-8') ?>">
 <div class="ukmi-loading-overlay is-visible" id="ukmi-loading-overlay" role="progressbar" aria-busy="true" aria-label="Memuat konten">

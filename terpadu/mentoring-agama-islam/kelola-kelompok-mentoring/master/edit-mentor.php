@@ -106,11 +106,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         mentoring_redirect_master_error($basePath . 'edit-mentor?id=' . urlencode($mentorId), $result);
     }
 
-    // Atur mentee perwakilan per tim (maksimal 1 per tim, boleh kosong untuk membatalkan)
-    $delegateByTeam = $_POST['delegate_by_team'] ?? [];
-    if (is_array($delegateByTeam)) {
-        Biometric::setTeamDelegates($mentorId, $delegateByTeam);
-    }
 
     header('Location: ' . $basePath . '?msg=mentor_updated#tab-mentors', true, 303);
     exit;
@@ -229,57 +224,6 @@ foreach ($master['mentees'] ?? [] as $m) {
                 </div>
             </div>
 
-            <div class="form-section-label">Mentee Perwakilan (Penginput Laporan)</div>
-            <div class="form-grid">
-                <?php if ($teamsOfMentor === []): ?>
-                    <div class="form-group col-span-2">
-                        <div class="photo-hint">
-                            Mentor ini belum mengelola tim mentoring mana pun. Tambahkan atau tugaskan tim terlebih dahulu untuk mengatur mentee perwakilan.
-                        </div>
-                    </div>
-                <?php else: ?>
-                    <?php foreach ($teamsOfMentor as $t): ?>
-                        <?php $tid = (string)($t['id'] ?? ''); ?>
-                        <input type="hidden" name="delegate_by_team[<?= $h($tid) ?>]" value="<?= $h($currentDelegatesByTeam[$tid] ?? '') ?>" data-delegate-team="<?= $h($tid) ?>">
-                    <?php endforeach; ?>
-                    <div class="form-group col-span-2">
-                        <label>Pilih Tim yang Dikelola:</label>
-                        <select id="delegate-team-select" class="form-control">
-                            <option value="">-- Pilih Tim --</option>
-                            <?php foreach ($teamsOfMentor as $t): ?>
-                                <?php
-                                $tid = (string)($t['id'] ?? '');
-                                $curId = $currentDelegatesByTeam[$tid] ?? '';
-                                $curName = '';
-                                if ($curId !== '') {
-                                    foreach ($menteesByTeam[$tid] ?? [] as $mt) {
-                                        if ($mt['id'] === $curId) {
-                                            $curName = $mt['nama_lengkap'];
-                                            break;
-                                        }
-                                    }
-                                }
-                                $statusText = $curName !== '' ? ('Perwakilan: ' . $curName) : 'Belum ada perwakilan';
-                                ?>
-                                <option value="<?= $h($tid) ?>" data-team-name="<?= $h($t['nama_tim'] ?? '') ?>">
-                                    <?= $h($t['nama_tim'] ?? '') ?> • <?= $h($statusText) ?>
-                                </option>
-                            <?php endforeach; ?>
-                        </select>
-                    </div>
-                    <div class="form-group col-span-2" id="delegate-mentee-container" style="display: none;">
-                        <label>Mentee yang diizinkan menginput laporan atas nama mentor:</label>
-                        <select id="delegate-mentee-select" class="form-control">
-                            <option value="">-- Tidak ada perwakilan --</option>
-                        </select>
-                        <div class="photo-hint">
-                            Mentee yang dipilih akan menerima link pendaftaran biometrik sekali pakai
-                            (dibuat lewat halaman Pengaturan → Atur Ulang Biometrik) untuk menyiapkan data
-                            biometrik pribadinya. Maksimal satu mentee perwakilan untuk setiap tim yang dikelola mentor.
-                        </div>
-                    </div>
-                <?php endif; ?>
-            </div>
             </div>
             <div class="master-form-col">
             <div id="detail-kuliah">

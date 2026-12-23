@@ -4,6 +4,10 @@
 
 Jalankan aplikasi di komputer lokal memakai PHP built-in server:
 
+  • Jalankan di terminal Anda:
+    # (Sekali saja jika belum) install CA lokal mkcert ke sistem & browser
+    mkcert -install
+
 ```bash
 cd /home/rasyidk/vscode/ukmipolmed.xo.je
 bash localhost.sh              # default http://127.0.0.1:8000/

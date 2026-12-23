@@ -143,7 +143,7 @@ function render_gdrive($folder, $view)
 
 $baseHost = $_SERVER['HTTP_HOST'] ?? 'ukmipolmed.my.id';
 if (PHP_SAPI === 'cli-server') {
-	$baseUrl = 'http://' . $baseHost;
+	$baseUrl = (ukmi_is_https() ? 'https://' : 'http://') . $baseHost;
 } else {
 	$baseUrl = 'https://' . preg_replace('/:\d+$/', '', (string) $baseHost);
 }
@@ -332,7 +332,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['comment_post_slug']) 
 
 $baseHost = $_SERVER['HTTP_HOST'] ?? 'ukmipolmed.my.id';
 if (PHP_SAPI === 'cli-server') {
-	$publicBase = 'http://' . $baseHost;
+	$publicBase = (ukmi_is_https() ? 'https://' : 'http://') . $baseHost;
 	$baseUrl = $publicBase;
 } else {
 	$publicHost = preg_replace('/:\d+$/', '', (string) $baseHost);
@@ -717,13 +717,7 @@ if (!headers_sent()) {
 			}
 			</script>
 
-			<?php $__assess = assessments_for_post($posts[0]['slug'] ?? ''); ?>
-			<?php foreach ($__assess as $as): ?>
-				<div style="margin-top:16px;padding:16px;border:1px solid var(--stroke);border-radius:14px;background:rgba(255,255,255,0.03);">
-					<h3 style="margin:0 0 10px;font-size:17px;"><?php echo e((string) ($as['title'] ?? 'Asesmen')); ?></h3>
-					<a class="btn primary" href="/asesmen?id=<?php echo urlencode((string) ($as['id'] ?? '')); ?>">Kerjakan asesmen</a>
-				</div>
-			<?php endforeach; ?>
+			<?php // Fitur asesmen dinonaktifkan. ?>
 
 			<?php
 			// Separate comments UI into its own card below the article
@@ -786,8 +780,8 @@ if (!headers_sent()) {
 									<input type="hidden" name="comment_csrf" value="<?php echo e($commentCsrf); ?>">
 									<input type="hidden" name="comment_post_slug" value="<?php echo htmlspecialchars($postSlug, ENT_QUOTES, 'UTF-8'); ?>">
 									<input type="hidden" name="comment_parent_id" value="<?php echo htmlspecialchars($c['id'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
-									<div style="margin-bottom:6px;"><input type="text" name="comment_name" required placeholder="Nama" style="width:100%;padding:6px;border-radius:6px;border:1px solid rgba(255,255,255,0.06);background:transparent;color:var(--text);"></div>
-									<div style="margin-bottom:6px;"><textarea name="comment_body" rows="3" data-comment-body placeholder="Balasan Anda" style="width:100%;padding:6px;border-radius:6px;border:1px solid rgba(255,255,255,0.06);background:transparent;color:var(--text);"></textarea></div>
+									<div style="margin-bottom:6px;"><input type="text" name="comment_name" class="comment-input" required placeholder="Nama"></div>
+									<div style="margin-bottom:6px;"><textarea name="comment_body" rows="3" class="comment-input" data-comment-body placeholder="Balasan Anda"></textarea></div>
 									<div><button type="submit" class="btn primary">Kirim Balasan</button></div>
 								</form>
 							</div>
@@ -814,8 +808,8 @@ if (!headers_sent()) {
 				<form method="post" data-comment-form style="margin-top:12px;">
 					<input type="hidden" name="comment_csrf" value="<?php echo e($commentCsrf); ?>">
 					<input type="hidden" name="comment_post_slug" value="<?php echo e($postSlug); ?>">
-					<div style="margin-bottom:8px;"><label>Nama</label><br><input type="text" name="comment_name" required style="width:100%;padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.06);background:transparent;color:var(--text);"></div>
-					<div style="margin-bottom:8px;"><label>Komentar</label><br><textarea name="comment_body" rows="4" data-comment-body style="width:100%;padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.06);background:transparent;color:var(--text);"></textarea></div>
+					<div style="margin-bottom:8px;"><label>Nama</label><br><input type="text" name="comment_name" class="comment-input" required placeholder="Nama Anda"></div>
+					<div style="margin-bottom:8px;"><label>Komentar</label><br><textarea name="comment_body" rows="4" class="comment-input" data-comment-body placeholder="Tulis komentar Anda..."></textarea></div>
 					<div><button type="submit" class="btn primary">Kirim Komentar</button></div>
 				</form>
 			</div>

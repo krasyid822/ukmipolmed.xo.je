@@ -29,8 +29,9 @@
 /.my-idea.txt
 terpadu/mentoring-agama-islam/kelola-kelompok-mentoring/.MY-IDEA.txt
 
-# Simulasi S3 lokal untuk localhost
+# Simulasi S3 & sertifikat TLS lokal untuk localhost
 .local-s3/
+.local-certs/
 .MY-IDEA.txt
 
 # Python cache
@@ -40,5 +41,4 @@ __pycache__/
 # Node / Playwright lokal
 node_modules/
 audit-artifacts/
-package.json
-package-lock.json
+localhost-php.log

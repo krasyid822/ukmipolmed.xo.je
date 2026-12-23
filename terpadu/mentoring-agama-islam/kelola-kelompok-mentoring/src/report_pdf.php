@@ -348,7 +348,7 @@ class ReportPdf {
             $newHeight = max(1, (int)round($height * ($maxWidth / $width)));
             $scaled = imagescale($image, $maxWidth, $newHeight, IMG_BILINEAR_FIXED);
             if ($scaled !== false) {
-                imagedestroy($image);
+                if (PHP_VERSION_ID < 80000) { imagedestroy($image); }
                 $image = $scaled;
                 $width = $maxWidth;
                 $height = $newHeight;
@@ -364,8 +364,8 @@ class ReportPdf {
         imagejpeg($canvas, null, $quality);
         $jpeg = ob_get_clean();
 
-        imagedestroy($image);
-        imagedestroy($canvas);
+        if (PHP_VERSION_ID < 80000) { imagedestroy($image); }
+        if (PHP_VERSION_ID < 80000) { imagedestroy($canvas); }
 
         if (!is_string($jpeg) || $jpeg === '') {
             return null;

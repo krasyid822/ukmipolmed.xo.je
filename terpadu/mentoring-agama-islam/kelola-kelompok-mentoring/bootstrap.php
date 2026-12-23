@@ -95,8 +95,15 @@ function mentoring_request_app_base(string $scriptSuffix): ?string
  */
 function mentoring_request_origin(): string
 {
+    $forwardedProto = strtolower(trim(explode(',', (string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? ''))[0]));
+    $cfVisitor = strtolower((string)($_SERVER['HTTP_CF_VISITOR'] ?? ''));
+    $requestScheme = strtolower((string)($_SERVER['REQUEST_SCHEME'] ?? ''));
+
     $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
-        || (($_SERVER['SERVER_PORT'] ?? '') === '443');
+        || (($_SERVER['SERVER_PORT'] ?? '') === '443')
+        || $forwardedProto === 'https'
+        || str_contains($cfVisitor, '"https"')
+        || $requestScheme === 'https';
     $scheme = $https ? 'https' : 'http';
     $host = $_SERVER['HTTP_HOST'] ?? $_SERVER['SERVER_NAME'] ?? 'localhost';
     return $scheme . '://' . $host;
@@ -188,7 +195,7 @@ if (PHP_SAPI !== 'cli' && !defined('UKMI_TERPADU_BUG_REPORT_OB')) {
         if ($pos === false) {
             return $buffer;
         }
-        $tag = '<script defer src="/components/bug-report-widget.js?v=7"></script>' . "\n";
+        $tag = '<script defer src="/components/bug-report-widget.js?v=20"></script>' . "\n";
         return substr($buffer, 0, $pos) . $tag . substr($buffer, $pos);
     });
 }

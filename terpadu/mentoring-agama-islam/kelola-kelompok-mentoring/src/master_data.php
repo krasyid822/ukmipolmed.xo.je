@@ -30,6 +30,139 @@ class MasterData {
         return Config::getSecureDir() . '/master.lock';
     }
 
+    private static function getRegistrantQueueDir(): string {
+        return Config::getSecureDir() . '/registrants_queue';
+    }
+
+    /**
+     * Baca seluruh pendaftar yang masih berada di antrean lokal (spool).
+     *
+     * @return array<string, array{record:array,path:string}>
+     */
+    private static function readQueuedRegistrants(): array {
+        $dir = self::getRegistrantQueueDir();
+        if (!is_dir($dir)) {
+            return [];
+        }
+
+        $files = @glob($dir . '/*.json');
+        if (!is_array($files) || $files === []) {
+            return [];
+        }
+
+        sort($files);
+        $items = [];
+        foreach ($files as $path) {
+            $row = JsonFile::read($path);
+            if (!is_array($row)) {
+                continue;
+            }
+            $id = (string)($row['id'] ?? '');
+            if ($id === '') {
+                continue;
+            }
+            $items[$id] = [
+                'record' => $row,
+                'path' => $path,
+            ];
+        }
+
+        return $items;
+    }
+
+    /**
+     * Gabungkan antrean pendaftar lokal ke dataset master (deduplikasi berdasarkan ID).
+     */
+    private static function overlayQueuedRegistrants(array $data): array {
+        $queued = self::readQueuedRegistrants();
+        if ($queued === []) {
+            return $data;
+        }
+
+        $existingIds = [];
+        foreach ($data['registrants'] ?? [] as $row) {
+            if (is_array($row) && !empty($row['id'])) {
+                $existingIds[(string)$row['id']] = true;
+            }
+        }
+
+        if (!isset($data['registrants']) || !is_array($data['registrants'])) {
+            $data['registrants'] = [];
+        }
+
+        foreach ($queued as $id => $item) {
+            if (!isset($existingIds[$id])) {
+                $data['registrants'][] = $item['record'];
+                $existingIds[$id] = true;
+            }
+        }
+
+        return $data;
+    }
+
+    /**
+     * Simpan satu pendaftar ke antrean lokal (per-file) tanpa menahan master.lock.
+     *
+     * @return array{ok:bool,error:?string,queued:bool}
+     */
+    public static function enqueueRegistrant(array $record): array {
+        $id = (string)($record['id'] ?? '');
+        $safeId = preg_replace('/[^A-Za-z0-9_-]/', '', $id);
+        if ($safeId === '' || $safeId !== $id) {
+            return ['ok' => false, 'error' => 'ID pendaftar tidak valid.', 'queued' => false];
+        }
+
+        $dir = self::getRegistrantQueueDir();
+        if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
+            return ['ok' => false, 'error' => 'Direktori antrean pendaftar tidak dapat dibuat.', 'queued' => false];
+        }
+
+        $path = $dir . '/' . $safeId . '.json';
+        if (!JsonFile::writeAtomic($path, $record, false)) {
+            return ['ok' => false, 'error' => 'Gagal menyimpan data pendaftaran ke antrean.', 'queued' => false];
+        }
+
+        self::clearCache();
+        return ['ok' => true, 'error' => null, 'queued' => true];
+    }
+
+    /**
+     * Gabungkan seluruh antrean pendaftar lokal ke MasterData dalam satu transaksi.
+     *
+     * @return array{ok:bool,flushed:int,skipped?:bool,error:?string}
+     */
+    public static function flushRegistrantQueue(bool $blocking = false): array {
+        $queued = self::readQueuedRegistrants();
+        if ($queued === []) {
+            return ['ok' => true, 'flushed' => 0];
+        }
+
+        if (!$blocking) {
+            $lockFile = self::getLockFile();
+            $dir = dirname($lockFile);
+            if (!is_dir($dir)) {
+                @mkdir($dir, 0755, true);
+            }
+            $fh = @fopen($lockFile, 'c+');
+            if ($fh !== false) {
+                $acquired = @flock($fh, LOCK_EX | LOCK_NB);
+                if (!$acquired) {
+                    @fclose($fh);
+                    return ['ok' => true, 'flushed' => 0, 'skipped' => true];
+                }
+                @flock($fh, LOCK_UN);
+                @fclose($fh);
+            }
+        }
+
+        $res = self::transaction(static fn(array $m): array => $m, 'flush-pendaftar-queue');
+        return [
+            'ok' => (bool)$res['ok'],
+            'flushed' => !empty($res['ok']) ? count($queued) : 0,
+            'error' => $res['error'] ?? null,
+        ];
+    }
+
     /**
      * Muat data master untuk kebutuhan baca/tampilan. Bila pemuatan gagal,
      * kembalikan dataset kosong dan catat ke log. JANGAN dipakai sebagai
@@ -62,7 +195,7 @@ class MasterData {
         }
 
         if ($pointer === null) {
-            $data = MasterSchema::emptyDataset();
+            $data = self::overlayQueuedRegistrants(MasterSchema::emptyDataset());
             $snapshot = [
                 'ok' => true,
                 'reason' => '',
@@ -162,7 +295,7 @@ class MasterData {
             }
         }
 
-        $data = MasterSchema::normalize($decrypted);
+        $data = self::overlayQueuedRegistrants(MasterSchema::normalize($decrypted));
         $revision = isset($pointer['revision']) ? (string)$pointer['revision'] : MasterSchema::fingerprint($data);
 
         $snapshot = [
@@ -193,6 +326,7 @@ class MasterData {
     public static function transaction(callable $fn, string $source = 'transaction'): array {
         try {
             return JsonFile::withLock(self::getLockFile(), static function () use ($fn, $source): array {
+                $queuedBefore = self::readQueuedRegistrants();
                 $snapshot = self::loadSnapshot(true);
                 if (!$snapshot['ok']) {
                     throw new MasterDataException(
@@ -215,6 +349,13 @@ class MasterData {
                     'source' => $source,
                     'previous_data' => $snapshot['data'],
                 ]);
+
+                foreach ($queuedBefore as $item) {
+                    if (!empty($item['path']) && is_file($item['path'])) {
+                        @unlink($item['path']);
+                    }
+                }
+                self::clearCache();
 
                 return ['ok' => true, 'error' => null, 'error_key' => null, 'context' => []];
             });
@@ -694,6 +835,8 @@ class MasterData {
                 'nama_tim' => (string)($t['nama_tim'] ?? ''),
                 'level' => (string)($t['level'] ?? ''),
                 'mentor_nama' => $mentorsById[$mentorId] ?? 'Belum ditentukan',
+                'catatan_mode' => ((string)($t['catatan_mode'] ?? 'teks') === 'link') ? 'link' : 'teks',
+                'catatan_links' => is_array($t['catatan_links'] ?? null) ? array_values($t['catatan_links']) : [],
                 'mentees' => $menteesByTeam[$teamId] ?? [],
             ];
         }
@@ -702,7 +845,38 @@ class MasterData {
     }
 
     /**
-     * Proyeksi aman biodata mentor aktif untuk Showcase Form Pendaftaran Publik.
+     * Simpan pengaturan persisten mode catatan (teks / link) pada level tim.
+     * Saat mode "link" aktif, link otomatis dipakai di laporan berikutnya hingga dimatikan.
+     */
+    public static function updateTeamCatatanSettings(string $teamId, string $mode, array $links): bool {
+        $teamId = trim($teamId);
+        if ($teamId === '') {
+            return false;
+        }
+        $normalizedMode = ($mode === 'link') ? 'link' : 'teks';
+        $normalizedLinks = $normalizedMode === 'link' ? array_values($links) : [];
+
+        $result = self::transaction(static function (array $master) use ($teamId, $normalizedMode, $normalizedLinks): ?array {
+            $changed = false;
+            foreach ($master['teams'] ?? [] as $idx => $team) {
+                if ((string)($team['id'] ?? '') !== $teamId) {
+                    continue;
+                }
+                if (($team['catatan_mode'] ?? 'teks') !== $normalizedMode || ($team['catatan_links'] ?? []) !== $normalizedLinks) {
+                    $master['teams'][$idx]['catatan_mode'] = $normalizedMode;
+                    $master['teams'][$idx]['catatan_links'] = $normalizedLinks;
+                    $changed = true;
+                }
+                break;
+            }
+            return $changed ? $master : null;
+        }, 'team_catatan_settings');
+
+        return (bool)($result['ok'] ?? false);
+    }
+
+    /**
+     * Proyeksi aman biodata mentor untuk Showcase Form Pendaftaran Publik.
      * Tidak menyertakan data sensitif (nomor WA, NIM mentah, alamat, tanggal lahir).
      */
     public static function getMentorsForShowcase(): array {
@@ -720,7 +894,7 @@ class MasterData {
 
         $result = [];
         foreach ($data['mentors'] ?? [] as $m) {
-            if (!is_array($m) || ($m['status'] ?? 'Aktif') === 'Tidak Aktif') {
+            if (!is_array($m)) {
                 continue;
             }
             $id = (string)($m['id'] ?? '');

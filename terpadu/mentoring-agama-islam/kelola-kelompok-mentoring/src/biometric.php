@@ -1027,6 +1027,32 @@ class Biometric {
     /**
      * Set/clear mentee delegate per tim yang dikelola oleh mentor (maksimal 1 per tim).
      *
+    /**
+     * Daftar ID tim yang secara eksplisit diwakili oleh mentee ini.
+     *
+     * @return list<string>
+     */
+    private static function menteeDelegatedTeamIds(array $mentee): array {
+        if (isset($mentee['delegate_for_teams']) && is_array($mentee['delegate_for_teams'])) {
+            $out = [];
+            foreach ($mentee['delegate_for_teams'] as $tid) {
+                $t = trim((string)$tid);
+                if ($t !== '') {
+                    $out[$t] = true;
+                }
+            }
+            return array_keys($out);
+        }
+        // Kompatibilitas data lama: delegate_for tunggal + tim_id asal mentee.
+        if (!empty($mentee['delegate_for']) && !empty($mentee['tim_id'])) {
+            return [(string)$mentee['tim_id']];
+        }
+        return [];
+    }
+
+    /**
+     * Tetapkan mentee perwakilan per tim. Satu mentee boleh mewakili banyak tim.
+     *
      * @param array<string, string> $teamDelegates Map [tim_id => mentee_id]
      */
     public static function setTeamDelegates(string $mentorId, array $teamDelegates): bool {
@@ -1054,26 +1080,29 @@ class Biometric {
 
                 $menteeId = trim((string)$menteeId);
 
-                // Hapus delegate lama pada tim ini
+                // Lepaskan $teamId dari mentee mana pun yang sebelumnya mewakili tim ini
                 foreach ($master['mentees'] ?? [] as $i => $m) {
-                    if (
-                        (string)($m['mentor_id'] ?? '') === $mentorId
-                        && (string)($m['tim_id'] ?? '') === $teamId
-                        && !empty($m['delegate_for'] ?? '')
-                    ) {
-                        unset($master['mentees'][$i]['delegate_for']);
+                    $delegated = self::menteeDelegatedTeamIds($m);
+                    if (in_array($teamId, $delegated, true)) {
+                        $remaining = array_values(array_filter($delegated, static fn(string $id): bool => $id !== $teamId));
+                        if ($remaining === []) {
+                            unset($master['mentees'][$i]['delegate_for_teams'], $master['mentees'][$i]['delegate_for']);
+                        } else {
+                            $master['mentees'][$i]['delegate_for_teams'] = $remaining;
+                        }
                         $changed = true;
                     }
                 }
 
-                // Tetapkan maksimal 1 delegate baru pada tim ini
+                // Tetapkan mentee perwakilan baru untuk $teamId (boleh dari tim mana pun / mewakili banyak tim)
                 if ($menteeId !== '') {
                     foreach ($master['mentees'] ?? [] as $i => $m) {
-                        if (
-                            (string)($m['id'] ?? '') === $menteeId
-                            && (string)($m['mentor_id'] ?? '') === $mentorId
-                            && (string)($m['tim_id'] ?? '') === $teamId
-                        ) {
+                        if ((string)($m['id'] ?? '') === $menteeId) {
+                            $delegated = self::menteeDelegatedTeamIds($m);
+                            if (!in_array($teamId, $delegated, true)) {
+                                $delegated[] = $teamId;
+                            }
+                            $master['mentees'][$i]['delegate_for_teams'] = array_values(array_unique($delegated));
                             $master['mentees'][$i]['delegate_for'] = $mentorId;
                             $changed = true;
                             break;
@@ -1141,8 +1170,10 @@ class Biometric {
             }
             if ($mentor !== null) {
                 foreach ($master['mentees'] ?? [] as $me) {
-                    if (!empty($me['delegate_for']) && self::isSamePerson($mentor, $me) && !empty($me['tim_id'])) {
-                        $allowed[] = (string)$me['tim_id'];
+                    if (self::isSamePerson($mentor, $me)) {
+                        foreach (self::menteeDelegatedTeamIds($me) as $dTid) {
+                            $allowed[] = $dTid;
+                        }
                     }
                 }
             }
@@ -1155,8 +1186,9 @@ class Biometric {
                 }
             }
             if ($mentee !== null) {
-                if (!empty($mentee['tim_id'])) {
-                    $allowed[] = (string)$mentee['tim_id'];
+                // Hanya izinkan tim yang secara eksplisit diwakili mentee (bukan otomatis tim asalnya).
+                foreach (self::menteeDelegatedTeamIds($mentee) as $dTid) {
+                    $allowed[] = $dTid;
                 }
                 foreach ($master['mentors'] ?? [] as $m) {
                     if (self::isSamePerson($m, $mentee)) {

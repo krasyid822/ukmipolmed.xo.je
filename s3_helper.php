@@ -439,7 +439,7 @@ function s3_optimize_image($bin, $mime)
         imagealphablending($dst, false);
         imagesavealpha($dst, true);
         imagecopyresampled($dst, $im, 0, 0, 0, 0, $nw, $nh, $w, $h);
-        imagedestroy($im);
+        if (PHP_VERSION_ID < 80000) { imagedestroy($im); }
         $im = $dst;
     }
     ob_start();
@@ -452,7 +452,7 @@ function s3_optimize_image($bin, $mime)
         $out = ob_get_clean();
         $newMime = 'image/jpeg';
     }
-    imagedestroy($im);
+    if (PHP_VERSION_ID < 80000) { imagedestroy($im); }
     if (!is_string($out) || $out === '') return [$bin, $mime];
     // pakai hasil optimasi hanya jika lebih kecil
     if (strlen($out) >= strlen($bin)) return [$bin, $mime];

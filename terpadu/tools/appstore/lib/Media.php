@@ -27,7 +27,7 @@ class Media {
         $origW = imagesx($src);
         $origH = imagesy($src);
         if ($origW <= 0 || $origH <= 0) {
-            imagedestroy($src);
+            if (PHP_VERSION_ID < 80000) { imagedestroy($src); }
             return null;
         }
 
@@ -41,7 +41,7 @@ class Media {
         $transparent = imagecolorallocatealpha($dst, 0, 0, 0, 127);
         imagefilledrectangle($dst, 0, 0, $newW, $newH, $transparent);
         imagecopyresampled($dst, $src, 0, 0, 0, 0, $newW, $newH, $origW, $origH);
-        imagedestroy($src);
+        if (PHP_VERSION_ID < 80000) { imagedestroy($src); }
 
         $data = null;
         $mime = '';
@@ -69,7 +69,7 @@ class Media {
             }
         }
 
-        imagedestroy($dst);
+        if (PHP_VERSION_ID < 80000) { imagedestroy($dst); }
 
         if ($data === null) {
             return null;

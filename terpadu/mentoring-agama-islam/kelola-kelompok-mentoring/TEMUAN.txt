@@ -19,6 +19,10 @@ Berikut hasil Code Review Putaran 3 (STRIDE & Kualitas Kode) pada kondisi kode s
   
   1. [RENDAH-SEDANG] Audit Log Admin: Belum ada file log audit terstruktur untuk aksi kritikal (restore, rollback, hapus data, ubah API key Watobot, reset biometrik).
   2. [RENDAH] clear-cache.php: Masih ada di repository (dibatasi 127.0.0.1/::1 dengan kunci hardcoded) — pastikan tidak ikut di-deploy ke server produksi.
-  3. [RENDAH] ultah.php: Endpoint publik menampilkan nama, tim, dan usia yang berulang tahun hari itu; opsional bila ingin menyembunyikan usia di tampilan publik. 
+  3. [RENDAH] ultah.php: Endpoint publik menampilkan nama, tim, dan usia yang berulang tahun hari itu; opsional bila ingin menyembunyikan usia di tampilan publik.
+  4. [SEDANG - CHECKLIST AUDIT MEDIA] Kompresi Video Client-Side (MKV / Codec Tidak Didukung MediaRecorder): Pada beberapa peramban, kontainer `.mkv` atau codec tertentu dapat terbaca metadatanya namun menghasilkan 0 byte saat direkam lewat `canvas.captureStream()` + `MediaRecorder`. Pastikan pada setiap audit/uji regresi:
+     - Tombol batal (`✕`) dengan Modal UI konfirmasi tetap berfungsi tanpa tertimpa `innerHTML` per frame.
+     - Video `.mkv` (atau codec khusus) berukuran `<= 15 MB` tetap dapat diunggah dengan status jelas bila peramban gagal mengompresi.
+     - Video `> 15 MB` yang gagal dikompresi menampilkan pesan penolakan yang jelas untuk konversi ke MP4/WebM.
   
   Secara keseluruhan, seluruh temuan Kritis, Tinggi, dan Sedang dari putaran review sebelumnya sudah tertangani dengan bersih.
