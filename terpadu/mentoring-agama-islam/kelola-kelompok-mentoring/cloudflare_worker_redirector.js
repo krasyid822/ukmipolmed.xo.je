@@ -403,8 +403,9 @@ export default {
             });
         }
 
-        // Route gambar dokumentasi: ?img=<reportId>
-        const imgId = url.searchParams.get("img") || "";
+        // Route gambar dokumentasi: ?img=<reportId> atau /img/<reportId>.jpg
+        const imgPathMatch = url.pathname.match(/^\/img\/([A-Za-z0-9_-]+)\.(jpg|jpeg|webp)$/i);
+        const imgId = imgPathMatch ? imgPathMatch[1] : (url.searchParams.get("img") || "");
         if (imgId !== "") {
             if (!/^[A-Za-z0-9_-]+$/.test(imgId)) {
                 return new Response("ID Gambar tidak valid", { status: 400 });
@@ -601,14 +602,15 @@ export default {
 
         const viewBase = String(env.VIEW_BASE || DEFAULTS.VIEW_BASE);
         const userAgent = request.headers.get("User-Agent") || "";
-        const isBot = /WhatsApp|TelegramBot|facebookexternalhit|Twitterbot|LinkedInBot|Slackbot|Discordbot/i.test(userAgent);
+        const isBot = /WhatsApp|TelegramBot|facebookexternalhit|Facebot|Meta-ExternalAgent|Twitterbot|LinkedInBot|Slackbot|Discordbot/i.test(userAgent);
 
         if (!isBot) {
             return Response.redirect(`${viewBase}?id=${encodeURIComponent(reportId)}`, 302);
         }
 
         return withEdgeCache(request, ctx, 300, 120, async () => {
-            const imageUrl = `${url.origin}/?img=${encodeURIComponent(reportId)}`;
+            const imageUrl = `${url.origin}/img/${encodeURIComponent(reportId)}.jpg`;
+            const canonicalUrl = `${url.origin}/?id=${encodeURIComponent(reportId)}`;
             const fallbackTitle = "Laporan Mentoring Agama Islam";
             const fallbackDescription = "Dokumentasi dan laporan kegiatan mentoring UKMI Polmed";
 
@@ -631,7 +633,7 @@ export default {
             }
 
             return new Response(
-                generateHtml(reportId, viewBase, title, description, imageUrl),
+                generateHtml(reportId, viewBase, title, description, imageUrl, canonicalUrl),
                 {
                     headers: {
                         "Content-Type": "text/html; charset=utf-8",
@@ -779,8 +781,9 @@ function toHex(buffer) {
         .join("");
 }
 
-function generateHtml(id, viewBase, title, description, imageUrl) {
+function generateHtml(id, viewBase, title, description, imageUrl, canonicalUrl) {
     const targetUrl = `${viewBase}?id=${encodeURIComponent(id)}`;
+    const ogUrl = canonicalUrl || targetUrl;
     return `<!DOCTYPE html>
 <html lang="id">
 <head>
@@ -791,9 +794,11 @@ function generateHtml(id, viewBase, title, description, imageUrl) {
     <meta property="og:title" content="${escapeHtml(title)}">
     <meta property="og:description" content="${escapeHtml(description)}">
     <meta property="og:image" content="${escapeHtml(imageUrl)}">
-    <meta property="og:url" content="${escapeHtml(targetUrl)}">
+    <meta property="og:image:secure_url" content="${escapeHtml(imageUrl)}">
+    <meta property="og:image:type" content="image/jpeg">
+    <meta property="og:url" content="${escapeHtml(ogUrl)}">
     <meta name="twitter:card" content="summary_large_image">
-    <meta http-equiv="refresh" content="0; url=${escapeHtml(targetUrl)}">
+    <meta name="twitter:image" content="${escapeHtml(imageUrl)}">
 </head>
 <body>
     <p>Mengalihkan ke laporan: <a href="${escapeHtml(targetUrl)}">${escapeHtml(title)}</a></p>
