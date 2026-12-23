@@ -530,7 +530,7 @@ function seo_corrector_get_free_models_cached(int $ttl = 86400): array
             CURLOPT_TIMEOUT => 12,
         ]);
         $resp = (string) curl_exec($ch);
-        curl_close($ch);
+        if (PHP_VERSION_ID < 80000) { curl_close($ch); }
     } else {
         $ctx = stream_context_create(['http' => ['timeout' => 12, 'ignore_errors' => true]]);
         $resp = (string) @file_get_contents('https://openrouter.ai/api/v1/models', false, $ctx);
@@ -605,7 +605,7 @@ function seo_corrector_call_openrouter(string $apiKey, string $model, string $pr
         ]);
         $respBody = (string) curl_exec($ch);
         $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
+        if (PHP_VERSION_ID < 80000) { curl_close($ch); }
     } else {
         $ctx = stream_context_create([
             'http' => [

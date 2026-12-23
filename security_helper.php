@@ -389,6 +389,6 @@ if (!function_exists('ukmi_audit_notify')) {
 			CURLOPT_TIMEOUT => 3,
 		]);
 		@curl_exec($ch);
-		@curl_close($ch);
+		if (PHP_VERSION_ID < 80000) { curl_close($ch); }
 	}
 }

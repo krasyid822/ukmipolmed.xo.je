@@ -197,7 +197,7 @@ function s3_get_object($key)
     ]);
     $body = curl_exec($ch);
     $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
+    if (PHP_VERSION_ID < 80000) { curl_close($ch); }
     return ['code' => $code, 'body' => is_string($body) ? $body : null];
 }
 
@@ -268,7 +268,7 @@ function s3_delete_object($key)
     ]);
     curl_exec($ch);
     $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
+    if (PHP_VERSION_ID < 80000) { curl_close($ch); }
     $ok = ($code >= 200 && $code < 300) || $code === 404;
     if ($ok && strpos((string) $key, s3_prefix() . 'uploads/') === 0) {
         s3_uploads_cache_invalidate();
@@ -410,7 +410,7 @@ function s3_put_binary($bin, $key, $mime = 'application/octet-stream', &$debug =
     $resp = curl_exec($ch);
     $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
     $curlErr = curl_error($ch);
-    curl_close($ch);
+    if (PHP_VERSION_ID < 80000) { curl_close($ch); }
     $debug = ['code' => $code, 'body' => is_string($resp) ? substr($resp, 0, 300) : '', 'err' => $curlErr];
     if ($code >= 200 && $code < 300) {
         s3_usage_add(strlen($bin), 1, (string) $key);
@@ -624,7 +624,7 @@ function s3_list_objects($prefix = null)
         ]);
         $body = curl_exec($ch);
         $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
+        if (PHP_VERSION_ID < 80000) { curl_close($ch); }
         if ($code !== 200 || !is_string($body)) {
             return ['ok' => false, 'error' => 'http_' . $code, 'objects' => $objects];
         }

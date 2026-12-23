@@ -1,12 +1,7 @@
 <?php
 if (!defined('UKMI_ADMIN_BOOTSTRAP')) {
-	http_response_code(404);
-	$errorPage = dirname(__DIR__) . '/error.php';
-	if (is_file($errorPage)) {
-		$_GET['code'] = '404';
-		require $errorPage;
-	}
-	exit;
+	require_once dirname(__DIR__) . '/security_helper.php';
+	ukmi_respond_error(404, false);
 }
 
 // Kegagalan bootstrap harus tetap menghasilkan halaman yang terbaca, termasuk

@@ -19,10 +19,9 @@ $loggedIn = !empty($_SESSION['admin_logged_in'])
 	&& (($_SESSION['role'] ?? '') === 'admin');
 
 if (!$loggedIn) {
-	http_response_code(403);
-	$_GET['code'] = 'Halaman ini hanya untuk admin yang sudah login (403)';
-	require __DIR__ . '/error.php';
-	exit;
+	ukmi_respond_error(403, false, [
+		'message' => 'Halaman ini hanya untuk admin yang sudah login (403)',
+	]);
 }
 
 phpinfo();

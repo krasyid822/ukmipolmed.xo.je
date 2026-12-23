@@ -242,7 +242,7 @@ function fetchDocsBiSummary(): ?array
 			]);
 			$res = @curl_exec($ch);
 			$code = (int) @curl_getinfo($ch, CURLINFO_HTTP_CODE);
-			@curl_close($ch);
+			if (PHP_VERSION_ID < 80000) { curl_close($ch); }
 			if (is_string($res) && $res !== '' && $code >= 200 && $code < 300) {
 				$raw = $res;
 			}

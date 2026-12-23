@@ -209,7 +209,7 @@ $ghRequest = static function (string $method, string $url, string $token, ?array
     curl_setopt_array($ch, $opts);
     $resp = curl_exec($ch);
     $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
+    if (PHP_VERSION_ID < 80000) { curl_close($ch); }
     return [$code, is_string($resp) ? json_decode($resp, true) : null];
 };
 
@@ -312,7 +312,7 @@ if (isset($data['screenshots']) && is_array($data['screenshots']) && count($data
         ]);
         $putResp = curl_exec($chPut);
         $putCode = (int)curl_getinfo($chPut, CURLINFO_HTTP_CODE);
-        curl_close($chPut);
+        if (PHP_VERSION_ID < 80000) { curl_close($chPut); }
 
         $putData = is_string($putResp) ? json_decode($putResp, true) : null;
         $downloadUrl = is_array($putData) ? (string)($putData['content']['download_url'] ?? '') : '';
@@ -416,7 +416,7 @@ curl_setopt_array($ch, [
 
 $response = curl_exec($ch);
 $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-curl_close($ch);
+if (PHP_VERSION_ID < 80000) { curl_close($ch); }
 
 if ($httpCode === 201 && is_string($response)) {
     $resData = json_decode($response, true);

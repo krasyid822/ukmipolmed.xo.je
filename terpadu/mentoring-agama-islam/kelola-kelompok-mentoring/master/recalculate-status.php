@@ -25,7 +25,7 @@ use Mentoring\ReportRepository;
 $isCli = (PHP_SAPI === 'cli');
 
 if (!$isCli) {
-    AdminAuth::requireLogin();
+    AdminAuth::guard();
     if ($_SERVER['REQUEST_METHOD'] === 'POST' && !AdminAuth::verifyCsrfToken()) {
         ukmi_respond_error(403, false, [
             'headline' => 'Token CSRF Tidak Valid',

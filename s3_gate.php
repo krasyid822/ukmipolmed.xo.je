@@ -27,7 +27,7 @@ curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20, C
 $resp = curl_exec($ch);
 $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
 $gerr = curl_error($ch);
-curl_close($ch);
+if (PHP_VERSION_ID < 80000) { curl_close($ch); }
 
 $sg = s3_get_object(s3_prefix() . 'assets/_gate.txt');
 $storageOk = (($dbg['code'] ?? 0) >= 200 && ($dbg['code'] ?? 0) < 300 && ($sg['code'] ?? 0) === 200 && ($sg['body'] ?? null) === $body);

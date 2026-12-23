@@ -260,7 +260,7 @@
 					if (body.value.trim() === '' && hidden.value === '' && embedInput.value.trim() === '') {
 						ev.preventDefault();
 						const msg = 'Tulis komentar, pilih stiker, atau tempel embed HTML terlebih dahulu.';
-						if (window.uiAlert) window.uiAlert(msg); else alert(msg);
+						if (window.UkmiModal && typeof window.UkmiModal.alert === 'function') window.UkmiModal.alert(msg); else if (window.uiAlert) window.uiAlert(msg);
 						body.focus();
 					}
 				});

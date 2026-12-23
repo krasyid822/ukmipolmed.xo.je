@@ -209,8 +209,8 @@ $posterBrightness = static function (string $bin): float {
             $sum += (($c >> 16) & 255) * 0.299 + (($c >> 8) & 255) * 0.587 + ($c & 255) * 0.114;
         }
     }
-    imagedestroy($im);
-    imagedestroy($tiny);
+    if (PHP_VERSION_ID < 80000) { imagedestroy($im); }
+    if (PHP_VERSION_ID < 80000) { imagedestroy($tiny); }
     return $sum / 256;
 };
 
@@ -239,7 +239,7 @@ $posterToAvif = static function (string $jpg): string {
     ob_start();
     $ok = @imageavif($im, null, 50, 6);
     $out = (string)ob_get_clean();
-    imagedestroy($im);
+    if (PHP_VERSION_ID < 80000) { imagedestroy($im); }
     return $ok ? $out : '';
 };
 $mediaType = 'image';

@@ -278,7 +278,7 @@ function appstore_fetch_github_release(string $repoInput): array
         ]);
         $resp = curl_exec($ch);
         $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
+        if (PHP_VERSION_ID < 80000) { curl_close($ch); }
         if (is_string($resp)) {
             $raw = $resp;
         }

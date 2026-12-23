@@ -381,7 +381,7 @@ class Watobot {
         $res = curl_exec($ch);
         $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $err = curl_error($ch);
-        curl_close($ch);
+        if (PHP_VERSION_ID < 80000) { curl_close($ch); }
 
         $apiInvalid = self::detectApiInvalid($httpCode, $res);
         $httpOk = ($httpCode >= 200 && $httpCode < 300);

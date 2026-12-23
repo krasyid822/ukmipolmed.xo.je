@@ -275,7 +275,7 @@ function storage_tg_put(string $key, string $bin, string $mime = 'application/oc
     $resp = curl_exec($ch);
     $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
     $err = curl_error($ch);
-    curl_close($ch);
+    if (PHP_VERSION_ID < 80000) { curl_close($ch); }
 
     if ($tmpFile !== null) {
         @unlink($tmpFile);
@@ -362,7 +362,7 @@ function storage_tg_get(string $fileId, &$debug = null): ?string
     $resp = curl_exec($ch);
     $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
     $err = curl_error($ch);
-    curl_close($ch);
+    if (PHP_VERSION_ID < 80000) { curl_close($ch); }
 
     $json = is_string($resp) ? json_decode($resp, true) : null;
     $filePath = $json['result']['file_path'] ?? '';
@@ -394,7 +394,7 @@ function storage_tg_get(string $fileId, &$debug = null): ?string
     $bin = curl_exec($ch2);
     $code2 = (int) curl_getinfo($ch2, CURLINFO_HTTP_CODE);
     $err2 = curl_error($ch2);
-    curl_close($ch2);
+    if (PHP_VERSION_ID < 80000) { curl_close($ch2); }
 
     if (!is_string($bin) || $code2 < 200 || $code2 >= 300) {
         $debug = ['error' => 'telegram_download_failed', 'code' => $code2, 'curl_error' => $err2];
@@ -438,7 +438,7 @@ function storage_tg_delete(int $messageId): bool
         CURLOPT_CONNECTTIMEOUT => 5,
     ]);
     $resp = curl_exec($ch);
-    curl_close($ch);
+    if (PHP_VERSION_ID < 80000) { curl_close($ch); }
     $json = is_string($resp) ? json_decode($resp, true) : null;
     return is_array($json) && !empty($json['ok']);
 }
@@ -485,7 +485,7 @@ function storage_worker_kv_push(string $normKey, string $bin, string $mime, &$de
     $resp = curl_exec($ch);
     $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
     $err = curl_error($ch);
-    curl_close($ch);
+    if (PHP_VERSION_ID < 80000) { curl_close($ch); }
     if ($resp === false || $code < 200 || $code >= 300) {
         $debug = ['error' => 'worker_kv_http_error', 'code' => $code, 'curl_error' => $err, 'body' => is_string($resp) ? substr($resp, 0, 300) : ''];
         return false;
@@ -546,7 +546,7 @@ function storage_gdrive_call(string $action, array $payload, &$debug = null): ?a
     $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
     $redir = (string) curl_getinfo($ch, CURLINFO_REDIRECT_URL);
     $err = curl_error($ch);
-    curl_close($ch);
+    if (PHP_VERSION_ID < 80000) { curl_close($ch); }
 
     // Tangani redirect 301/302/303 GAS secara manual (aman di hosting dengan open_basedir)
     $hops = 0;
@@ -563,7 +563,7 @@ function storage_gdrive_call(string $action, array $payload, &$debug = null): ?a
         $code = (int) curl_getinfo($chR, CURLINFO_HTTP_CODE);
         $redir = (string) curl_getinfo($chR, CURLINFO_REDIRECT_URL);
         $err = curl_error($chR);
-        curl_close($chR);
+        if (PHP_VERSION_ID < 80000) { curl_close($chR); }
     }
 
     if (!is_string($resp) || $resp === '') {
