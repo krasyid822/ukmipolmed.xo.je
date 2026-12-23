@@ -2510,6 +2510,26 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
                         <span style="font-size: 0.78rem; font-weight: 700;"><?= count($examWeeks) ?></span>
                     <?php endif; ?>
                 </a>
+                <?php
+                if ($isSuperAdmin) {
+                    $missingVideoPosterCount = 0;
+                    foreach (\Mentoring\Storage::getPointers('laporan') as $ptr) {
+                        if (!is_array($ptr) || empty($ptr['id'])) continue;
+                        $dPath = trim((string)($ptr['dokumentasi_path'] ?? ''));
+                        if ($dPath === '') continue;
+                        $dExt = strtolower(pathinfo($dPath, PATHINFO_EXTENSION));
+                        $isVid = in_array($dExt, ['mp4', 'webm'], true) || (($ptr['dokumentasi_type'] ?? '') === 'video');
+                        if ($isVid && trim((string)($ptr['dokumentasi_poster_path'] ?? '')) === '') {
+                            $missingVideoPosterCount++;
+                        }
+                    }
+                    if ($missingVideoPosterCount > 0):
+                ?>
+                <a href="<?= htmlspecialchars($appBase . 'regenerate-poster', ENT_QUOTES) ?>" class="btn-cancel">Buat Thumbnail Video (<?= $missingVideoPosterCount ?>)</a>
+                <?php
+                    endif;
+                }
+                ?>
                 <a href="<?= htmlspecialchars($rekapUrl, ENT_QUOTES) ?>" class="btn-action">Lihat Rekap</a>
             </div>
         </div>

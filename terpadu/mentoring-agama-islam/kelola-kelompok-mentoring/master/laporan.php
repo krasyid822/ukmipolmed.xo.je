@@ -815,6 +815,9 @@ $attendanceRate = ReportRepository::attendanceRate(
                     <div class="laporan-photo">
                         <?php if ($mediaType === 'video'): ?>
                             <video src="<?= $h($dokUrl) ?>" <?= $dokPosterUrl !== '' ? 'poster="' . $h($dokPosterUrl) . '"' : '' ?> controls playsinline preload="metadata" style="width:100%;max-height:420px;display:block;"></video>
+                            <?php if ($dokPosterUrl === '' && \Mentoring\AdminAuth::isSuperAdmin()): ?>
+                                <div style="margin-top:8px;font-size:.85rem;">Thumbnail video belum ada. <a href="<?= $h(mentoring_base_path(dirname(__DIR__)) . 'regenerate-poster') ?>" style="color:#38bdf8;text-decoration:underline;">Buat Thumbnail Video</a></div>
+                            <?php endif; ?>
                         <?php elseif ($mediaType !== 'image'): ?>
                             <div class="laporan-photo-empty">
                                 Dokumentasi berupa berkas non-gambar. <a href="<?= $h($dokUrl) ?>" target="_blank" rel="noopener" style="color: #38bdf8; text-decoration: underline;">Buka / Unduh Dokumentasi</a>

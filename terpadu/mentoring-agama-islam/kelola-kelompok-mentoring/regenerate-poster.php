@@ -3,8 +3,10 @@
  * regenerate-poster.php — Buat ulang thumbnail (poster) video lama.
  *
  * Khusus Admin penuh. Browser mengambil frame terang dari tiap video
- * (lewat endpoint media), lalu server mengompres ke JPEG (cadangan OG)
- * dan AVIF (thumbnail web), menyimpannya ke storage, dan memperbarui pointer.
+ * (lewat endpoint media) dan mengompresnya langsung di browser menjadi
+ * dua format: AVIF/WebP (thumbnail web) dan JPEG (cadangan bot WhatsApp/OG).
+ * Server hanya memvalidasi dan menyimpannya ke storage serta memperbarui
+ * pointer (tanpa pemrosesan GD di server).
  */
 
 declare(strict_types=1);
@@ -13,7 +15,6 @@ require_once __DIR__ . '/bootstrap.php';
 
 use Mentoring\AdminAuth;
 use Mentoring\Config;
-use Mentoring\ImageProcessor;
 use Mentoring\S3Client;
 use Mentoring\Storage;
 
@@ -57,41 +58,53 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     $pointer = $id !== '' ? Storage::findPointer('laporan', $id) : null;
     if ($pointer === null || !$isVideoPointer($pointer)) $fail(404, 'Laporan video tidak ditemukan.');
 
-    $b64 = (string)($_POST['poster'] ?? '');
-    if (!preg_match('/^data:image\/[a-zA-Z0-9+.-]+;base64,(.+)$/', $b64, $m)) $fail(422, 'Poster tidak valid.');
-    $raw = base64_decode($m[1], true);
-    if ($raw === false || $raw === '' || strlen($raw) > 4 * 1024 * 1024) $fail(422, 'Poster rusak atau terlalu besar.');
+    $extMap = ['image/avif' => 'avif', 'image/webp' => 'webp', 'image/jpeg' => 'jpg'];
+    $decodePoster = static function (string $b64, array $allowedMimes) use ($extMap): ?array {
+        $alt = implode('|', array_map(static fn(string $m): string => preg_quote($m, '/'), $allowedMimes));
+        if (!preg_match('/^data:(' . $alt . ');base64,(.+)$/', $b64, $m)) {
+            return null;
+        }
+        $mime = $m[1];
+        $raw = base64_decode($m[2], true);
+        if ($raw === false || $raw === '' || strlen($raw) > 2 * 1024 * 1024) {
+            return null;
+        }
+        $validMagic = match ($mime) {
+            'image/jpeg' => str_starts_with($raw, "\xFF\xD8\xFF"),
+            'image/webp' => strlen($raw) >= 12 && substr($raw, 0, 4) === 'RIFF' && substr($raw, 8, 4) === 'WEBP',
+            'image/avif' => strlen($raw) >= 12 && substr($raw, 4, 4) === 'ftyp',
+            default => false,
+        };
+        if (!$validMagic) {
+            return null;
+        }
+        return ['mime' => $mime, 'ext' => $extMap[$mime], 'raw' => $raw];
+    };
 
-    $src = @imagecreatefromstring($raw);
-    if (!$src) $fail(422, 'Gagal memproses poster.');
-    $sw = imagesx($src);
-    $sh = imagesy($src);
-    if ($sw > 1280) {
-        $scaled = imagescale($src, 1280);
-        if ($scaled) { imagedestroy($src); $src = $scaled; }
-    }
-    ob_start();
-    imagejpeg($src, null, 78);
-    $jpg = (string)ob_get_clean();
-    if ($jpg === '') $fail(500, 'Kompresi poster gagal.');
+    $jpg = $decodePoster((string)($_POST['poster_jpg'] ?? ''), ['image/jpeg']);
+    if ($jpg === null) $fail(422, 'Format poster JPEG tidak valid, rusak, atau terlalu besar.');
 
-    $avif = '';
-    if (function_exists('imageavif')) {
-        $av = imagesx($src) > 960 ? imagescale($src, 960) : $src;
-        ob_start();
-        $ok = @imageavif($av, null, 45, 9);
-        $out = (string)ob_get_clean();
-        if ($ok) $avif = $out;
+    $rawPrimary = (string)($_POST['poster'] ?? '');
+    $primary = null;
+    if ($rawPrimary !== '') {
+        $primary = $decodePoster($rawPrimary, ['image/avif', 'image/webp']);
+        if ($primary === null) $fail(422, 'Format poster modern tidak valid, rusak, atau terlalu besar.');
     }
-    imagedestroy($src);
 
     $s3 = new S3Client();
     $jpgPath = $dokFolder . $id . '.jpg';
-    if (!$s3->putObject($jpgPath, $jpg, 'image/jpeg', false)) $fail(500, 'Gagal menyimpan JPEG.');
+    if (!$s3->putObject($jpgPath, $jpg['raw'], 'image/jpeg', false)) {
+        $fail(500, 'Gagal menyimpan poster JPEG.');
+    }
     $posterPath = $jpgPath;
-    if ($avif !== '') {
-        $avifPath = $dokFolder . $id . '.avif';
-        if ($s3->putObject($avifPath, $avif, 'image/avif', false)) $posterPath = $avifPath;
+    $format = 'jpg';
+    if ($primary !== null) {
+        $modernPath = $dokFolder . $id . '.' . $primary['ext'];
+        if (!$s3->putObject($modernPath, $primary['raw'], $primary['mime'], false)) {
+            $fail(500, 'Gagal menyimpan poster ' . strtoupper($primary['ext']) . '.');
+        }
+        $posterPath = $modernPath;
+        $format = $primary['ext'];
     }
 
     $saved = Storage::savePointer('laporan', [
@@ -101,7 +114,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     ]);
     if (!$saved) $fail(500, 'Gagal memperbarui pointer.');
 
-    echo json_encode(['ok' => true, 'poster' => $posterPath, 'format' => $posterPath === ($dokFolder . $id . '.avif') ? 'avif' : 'jpg']);
+    echo json_encode(['ok' => true, 'poster' => $posterPath, 'format' => $format]);
     exit;
 }
 
@@ -109,13 +122,15 @@ $videos = [];
 foreach (Storage::getPointers('laporan') as $p) {
     if (!is_array($p) || empty($p['id']) || !$isVideoPointer($p)) continue;
     $poster = trim((string)($p['dokumentasi_poster_path'] ?? ''));
+    $posterExt = strtolower(pathinfo($poster, PATHINFO_EXTENSION));
     $videos[] = [
         'id' => (string)$p['id'],
         'nama_tim' => (string)($p['nama_tim'] ?? ''),
         'tanggal' => (string)($p['tanggal'] ?? ''),
         'src' => $appBase . 'media?key=' . rawurlencode((string)$p['dokumentasi_path']),
         'poster' => $poster,
-        'is_avif' => strtolower(pathinfo($poster, PATHINFO_EXTENSION)) === 'avif',
+        'ext' => strtoupper($posterExt),
+        'is_modern' => in_array($posterExt, ['avif', 'webp'], true),
     ];
 }
 $csrf = AdminAuth::csrfToken();
@@ -158,8 +173,8 @@ button:disabled{opacity:.5;cursor:default;}
             <tr data-id="<?= $h($v['id']) ?>" data-src="<?= $h($v['src']) ?>">
                 <td><?= $h($v['nama_tim']) ?></td>
                 <td><?= $h($v['tanggal']) ?></td>
-                <td><?= $v['poster'] === '' ? 'Belum ada' : ($v['is_avif'] ? 'AVIF' : 'JPEG') ?></td>
-                <td class="st"><?= $v['is_avif'] ? 'Lewati (sudah AVIF)' : 'Menunggu' ?></td>
+                <td><?= $v['poster'] === '' ? 'Belum ada' : $h($v['ext']) ?></td>
+                <td class="st"><?= $v['is_modern'] ? 'Lewati (sudah ' . $h($v['ext']) . ')' : 'Menunggu' ?></td>
             </tr>
         <?php endforeach; ?>
         </tbody>
@@ -172,6 +187,25 @@ button:disabled{opacity:.5;cursor:default;}
     var csrf = <?= json_encode($csrf) ?>;
     var btn = document.getElementById('btnRun');
 
+    function encodeCanvas(cv) {
+        var jpg = cv.toDataURL('image/jpeg', 0.8);
+        var primary = '';
+        try {
+            var avif = cv.toDataURL('image/avif', 0.55);
+            if (avif && avif.indexOf('data:image/avif;') === 0) {
+                primary = avif;
+            } else {
+                var webp = cv.toDataURL('image/webp', 0.78);
+                if (webp && webp.indexOf('data:image/webp;') === 0) primary = webp;
+            }
+        } catch (e) {
+            try {
+                var webpFallback = cv.toDataURL('image/webp', 0.78);
+                if (webpFallback && webpFallback.indexOf('data:image/webp;') === 0) primary = webpFallback;
+            } catch (e2) {}
+        }
+        return { primary: primary, jpg: jpg };
+    }
     function brightness(canvas) {
         var t = document.createElement('canvas');
         t.width = 32; t.height = 32;
@@ -198,11 +232,11 @@ button:disabled{opacity:.5;cursor:default;}
             await once(v, 'loadedmetadata', 15000);
             if (!v.duration || !isFinite(v.duration)) throw new Error('Metadata video gagal dibaca');
             var w = v.videoWidth || 640, h = v.videoHeight || 360;
-            if (w > 1280) { h = Math.round(h * 1280 / w); w = 1280; }
+            if (w > 960) { h = Math.round(h * 960 / w); w = 960; }
             var cv = document.createElement('canvas');
             cv.width = w; cv.height = h;
             var ctx = cv.getContext('2d', { willReadFrequently: true });
-            var best = -1, bestUrl = '';
+            var best = -1, bestRes = null;
             var fr = [0.1, 0.25, 0.4, 0.55, 0.7, 0.85];
             for (var i = 0; i < fr.length; i++) {
                 var seek = once(v, 'seeked', 3000);
@@ -216,10 +250,10 @@ button:disabled{opacity:.5;cursor:default;}
                 v.pause();
                 ctx.drawImage(v, 0, 0, w, h);
                 var b = brightness(cv);
-                if (b > best) { best = b; bestUrl = cv.toDataURL('image/jpeg', 0.8); }
+                if (b > best) { best = b; bestRes = encodeCanvas(cv); }
                 if (b >= 25) break;
             }
-            return bestUrl;
+            return bestRes;
         } finally {
             v.remove();
         }
@@ -233,11 +267,12 @@ button:disabled{opacity:.5;cursor:default;}
             if (st.textContent.indexOf('Lewati') === 0 || st.textContent.indexOf('Selesai') === 0) continue;
             st.textContent = 'Memproses...';
             try {
-                var poster = await grab(tr.dataset.src);
+                var res = await grab(tr.dataset.src);
                 var fd = new FormData();
                 fd.append('id', tr.dataset.id);
                 fd.append('_csrf', csrf);
-                fd.append('poster', poster);
+                if (res.primary) fd.append('poster', res.primary);
+                fd.append('poster_jpg', res.jpg);
                 var resp = await fetch(endpoint, { method: 'POST', body: fd, credentials: 'same-origin' });
                 var txt = await resp.text();
                 var data;
