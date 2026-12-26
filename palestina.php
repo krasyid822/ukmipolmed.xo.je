@@ -19,12 +19,74 @@ function palestina_clean_text(string $html, int $maxLen = 0): string
 }
 
 /**
+ * Daftar item cadangan ketika API/RSS eksternal gagal dijangkau.
+ */
+function palestina_fallback_items(): array
+{
+	$nowIso = gmdate('c');
+	$nowTs = time();
+	return [
+		[
+			'title' => 'Liputan Langsung Konflik Israel–Palestina',
+			'excerpt' => 'Akses langsung pembaruan berita terkini, analisis lapangan, dan laporan mendalam dari Al Jazeera.',
+			'url' => 'https://www.aljazeera.com/tag/israel-palestine-conflict/',
+			'source' => 'Al Jazeera',
+			'published_at' => $nowIso,
+			'timestamp' => $nowTs,
+		],
+		[
+			'title' => 'Situasi Terkini Gaza & Tepi Barat',
+			'excerpt' => 'Berita independen dan investigasi seputar perkembangan serangan Israel terbaru.',
+			'url' => 'https://www.middleeasteye.net/topics/israel-war-gaza',
+			'source' => 'Middle East Eye',
+			'published_at' => $nowIso,
+			'timestamp' => $nowTs,
+		],
+		[
+			'title' => 'Laporan Jurnalisme Independen Palestina',
+			'excerpt' => 'Publikasi daring dari jurnalis Palestina dan Israel mengenai hak asasi manusia dan situasi lapangan.',
+			'url' => 'https://www.972mag.com/',
+			'source' => '+972 Magazine',
+			'published_at' => $nowIso,
+			'timestamp' => $nowTs,
+		],
+		[
+			'title' => 'Pembaruan Harian dari Al-Quds, Gaza & Tepi Barat',
+			'excerpt' => 'Jaringan berita lapangan Quds News Network untuk memantau perkembangan terbaru.',
+			'url' => 'https://qudsnen.co/',
+			'source' => 'Quds News Network',
+			'published_at' => $nowIso,
+			'timestamp' => $nowTs,
+		],
+		[
+			'title' => 'Data Kemanusiaan PBB (OCHA oPt)',
+			'excerpt' => 'Laporan resmi situasi kemanusiaan dan kebutuhan darurat warga sipil di wilayah Palestina.',
+			'url' => 'https://www.ochaopt.org/',
+			'source' => 'OCHA oPt',
+			'published_at' => $nowIso,
+			'timestamp' => $nowTs,
+		],
+		[
+			'title' => 'Gerakan Boikot Internasional (BDS Movement)',
+			'excerpt' => 'Panduan resmi boikot, divestasi, dan sanksi internasional untuk solidaritas Palestina.',
+			'url' => 'https://bdsmovement.net/',
+			'source' => 'BDS Movement',
+			'published_at' => $nowIso,
+			'timestamp' => $nowTs,
+		],
+	];
+}
+
+/**
  * Terjemahkan judul & ringkasan item berita secara paralel.
  * Provider utama: clients5.google.com, fallback: api.mymemory.translated.net.
  */
-function palestina_translate_items(array $items, string $targetLang): array
+function palestina_translate_items(array $items, string $targetLang, float $deadlineTs = 0.0): array
 {
-	if (empty($items) || !preg_match('/^[a-z]{2}$/', $targetLang) || !function_exists('curl_multi_init')) {
+	if (empty($items) || !preg_match('/^[a-z]{2}$/', $targetLang) || !function_exists('curl_init') || !function_exists('curl_multi_init')) {
+		return ['items' => $items, 'translated' => false];
+	}
+	if ($deadlineTs > 0 && microtime(true) >= $deadlineTs) {
 		return ['items' => $items, 'translated' => false];
 	}
 
@@ -61,11 +123,14 @@ function palestina_translate_items(array $items, string $targetLang): array
 			. '&q='
 			. rawurlencode($joined);
 		$ch = curl_init($url);
+		if ($ch === false) {
+			continue;
+		}
 		curl_setopt_array($ch, [
 			CURLOPT_RETURNTRANSFER => true,
 			CURLOPT_FOLLOWLOCATION => true,
-			CURLOPT_CONNECTTIMEOUT => 4,
-			CURLOPT_TIMEOUT => 6,
+			CURLOPT_CONNECTTIMEOUT => 2,
+			CURLOPT_TIMEOUT => 4,
 			CURLOPT_SSL_VERIFYPEER => true,
 			CURLOPT_USERAGENT => $ua,
 		]);
@@ -121,7 +186,7 @@ function palestina_translate_items(array $items, string $targetLang): array
 	curl_multi_close($mh);
 
 	// Putaran 2 (fallback): MyMemory API untuk item yang gagal di putaran 1
-	if (!empty($failed)) {
+	if (!empty($failed) && ($deadlineTs <= 0 || microtime(true) < $deadlineTs)) {
 		$mh2 = curl_multi_init();
 		$requests2 = [];
 		foreach ($failed as $i => $p) {
@@ -132,11 +197,14 @@ function palestina_translate_items(array $items, string $targetLang): array
 			$pair = ($p['src_lang'] !== '' && $p['src_lang'] !== $targetLang ? $p['src_lang'] : 'en') . '|' . $targetLang;
 			$url = 'https://api.mymemory.translated.net/get?q=' . rawurlencode($joined) . '&langpair=' . rawurlencode($pair);
 			$ch = curl_init($url);
+			if ($ch === false) {
+				continue;
+			}
 			curl_setopt_array($ch, [
 				CURLOPT_RETURNTRANSFER => true,
 				CURLOPT_FOLLOWLOCATION => true,
-				CURLOPT_CONNECTTIMEOUT => 4,
-				CURLOPT_TIMEOUT => 6,
+				CURLOPT_CONNECTTIMEOUT => 2,
+				CURLOPT_TIMEOUT => 4,
 				CURLOPT_SSL_VERIFYPEER => true,
 				CURLOPT_USERAGENT => $ua,
 			]);
@@ -197,30 +265,39 @@ if (isset($_GET['api']) && $_GET['api'] === 'feed') {
 	header('Content-Type: application/json; charset=utf-8');
 	header('Cache-Control: public, max-age=300');
 
+	$apiStart = microtime(true);
 	$targetLang = strtolower(trim((string) ($_GET['lang'] ?? '')));
 	if (!preg_match('/^[a-z]{2}$/', $targetLang)) {
 		$targetLang = '';
 	}
 
-	$cacheFile = rtrim(sys_get_temp_dir(), '/\\')
-		. '/ukmi_palestina_feed_cache_'
-		. ($targetLang !== '' ? $targetLang : 'raw')
-		. '.json';
-	$cacheTtl = 600;
-	$forceRefresh = !empty($_GET['refresh']);
+	try {
+		$cacheDir = __DIR__ . '/seo-cache';
+		if (!is_dir($cacheDir)) {
+			@mkdir($cacheDir, 0755, true);
+		}
+		if (!is_dir($cacheDir) || !is_writable($cacheDir)) {
+			$cacheDir = rtrim(sys_get_temp_dir(), '/\\');
+		}
+		$cacheFile = rtrim($cacheDir, '/\\')
+			. '/ukmi_palestina_feed_cache_'
+			. ($targetLang !== '' ? $targetLang : 'raw')
+			. '.json';
+		$cacheTtl = 600;
+		$forceRefresh = !empty($_GET['refresh']);
 
-	if (!$forceRefresh && is_readable($cacheFile)) {
-		$age = time() - (int) @filemtime($cacheFile);
-		if ($age >= 0 && $age < $cacheTtl) {
-			$cachedRaw = @file_get_contents($cacheFile);
-			$cachedJson = is_string($cachedRaw) ? json_decode($cachedRaw, true) : null;
-			if (is_array($cachedJson) && !empty($cachedJson['items'])) {
-				$cachedJson['cached'] = true;
-				echo json_encode($cachedJson, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-				exit;
+		if (!$forceRefresh && is_readable($cacheFile)) {
+			$age = time() - (int) @filemtime($cacheFile);
+			if ($age >= 0 && $age < $cacheTtl) {
+				$cachedRaw = @file_get_contents($cacheFile);
+				$cachedJson = is_string($cachedRaw) ? json_decode($cachedRaw, true) : null;
+				if (is_array($cachedJson) && !empty($cachedJson['items'])) {
+					$cachedJson['cached'] = true;
+					echo json_encode($cachedJson, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+					exit;
+				}
 			}
 		}
-	}
 
 	$sources = [
 		[
@@ -300,17 +377,20 @@ if (isset($_GET['api']) && $_GET['api'] === 'feed') {
 	$items = [];
 	$activeSources = [];
 
-	if (function_exists('curl_multi_init')) {
+	if (function_exists('curl_init') && function_exists('curl_multi_init')) {
 		$mh = curl_multi_init();
 		$handles = [];
 		foreach ($sources as $idx => $src) {
 			$ch = curl_init($src['url']);
+			if ($ch === false) {
+				continue;
+			}
 			curl_setopt_array($ch, [
 				CURLOPT_RETURNTRANSFER => true,
 				CURLOPT_FOLLOWLOCATION => true,
 				CURLOPT_MAXREDIRS => 3,
-				CURLOPT_CONNECTTIMEOUT => 5,
-				CURLOPT_TIMEOUT => 8,
+				CURLOPT_CONNECTTIMEOUT => 3,
+				CURLOPT_TIMEOUT => 5,
 				CURLOPT_SSL_VERIFYPEER => true,
 				CURLOPT_USERAGENT => 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
 				CURLOPT_HTTPHEADER => ['Accept: application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8'],
@@ -340,10 +420,13 @@ if (isset($_GET['api']) && $_GET['api'] === 'feed') {
 			$sourceCount = 0;
 
 			if ($src['type'] === 'rss' && function_exists('simplexml_load_string')) {
-				$prevUseErrors = libxml_use_internal_errors(true);
+				$hasLibxml = function_exists('libxml_use_internal_errors');
+				$prevUseErrors = $hasLibxml ? libxml_use_internal_errors(true) : false;
 				$xml = @simplexml_load_string($body, 'SimpleXMLElement', LIBXML_NOCDATA);
-				libxml_clear_errors();
-				libxml_use_internal_errors($prevUseErrors);
+				if ($hasLibxml) {
+					libxml_clear_errors();
+					libxml_use_internal_errors($prevUseErrors);
+				}
 
 				if ($xml !== false && isset($xml->channel->item)) {
 					$matched = 0;
@@ -403,7 +486,7 @@ if (isset($_GET['api']) && $_GET['api'] === 'feed') {
 
 	$wasTranslated = false;
 	if (!empty($deduped) && $targetLang !== '') {
-		$trResult = palestina_translate_items($deduped, $targetLang);
+		$trResult = palestina_translate_items($deduped, $targetLang, $apiStart + 10.0);
 		$deduped = $trResult['items'];
 		$wasTranslated = !empty($trResult['translated']);
 	}
@@ -411,58 +494,7 @@ if (isset($_GET['api']) && $_GET['api'] === 'feed') {
 	$isFallback = false;
 	if (empty($deduped)) {
 		$isFallback = true;
-		$nowIso = gmdate('c');
-		$nowTs = time();
-		$deduped = [
-			[
-				'title' => 'Liputan Langsung Konflik Israel–Palestina',
-				'excerpt' => 'Akses langsung pembaruan berita terkini, analisis lapangan, dan laporan mendalam dari Al Jazeera.',
-				'url' => 'https://www.aljazeera.com/tag/israel-palestine-conflict/',
-				'source' => 'Al Jazeera',
-				'published_at' => $nowIso,
-				'timestamp' => $nowTs,
-			],
-			[
-				'title' => 'Situasi Terkini Gaza & Tepi Barat',
-				'excerpt' => 'Berita independen dan investigasi seputar perkembangan serangan Israel terbaru.',
-				'url' => 'https://www.middleeasteye.net/topics/israel-war-gaza',
-				'source' => 'Middle East Eye',
-				'published_at' => $nowIso,
-				'timestamp' => $nowTs,
-			],
-			[
-				'title' => 'Laporan Jurnalisme Independen Palestina',
-				'excerpt' => 'Publikasi daring dari jurnalis Palestina dan Israel mengenai hak asasi manusia dan situasi lapangan.',
-				'url' => 'https://www.972mag.com/',
-				'source' => '+972 Magazine',
-				'published_at' => $nowIso,
-				'timestamp' => $nowTs,
-			],
-			[
-				'title' => 'Pembaruan Harian dari Al-Quds, Gaza & Tepi Barat',
-				'excerpt' => 'Jaringan berita lapangan Quds News Network untuk memantau perkembangan terbaru.',
-				'url' => 'https://qudsnen.co/',
-				'source' => 'Quds News Network',
-				'published_at' => $nowIso,
-				'timestamp' => $nowTs,
-			],
-			[
-				'title' => 'Data Kemanusiaan PBB (OCHA oPt)',
-				'excerpt' => 'Laporan resmi situasi kemanusiaan dan kebutuhan darurat warga sipil di wilayah Palestina.',
-				'url' => 'https://www.ochaopt.org/',
-				'source' => 'OCHA oPt',
-				'published_at' => $nowIso,
-				'timestamp' => $nowTs,
-			],
-			[
-				'title' => 'Gerakan Boikot Internasional (BDS Movement)',
-				'excerpt' => 'Panduan resmi boikot, divestasi, dan sanksi internasional untuk solidaritas Palestina.',
-				'url' => 'https://bdsmovement.net/',
-				'source' => 'BDS Movement',
-				'published_at' => $nowIso,
-				'timestamp' => $nowTs,
-			],
-		];
+		$deduped = palestina_fallback_items();
 	}
 
 	$payload = [
@@ -484,6 +516,23 @@ if (isset($_GET['api']) && $_GET['api'] === 'feed') {
 
 	echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 	exit;
+	} catch (\Throwable $e) {
+		$fallbackItems = palestina_fallback_items();
+		$payload = [
+			'ok' => true,
+			'fetched_at' => gmdate('c'),
+			'cached' => false,
+			'fallback' => true,
+			'lang' => $targetLang,
+			'translated' => false,
+			'sources_count' => 0,
+			'sources' => [],
+			'count' => count($fallbackItems),
+			'items' => $fallbackItems,
+		];
+		echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+		exit;
+	}
 }
 
 $host = preg_replace('/:\d+$/', '', (string) ($_SERVER['HTTP_HOST'] ?? 'ukmipolmed.my.id'));
@@ -1275,6 +1324,7 @@ $journalists = [
 			}
 		} catch (_) {}
 		let currentItems = [];
+		let isLoading = false;
 
 		const escapeHtml = (str) => String(str || '').replace(/[&<>"']/g, (ch) => ({
 			'&': '&amp;',
@@ -1341,6 +1391,9 @@ $journalists = [
 		};
 
 		const loadFeed = async (forceRefresh = false) => {
+			if (isLoading) return;
+			isLoading = true;
+			if (refreshBtn) refreshBtn.disabled = true;
 			statusEl.innerHTML = '<span class="live-dot" aria-hidden="true"></span><span>Memuat berita dari API portal...</span>';
 			try {
 				const baseEndpoint = `/palestina?api=feed&lang=${encodeURIComponent(browserLang)}`;
@@ -1361,6 +1414,9 @@ $journalists = [
 			} catch (_) {
 				statusEl.innerHTML = '<span class="live-dot" aria-hidden="true"></span><span>Gagal terhubung ke API portal berita</span>';
 				grid.innerHTML = '<div class="bento-card bento-wide tone-red"><p class="bento-excerpt">Tidak dapat memuat feed saat ini. Silakan klik "Muat Ulang API" atau akses daftar portal berita di bawah.</p></div>';
+			} finally {
+				isLoading = false;
+				if (refreshBtn) refreshBtn.disabled = false;
 			}
 		};
 
