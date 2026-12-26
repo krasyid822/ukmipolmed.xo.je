@@ -60,7 +60,7 @@
 
       var desc = document.createElement("span");
       desc.className = "search-result-desc";
-      desc.textContent = item.description || item.category || "";
+      desc.textContent = (query ? (item._snippet || "") : "") || item.description || item.category || "";
 
       link.appendChild(title);
       link.appendChild(desc);
@@ -71,6 +71,26 @@
     activeIndex = 0;
   }
 
+  function extractSnippet(content, tokens) {
+    if (!content || !tokens || !tokens.length) return "";
+    var lower = content.toLowerCase();
+    var matchIdx = -1;
+    for (var i = 0; i < tokens.length; i++) {
+      var idx = lower.indexOf(tokens[i]);
+      if (idx !== -1) {
+        matchIdx = idx;
+        break;
+      }
+    }
+    if (matchIdx === -1) return "";
+    var start = Math.max(0, matchIdx - 50);
+    var end = Math.min(content.length, matchIdx + 90);
+    var snippet = content.slice(start, end).trim();
+    if (start > 0) snippet = "..." + snippet;
+    if (end < content.length) snippet = snippet + "...";
+    return snippet;
+  }
+
   function performSearch(query) {
     var q = (query || "").trim().toLowerCase();
     loadIndex().then(function (data) {
@@ -78,11 +98,42 @@
         renderResults(data, "");
         return;
       }
-      var filtered = data.filter(function (item) {
-        var haystack = ((item.title || "") + " " + (item.description || "") + " " + (item.category || "") + " " + (item.content || "")).toLowerCase();
-        return haystack.indexOf(q) !== -1;
+      var tokens = q.split(/\s+/).filter(Boolean);
+      var ranked = [];
+      for (var i = 0; i < data.length; i++) {
+        var item = data[i];
+        var title = (item.title || "").toLowerCase();
+        var desc = (item.description || "").toLowerCase();
+        var category = (item.category || "").toLowerCase();
+        var content = (item.content || "").toLowerCase();
+        var haystack = title + " " + desc + " " + category + " " + content;
+
+        var allMatch = true;
+        var score = 0;
+        for (var t = 0; t < tokens.length; t++) {
+          var tok = tokens[t];
+          if (haystack.indexOf(tok) === -1) {
+            allMatch = false;
+            break;
+          }
+          if (title.indexOf(tok) !== -1) score += 10;
+          if (desc.indexOf(tok) !== -1 || category.indexOf(tok) !== -1) score += 5;
+          if (content.indexOf(tok) !== -1) score += 2;
+        }
+        if (!allMatch) continue;
+        if (title.indexOf(q) !== -1) score += 20;
+
+        var matchedContent = content.indexOf(tokens[0]) !== -1 || tokens.some(function (tok) { return content.indexOf(tok) !== -1; });
+        var resultItem = Object.assign({}, item, {
+          _score: score,
+          _snippet: matchedContent ? extractSnippet(item.content || "", tokens) : ""
+        });
+        ranked.push(resultItem);
+      }
+      ranked.sort(function (a, b) {
+        return b._score - a._score;
       });
-      renderResults(filtered, query);
+      renderResults(ranked, query);
     });
   }
 

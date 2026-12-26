@@ -31,7 +31,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq lftp php-cli php-curl
 
-      - name: Download storage state & config from FTP
+      - name: Download storage config, read-only main index & mirror state from FTP
         env:
           FTP_HOST: ${{ secrets.FTP_HOST || 'ftpupload.net' }}
           FTP_USER: ${{ secrets.FTP_USER }}
@@ -42,6 +42,7 @@ jobs:
             echo "ERROR: Secret FTP_USER dan FTP_PASS wajib disetel di GitHub Repository Secrets."
             exit 1
           fi
+          # Wajib: storage_index.json hanya diunduh READ-ONLY, TIDAK PERNAH diunggah balik.
           lftp -u "$FTP_USER","$FTP_PASS" "$FTP_HOST" <<EOF
           set ssl:verify-certificate no
           set net:timeout 20
@@ -52,47 +53,219 @@ jobs:
           get storage_mirror_queue.json -o storage_mirror_queue.json
           bye
           EOF
+          # File state & index khusus mirror boleh belum ada pada run pertama
+          lftp -u "$FTP_USER","$FTP_PASS" "$FTP_HOST" <<EOF || true
+          set ssl:verify-certificate no
+          set net:timeout 20
+          set net:max-retries 2
+          cd $FTP_ROOT
+          get storage_mirror_index.json -o storage_mirror_index.json
+          get storage_mirror_index.json.bak -o storage_mirror_index.json.bak
+          get storage_mirror_state.json -o storage_mirror_state.json
+          bye
+          EOF
 
-      - name: Run mirror sync batches
-        id: sync
+      - name: Check previous mirror-sync state
+        id: state
         run: |
-          MAX_BATCHES="${{ github.event.inputs.max_batches || '10' }}"
-          TOTAL_SYNCED=0
-          for i in $(seq 1 "$MAX_BATCHES"); do
-            echo "=== Batch $i / $MAX_BATCHES ==="
-            OUT=$(php scripts/mirror_sync.php || true)
-            echo "$OUT"
-            SYNCED=$(echo "$OUT" | php -r '$d = json_decode(stream_get_contents(STDIN), true); echo (int)($d["synced"] ?? 0);')
-            PROCESSED=$(echo "$OUT" | php -r '$d = json_decode(stream_get_contents(STDIN), true); echo (int)($d["processed"] ?? 0);')
-            REMAINING=$(echo "$OUT" | php -r '$d = json_decode(stream_get_contents(STDIN), true); echo (int)($d["remaining"] ?? 0);')
-            TOTAL_SYNCED=$((TOTAL_SYNCED + SYNCED))
-            if [ "$PROCESSED" -le 0 ] || [ "$REMAINING" -le 0 ]; then
-              echo "Antrean selesai atau kosong."
-              break
-            fi
-            sleep 2
-          done
-          echo "total_synced=$TOTAL_SYNCED" >> "$GITHUB_OUTPUT"
-          echo "Total synced: $TOTAL_SYNCED"
+          OUT=$(php scripts/mirror_sync.php --check-state)
+          echo "$OUT"
+          NEEDS_RECOVERY=$(echo "$OUT" | php -r '$d = json_decode(stream_get_contents(STDIN), true); echo !empty($d["needs_recovery"]) ? "true" : "false";')
+          STATUS=$(echo "$OUT" | php -r '$d = json_decode(stream_get_contents(STDIN), true); echo (string)($d["status"] ?? "idle");')
+          echo "needs_recovery=$NEEDS_RECOVERY" >> "$GITHUB_OUTPUT"
+          echo "status=$STATUS" >> "$GITHUB_OUTPUT"
 
-      - name: Upload updated index & queue to FTP
-        if: steps.sync.outputs.total_synced != '0'
+      - name: Recover unfinished previous mirror-sync job (blocks normal job)
+        id: recover
+        if: steps.state.outputs.needs_recovery == 'true'
         env:
           FTP_HOST: ${{ secrets.FTP_HOST || 'ftpupload.net' }}
           FTP_USER: ${{ secrets.FTP_USER }}
           FTP_PASS: ${{ secrets.FTP_PASS }}
           FTP_ROOT: /ukmipolmed.xo.je/htdocs
         run: |
+          echo "State sebelumnya masih '${{ steps.state.outputs.status }}'. Menjalankan pemulihan dahulu; job normal TIDAK dijalankan."
+          MAX_BATCHES="${{ github.event.inputs.max_batches || '10' }}"
+          RECOVER_OK=true
+          for i in $(seq 1 "$MAX_BATCHES"); do
+            echo "=== Recovery Batch $i / $MAX_BATCHES ==="
+            OUT=$(php scripts/mirror_sync.php --recover) || RECOVER_OK=false
+            echo "$OUT"
+            if [ "$RECOVER_OK" = false ]; then
+              break
+            fi
+            PROCESSED=$(echo "$OUT" | php -r '$d = json_decode(stream_get_contents(STDIN), true); echo (int)($d["processed"] ?? 0);')
+            REMAINING=$(echo "$OUT" | php -r '$d = json_decode(stream_get_contents(STDIN), true); echo (int)($d["remaining"] ?? 0);')
+            if [ "$PROCESSED" -le 0 ] || [ "$REMAINING" -le 0 ]; then
+              echo "Antrean pemulihan selesai."
+              break
+            fi
+            sleep 2
+          done
+
+          if [ -f storage_mirror_index.json ]; then
+            php -r '$d = json_decode(@file_get_contents("storage_mirror_index.json"), true); if (!is_array($d) || !isset($d["objects"]) || !is_array($d["objects"])) { fwrite(STDERR, "Invalid storage_mirror_index.json\n"); exit(1); }'
+            lftp -u "$FTP_USER","$FTP_PASS" "$FTP_HOST" <<EOF
+            set ssl:verify-certificate no
+            set net:timeout 20
+            set net:max-retries 2
+            cd $FTP_ROOT
+            put storage_mirror_index.json -o storage_mirror_index.json.tmp
+            mv storage_mirror_index.json.tmp storage_mirror_index.json
+            put storage_mirror_index.json -o storage_mirror_index.json.bak.tmp
+            mv storage_mirror_index.json.bak.tmp storage_mirror_index.json.bak
+            put storage_mirror_queue.json -o storage_mirror_queue.json.tmp
+            mv storage_mirror_queue.json.tmp storage_mirror_queue.json
+            bye
+            EOF
+          fi
+
+          if [ "$RECOVER_OK" = true ]; then
+            php scripts/mirror_sync.php --mark-state=idle
+            lftp -u "$FTP_USER","$FTP_PASS" "$FTP_HOST" <<EOF
+            set ssl:verify-certificate no
+            set net:timeout 20
+            set net:max-retries 2
+            cd $FTP_ROOT
+            put storage_mirror_state.json -o storage_mirror_state.json.tmp
+            mv storage_mirror_state.json.tmp storage_mirror_state.json
+            bye
+            EOF
+            echo "Pemulihan selesai. State kembali idle; job normal akan berjalan pada jadwal berikutnya."
+            exit 0
+          else
+            php scripts/mirror_sync.php --mark-state=failed --error=recovery_incomplete
+            lftp -u "$FTP_USER","$FTP_PASS" "$FTP_HOST" <<EOF || true
+            set ssl:verify-certificate no
+            set net:timeout 20
+            set net:max-retries 2
+            cd $FTP_ROOT
+            put storage_mirror_state.json -o storage_mirror_state.json.tmp
+            mv storage_mirror_state.json.tmp storage_mirror_state.json
+            bye
+            EOF
+            echo "ERROR: Pemulihan belum selesai. Job normal tetap diblokir."
+            exit 1
+          fi
+
+      - name: Mark mirror-sync state as in_progress
+        if: steps.state.outputs.needs_recovery == 'false'
+        env:
+          FTP_HOST: ${{ secrets.FTP_HOST || 'ftpupload.net' }}
+          FTP_USER: ${{ secrets.FTP_USER }}
+          FTP_PASS: ${{ secrets.FTP_PASS }}
+          FTP_ROOT: /ukmipolmed.xo.je/htdocs
+        run: |
+          php scripts/mirror_sync.php --mark-state=in_progress
           lftp -u "$FTP_USER","$FTP_PASS" "$FTP_HOST" <<EOF
           set ssl:verify-certificate no
           set net:timeout 20
           set net:max-retries 2
           cd $FTP_ROOT
-          put storage_index.json -o storage_index.json
-          put storage_mirror_queue.json -o storage_mirror_queue.json
+          put storage_mirror_state.json -o storage_mirror_state.json.tmp
+          mv storage_mirror_state.json.tmp storage_mirror_state.json
+          bye
+          EOF
+
+      - name: Run normal mirror sync batches
+        id: sync
+        if: steps.state.outputs.needs_recovery == 'false'
+        run: |
+          MAX_BATCHES="${{ github.event.inputs.max_batches || '10' }}"
+          TOTAL_SYNCED=0
+          SYNC_FAILED=false
+          for i in $(seq 1 "$MAX_BATCHES"); do
+            echo "=== Batch $i / $MAX_BATCHES ==="
+            OUT=$(php scripts/mirror_sync.php) || SYNC_FAILED=true
+            echo "$OUT"
+            SYNCED=$(echo "$OUT" | php -r '$d = json_decode(stream_get_contents(STDIN), true); echo (int)($d["synced"] ?? 0);')
+            PROCESSED=$(echo "$OUT" | php -r '$d = json_decode(stream_get_contents(STDIN), true); echo (int)($d["processed"] ?? 0);')
+            REMAINING=$(echo "$OUT" | php -r '$d = json_decode(stream_get_contents(STDIN), true); echo (int)($d["remaining"] ?? 0);')
+            TOTAL_SYNCED=$((TOTAL_SYNCED + SYNCED))
+            if [ "$SYNC_FAILED" = true ] || [ "$PROCESSED" -le 0 ] || [ "$REMAINING" -le 0 ]; then
+              break
+            fi
+            sleep 2
+          done
+          echo "total_synced=$TOTAL_SYNCED" >> "$GITHUB_OUTPUT"
+          echo "Total synced: $TOTAL_SYNCED"
+          if [ "$SYNC_FAILED" = true ]; then
+            exit 1
+          fi
+
+      - name: Atomically upload isolated mirror index & queue to FTP
+        if: steps.state.outputs.needs_recovery == 'false' && steps.sync.outcome == 'success'
+        env:
+          FTP_HOST: ${{ secrets.FTP_HOST || 'ftpupload.net' }}
+          FTP_USER: ${{ secrets.FTP_USER }}
+          FTP_PASS: ${{ secrets.FTP_PASS }}
+          FTP_ROOT: /ukmipolmed.xo.je/htdocs
+        run: |
+          if [ -f storage_mirror_index.json ]; then
+            php -r '$d = json_decode(@file_get_contents("storage_mirror_index.json"), true); if (!is_array($d) || !isset($d["objects"]) || !is_array($d["objects"])) { fwrite(STDERR, "ABORT: storage_mirror_index.json tidak valid.\n"); exit(1); }'
+            lftp -u "$FTP_USER","$FTP_PASS" "$FTP_HOST" <<EOF
+            set ssl:verify-certificate no
+            set net:timeout 20
+            set net:max-retries 2
+            cd $FTP_ROOT
+            put storage_mirror_index.json -o storage_mirror_index.json.tmp
+            mv storage_mirror_index.json.tmp storage_mirror_index.json
+            put storage_mirror_index.json -o storage_mirror_index.json.bak.tmp
+            mv storage_mirror_index.json.bak.tmp storage_mirror_index.json.bak
+            put storage_mirror_queue.json -o storage_mirror_queue.json.tmp
+            mv storage_mirror_queue.json.tmp storage_mirror_queue.json
+            bye
+            EOF
+          else
+            lftp -u "$FTP_USER","$FTP_PASS" "$FTP_HOST" <<EOF
+            set ssl:verify-certificate no
+            set net:timeout 20
+            set net:max-retries 2
+            cd $FTP_ROOT
+            put storage_mirror_queue.json -o storage_mirror_queue.json.tmp
+            mv storage_mirror_queue.json.tmp storage_mirror_queue.json
+            bye
+            EOF
+          fi
+
+      - name: Mark mirror-sync state as idle on success
+        if: steps.state.outputs.needs_recovery == 'false' && success()
+        env:
+          FTP_HOST: ${{ secrets.FTP_HOST || 'ftpupload.net' }}
+          FTP_USER: ${{ secrets.FTP_USER }}
+          FTP_PASS: ${{ secrets.FTP_PASS }}
+          FTP_ROOT: /ukmipolmed.xo.je/htdocs
+        run: |
+          php scripts/mirror_sync.php --mark-state=idle
+          lftp -u "$FTP_USER","$FTP_PASS" "$FTP_HOST" <<EOF
+          set ssl:verify-certificate no
+          set net:timeout 20
+          set net:max-retries 2
+          cd $FTP_ROOT
+          put storage_mirror_state.json -o storage_mirror_state.json.tmp
+          mv storage_mirror_state.json.tmp storage_mirror_state.json
+          bye
+          EOF
+
+      - name: Mark mirror-sync state as failed on error
+        if: steps.state.outputs.needs_recovery == 'false' && failure()
+        env:
+          FTP_HOST: ${{ secrets.FTP_HOST || 'ftpupload.net' }}
+          FTP_USER: ${{ secrets.FTP_USER }}
+          FTP_PASS: ${{ secrets.FTP_PASS }}
+          FTP_ROOT: /ukmipolmed.xo.je/htdocs
+        run: |
+          php scripts/mirror_sync.php --mark-state=failed --error=normal_sync_failed
+          lftp -u "$FTP_USER","$FTP_PASS" "$FTP_HOST" <<EOF || true
+          set ssl:verify-certificate no
+          set net:timeout 20
+          set net:max-retries 2
+          cd $FTP_ROOT
+          put storage_mirror_state.json -o storage_mirror_state.json.tmp
+          mv storage_mirror_state.json.tmp storage_mirror_state.json
           bye
           EOF
 
       - name: Cleanup sensitive files
         if: always()
-        run: rm -f storage_config.php storage_index.json storage_mirror_queue.json
+        run: rm -f storage_config.php storage_index.json storage_mirror_index.json storage_mirror_index.json.bak storage_mirror_queue.json storage_mirror_state.json

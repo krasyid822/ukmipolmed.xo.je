@@ -21,7 +21,7 @@ const PAGES = [
   { name: 'Blog', path: '/blog', selector: 'body' },
   { name: 'FAQ', path: '/faq', selector: 'body' },
   { name: 'Kotak Saran', path: '/faq/kotak-saran', selector: '#ks-post-form' },
-  { name: 'Asesmen', path: '/asesmen', selector: 'body' },
+  { name: 'Asesmen', path: '/asesmen', selector: 'body', allowedStatuses: [200, 410] },
   { name: 'Status Layanan', path: '/status', selector: 'body' },
   { name: '[KRUSIAL] Input Laporan Mentoring', path: '/terpadu/mai/mentoring/', selector: '#reportForm' },
   { name: '[KRUSIAL] Pendaftaran Mentoring', path: '/terpadu/mai/mentoring/daftar', selector: '#daftarForm' },
@@ -230,6 +230,34 @@ async function checkMentoringFormSubmit(context) {
 
         await page.fill('#tempat', 'Audit Otomatis GitHub Actions');
         await page.fill('#tema', 'Uji Ketersediaan Form Laporan');
+
+        await page.evaluate(() => {
+          const setIfEmpty = (sel, val) => {
+            const el = document.querySelector(sel);
+            if (el && !String(el.value || '').trim()) {
+              el.value = val;
+              el.dispatchEvent(new Event('input', { bubbles: true }));
+              el.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+          };
+          setIfEmpty('#tanggal', '2026-12-26');
+          setIfEmpty('#jam_mulai', '08:00');
+          setIfEmpty('#jam_selesai', '10:00');
+        });
+
+        const docInput = page.locator('#dokumentasi');
+        if (await docInput.count()) {
+          const tinyPng = Buffer.from(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=',
+            'base64'
+          );
+          await docInput.setInputFiles({
+            name: 'audit-test.png',
+            mimeType: 'image/png',
+            buffer: tinyPng,
+          });
+          await page.waitForTimeout(300);
+        }
 
         await page.waitForFunction(() => {
           const overlay = document.querySelector('#ukmi-loading-overlay');
@@ -912,8 +940,8 @@ async function checkMentoringVideoCompressorAudit(context) {
     await withRetry(async () => {
       const page = await context.newPage();
       try {
-        await page.goto(url, { waitUntil: 'domcontentloaded', timeout: TIMEOUT_MS });
-        await page.waitForSelector('#foto', { state: 'attached', timeout: 10000 });
+        await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
+        await page.waitForSelector('#dokumentasi', { state: 'attached', timeout: 10000 });
 
         const auditResult = await page.evaluate(async () => {
           if (typeof ClientImageCompressor !== 'function') {
@@ -985,6 +1013,89 @@ async function checkMentoringVideoCompressorAudit(context) {
   }
 }
 
+async function checkDataIntegrity(context) {
+  const name = 'Integritas Data Produksi (Anti-Default/Kosong)';
+  const url = `${BASE_URL}/blog`;
+  const slug = 'data-integrity-check';
+  const start = Date.now();
+
+  try {
+    await withRetry(async () => {
+      const page = await context.newPage();
+      try {
+        // 1. Cek /blog memiliki minimal 1 artikel
+        const blogRes = await page.goto(`${BASE_URL}/blog`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+        if (!blogRes || blogRes.status() >= 400) {
+          throw new Error(`Gagal membuka /blog (HTTP ${blogRes ? blogRes.status() : 'null'})`);
+        }
+        const articleCount = await page.evaluate(() => {
+          const links = Array.from(document.querySelectorAll('a[href]'));
+          return links.filter((a) => {
+            const href = a.getAttribute('href') || '';
+            return /^\/blog\/[^/?#]+/.test(href) || href.includes('/blog?slug=') || href.includes('/blog?artikel=');
+          }).length;
+        });
+        if (articleCount < 1) {
+          throw new Error('Data artikel /blog kosong (kemungkinan storage_index.json ter-reset ke default).');
+        }
+
+        // 2. Cek /faq memiliki minimal 1 item FAQ
+        const faqRes = await page.goto(`${BASE_URL}/faq`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+        if (!faqRes || faqRes.status() >= 400) {
+          throw new Error(`Gagal membuka /faq (HTTP ${faqRes ? faqRes.status() : 'null'})`);
+        }
+        const faqCount = await page.evaluate(() => {
+          return document.querySelectorAll('details, .faq-item, [data-faq], .accordion-item').length;
+        });
+        if (faqCount < 1) {
+          throw new Error('Data /faq kosong (tidak ada item FAQ yang dirender).');
+        }
+
+        // 3. Cek /terpadu/mai/mentoring/ memiliki opsi #tim_id dan #mentor_nama
+        const menRes = await page.goto(`${BASE_URL}/terpadu/mai/mentoring/`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+        if (!menRes || menRes.status() >= 400) {
+          throw new Error(`Gagal membuka halaman mentoring (HTTP ${menRes ? menRes.status() : 'null'})`);
+        }
+        const mentoringCounts = await page.evaluate(() => {
+          const countValid = (sel) => {
+            const el = document.querySelector(sel);
+            if (!el) return 0;
+            return Array.from(el.options).filter((o) => o.value && !o.disabled).length;
+          };
+          return { tim: countValid('#tim_id'), mentor: countValid('#mentor_nama') };
+        });
+        if (mentoringCounts.tim < 1 || mentoringCounts.mentor < 1) {
+          throw new Error(`Data master mentoring kosong (tim=${mentoringCounts.tim}, mentor=${mentoringCounts.mentor}).`);
+        }
+      } catch (err) {
+        await page.screenshot({ path: path.join(ARTIFACTS_DIR, `${slug}.png`), fullPage: true }).catch(() => {});
+        throw err;
+      } finally {
+        await page.close().catch(() => {});
+      }
+    });
+
+    return {
+      name,
+      url,
+      ok: true,
+      status: 200,
+      durationMs: Date.now() - start,
+      error: null,
+    };
+  } catch (err) {
+    return {
+      name,
+      url,
+      ok: false,
+      status: null,
+      durationMs: Date.now() - start,
+      error: err.message || String(err),
+      screenshot: `${slug}.png`,
+    };
+  }
+}
+
 async function main() {
   fs.mkdirSync(ARTIFACTS_DIR, { recursive: true });
 
@@ -1003,6 +1114,7 @@ async function main() {
     for (const target of PAGES) {
       results.push(await checkPage(context, target));
     }
+    results.push(await checkDataIntegrity(context));
     results.push(await checkMentoringFormSubmit(context));
     results.push(await checkMentoringVideoCompressorAudit(context));
     results.push(checkMentoringCriticalStatic());

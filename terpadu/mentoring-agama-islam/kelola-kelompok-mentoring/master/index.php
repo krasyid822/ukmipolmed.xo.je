@@ -2505,7 +2505,12 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
                                             <br><small style="color: var(--text-muted);"><?= htmlspecialchars($rowJamText) ?></small>
                                         <?php endif; ?>
                                     </td>
-                                    <td><?= htmlspecialchars((string)($row['tema'] !== '' ? $row['tema'] : '-')) ?></td>
+                                    <td>
+                                        <?= htmlspecialchars((string)($row['tema'] !== '' ? $row['tema'] : '-')) ?>
+                                        <?php if ((int)($row['edit_count'] ?? 0) > 0): ?>
+                                            <br><span class="badge-status peringatan" title="<?= htmlspecialchars('Terakhir diubah ' . (string)($row['last_edited_at'] ?? '') . ((string)($row['last_edited_by'] ?? '') !== '' ? ' oleh ' . (string)$row['last_edited_by'] : '')) ?>">Diedit (<?= (int)$row['edit_count'] ?>&times;)</span>
+                                        <?php endif; ?>
+                                    </td>
                                     <td>
                                         <div class="laporan-kehadiran-badges">
                                             <span class="badge-status aktif">H <?= (int)$row['hadir'] ?></span>
@@ -2572,7 +2577,12 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
                                                         <br><small style="color: var(--text-muted);"><?= htmlspecialchars($rowJamText) ?></small>
                                                     <?php endif; ?>
                                                 </td>
-                                                <td><?= htmlspecialchars((string)($row['tema'] !== '' ? $row['tema'] : '-')) ?></td>
+                                                <td>
+                                        <?= htmlspecialchars((string)($row['tema'] !== '' ? $row['tema'] : '-')) ?>
+                                        <?php if ((int)($row['edit_count'] ?? 0) > 0): ?>
+                                            <br><span class="badge-status peringatan" title="<?= htmlspecialchars('Terakhir diubah ' . (string)($row['last_edited_at'] ?? '') . ((string)($row['last_edited_by'] ?? '') !== '' ? ' oleh ' . (string)$row['last_edited_by'] : '')) ?>">Diedit (<?= (int)$row['edit_count'] ?>&times;)</span>
+                                        <?php endif; ?>
+                                    </td>
                                                 <td>
                                                     <div class="laporan-kehadiran-badges">
                                                         <span class="badge-status aktif">H <?= (int)$row['hadir'] ?></span>
@@ -2744,7 +2754,12 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
                                                         <br><small style="color: var(--text-muted);"><?= htmlspecialchars($rowJamText) ?></small>
                                                     <?php endif; ?>
                                                 </td>
-                                                <td><?= htmlspecialchars((string)($row['tema'] !== '' ? $row['tema'] : '-')) ?></td>
+                                                <td>
+                                        <?= htmlspecialchars((string)($row['tema'] !== '' ? $row['tema'] : '-')) ?>
+                                        <?php if ((int)($row['edit_count'] ?? 0) > 0): ?>
+                                            <br><span class="badge-status peringatan" title="<?= htmlspecialchars('Terakhir diubah ' . (string)($row['last_edited_at'] ?? '') . ((string)($row['last_edited_by'] ?? '') !== '' ? ' oleh ' . (string)$row['last_edited_by'] : '')) ?>">Diedit (<?= (int)$row['edit_count'] ?>&times;)</span>
+                                        <?php endif; ?>
+                                    </td>
                                                 <td>
                                                     <div class="laporan-kehadiran-badges">
                                                         <span class="badge-status aktif">H <?= (int)$row['hadir'] ?></span>

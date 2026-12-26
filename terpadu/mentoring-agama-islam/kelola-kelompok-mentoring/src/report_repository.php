@@ -37,6 +37,9 @@ class ReportRepository {
                 'hadir_count' => array_key_exists('hadir_count', $p) ? (int)$p['hadir_count'] : null,
                 'izin_count' => array_key_exists('izin_count', $p) ? (int)$p['izin_count'] : null,
                 'absen_count' => array_key_exists('absen_count', $p) ? (int)$p['absen_count'] : null,
+                'edit_count' => (int)($p['edit_count'] ?? 0),
+                'last_edited_at' => (string)($p['last_edited_at'] ?? ''),
+                'last_edited_by' => (string)($p['last_edited_by'] ?? ''),
             ];
         }
 
@@ -295,6 +298,10 @@ class ReportRepository {
             's3_path' => $laporanPath,
             'dokumentasi_path' => $dokPath,
             'dokumentasi_history' => $dokHistory,
+            'submitted_by' => $report['submitted_by'] ?? ($pointer['submitted_by'] ?? null),
+            'edit_count' => (int)($report['edit_count'] ?? ($pointer['edit_count'] ?? 0)),
+            'last_edited_at' => (string)($report['last_edited_at'] ?? ($pointer['last_edited_at'] ?? '')),
+            'last_edited_by' => (string)($report['last_edited_by'] ?? ($pointer['last_edited_by'] ?? '')),
             'created_at' => (string)($pointer['created_at'] ?? date('c')),
             'updated_at' => date('c'),
             'crypto' => [
@@ -1053,6 +1060,194 @@ class ReportRepository {
             'ok' => true,
             'links' => $links,
         ];
+    }
+
+    /**
+     * Format nilai field laporan menjadi teks ringkas untuk perbandingan riwayat perubahan.
+     */
+    private static function stringifyDiffValue(mixed $value): string {
+        if ($value === null || $value === '' || $value === []) {
+            return '';
+        }
+        if (is_array($value)) {
+            $isAssoc = array_keys($value) !== range(0, count($value) - 1);
+            if ($isAssoc) {
+                $parts = [];
+                foreach ($value as $k => $v) {
+                    $parts[] = (string)$k . ': ' . (is_scalar($v) ? (string)$v : json_encode($v, JSON_UNESCAPED_UNICODE));
+                }
+                return implode('; ', $parts);
+            }
+            $parts = [];
+            foreach ($value as $item) {
+                if (is_array($item)) {
+                    $label = trim((string)($item['label'] ?? ''));
+                    $url = trim((string)($item['url'] ?? ''));
+                    $parts[] = ($label !== '' && $url !== '') ? ($label . ' (' . $url . ')') : ($url !== '' ? $url : json_encode($item, JSON_UNESCAPED_UNICODE));
+                } else {
+                    $parts[] = trim((string)$item);
+                }
+            }
+            return implode(', ', array_filter($parts, static fn($s) => $s !== ''));
+        }
+        return trim((string)$value);
+    }
+
+    /**
+     * Bandingkan dua versi laporan dan kembalikan daftar field konten yang berubah.
+     *
+     * @return array<int, array{field: string, label: string, before: string, after: string}>
+     */
+    public static function computeDiff(array $before, array $after): array {
+        $fields = [
+            'tanggal' => 'Tanggal',
+            'jam_mulai' => 'Jam Mulai',
+            'jam_selesai' => 'Jam Selesai',
+            'tempat' => 'Tempat',
+            'tema' => 'Tema',
+            'mentor' => 'Mentor',
+            'moderator' => 'Moderator',
+            'tilawah' => 'Tilawah',
+            'tadabbur_petugas' => 'Petugas Tadabbur',
+            'tadabbur_surah_ayat' => 'Surah/Ayat Tadabbur',
+            'tadabbur_inti' => 'Inti Tadabbur',
+            'kultum_petugas' => 'Petugas Kultum',
+            'kultum_judul_inti' => 'Judul/Inti Kultum',
+            'doa_petugas' => 'Petugas Doa',
+            'catatan_mode' => 'Mode Catatan',
+            'catatan_mentoring' => 'Catatan Mentoring',
+            'catatan_links' => 'Tautan Catatan',
+            'catatan_poin' => 'Poin Catatan',
+            'hadir' => 'Hadir',
+            'izin' => 'Izin',
+            'izin_keterangan' => 'Keterangan Izin',
+            'absen' => 'Absen',
+            'tidak_jelas_kabarnya' => 'Tidak Jelas Kabarnya',
+        ];
+
+        $changes = [];
+        foreach ($fields as $key => $label) {
+            $oldStr = self::stringifyDiffValue($before[$key] ?? '');
+            $newStr = self::stringifyDiffValue($after[$key] ?? '');
+            if ($oldStr !== $newStr) {
+                $changes[] = [
+                    'field' => $key,
+                    'label' => $label,
+                    'before' => $oldStr,
+                    'after' => $newStr,
+                ];
+            }
+        }
+        return $changes;
+    }
+
+    /**
+     * Catat perubahan laporan ke riwayat edit (maks. 2 tingkat terakhir).
+     *
+     * @param array<string, mixed> $editor
+     */
+    public static function appendEditHistory(array $oldReport, array $newReport, array $editor): array {
+        if (!isset($newReport['submitted_by']) && isset($oldReport['submitted_by'])) {
+            $newReport['submitted_by'] = $oldReport['submitted_by'];
+        }
+
+        $changes = self::computeDiff($oldReport, $newReport);
+        if ($changes === []) {
+            $newReport['edit_history'] = is_array($oldReport['edit_history'] ?? null) ? array_values($oldReport['edit_history']) : [];
+            $newReport['edit_count'] = (int)($oldReport['edit_count'] ?? 0);
+            $newReport['last_edited_at'] = (string)($oldReport['last_edited_at'] ?? '');
+            $newReport['last_edited_by'] = (string)($oldReport['last_edited_by'] ?? '');
+            return $newReport;
+        }
+
+        $history = is_array($oldReport['edit_history'] ?? null) ? array_values($oldReport['edit_history']) : [];
+        $now = date('c');
+        $editorName = trim((string)($editor['name'] ?? '')) ?: 'Pengisi Laporan';
+        array_unshift($history, [
+            'edited_at' => $now,
+            'editor_name' => $editorName,
+            'editor_type' => (string)($editor['entity_type'] ?? 'mentor'),
+            'editor_id' => (string)($editor['entity_id'] ?? ''),
+            'changes' => $changes,
+        ]);
+        $newReport['edit_history'] = array_slice($history, 0, 2);
+        $newReport['edit_count'] = (int)($oldReport['edit_count'] ?? 0) + 1;
+        $newReport['last_edited_at'] = $now;
+        $newReport['last_edited_by'] = $editorName;
+        return $newReport;
+    }
+
+    /**
+     * Memvalidasi & menormalisasi daftar poin catatan untuk Mode Link.
+     * Setiap poin bersifat opsional dan hanya boleh berisi satu kalimat (maks. 20 poin, 300 karakter/poin).
+     *
+     * @return array{ok: bool, points: array<int, string>, error: string}
+     */
+    public static function normalizeCatatanPoin(string|array $raw): array {
+        $lines = is_array($raw) ? $raw : (preg_split('/\r?\n/', $raw) ?: []);
+        $points = [];
+        $num = 0;
+
+        foreach ($lines as $line) {
+            if (!is_scalar($line)) {
+                continue;
+            }
+            $text = trim((string)$line);
+            $text = preg_replace('/^(?:[-*•]\s+|\d+[.)]\s+)/u', '', $text) ?? $text;
+            $text = trim($text);
+            if ($text === '') {
+                continue;
+            }
+            $num++;
+            if (mb_strlen($text) > 300) {
+                return [
+                    'ok' => false,
+                    'points' => [],
+                    'error' => "Poin catatan ke-{$num} terlalu panjang (maksimal 300 karakter).",
+                ];
+            }
+            $body = preg_replace('/[.!?]+$/u', '', $text) ?? $text;
+            if (preg_match('/[.!?]+\s+\S/u', $body)) {
+                return [
+                    'ok' => false,
+                    'points' => [],
+                    'error' => "Setiap poin catatan hanya boleh berisi satu kalimat (poin ke-{$num} memiliki lebih dari satu kalimat).",
+                ];
+            }
+            $points[] = $text;
+            if (count($points) > 20) {
+                return [
+                    'ok' => false,
+                    'points' => [],
+                    'error' => 'Maksimal 20 poin catatan.',
+                ];
+            }
+        }
+
+        return [
+            'ok' => true,
+            'points' => $points,
+            'error' => '',
+        ];
+    }
+
+    /**
+     * Memformat array poin catatan menjadi teks satu baris per poin untuk textarea.
+     *
+     * @param array<int, string> $points
+     */
+    public static function formatCatatanPoinForTextarea(array $points): string {
+        $lines = [];
+        foreach ($points as $item) {
+            if (!is_scalar($item)) {
+                continue;
+            }
+            $text = trim((string)$item);
+            if ($text !== '') {
+                $lines[] = $text;
+            }
+        }
+        return implode("\n", $lines);
     }
 
     /**

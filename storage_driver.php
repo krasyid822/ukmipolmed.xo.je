@@ -56,6 +56,106 @@ function storage_index_path(): string
     return $p !== '' ? $p : (__DIR__ . '/storage_index.json');
 }
 
+function storage_index_lock_path(): string
+{
+    return storage_index_path() . '.lock';
+}
+
+function storage_index_backup_path(): string
+{
+    return storage_index_path() . '.bak';
+}
+
+function storage_mirror_index_path(): string
+{
+    $cfg = storage_config();
+    $p = is_array($cfg) ? (string) ($cfg['mirror_index_path'] ?? '') : '';
+    return $p !== '' ? $p : (__DIR__ . '/storage_mirror_index.json');
+}
+
+function storage_mirror_index_lock_path(): string
+{
+    return storage_mirror_index_path() . '.lock';
+}
+
+function storage_mirror_index_backup_path(): string
+{
+    return storage_mirror_index_path() . '.bak';
+}
+
+function storage_mirror_index_load(): array
+{
+    $path = storage_mirror_index_path();
+    $bakPath = storage_mirror_index_backup_path();
+    $lockFp = @fopen(storage_mirror_index_lock_path(), 'c');
+    if ($lockFp) {
+        @flock($lockFp, LOCK_SH);
+    }
+
+    $data = storage_index_read_file_raw($path);
+    if ($data === null) {
+        $bakData = storage_index_read_file_raw($bakPath);
+        if ($bakData !== null) {
+            error_log('[storage_mirror_index_load] Mirror index missing/corrupt; recovered from backup (' . count($bakData['objects']) . ' objects).');
+            $data = $bakData;
+        }
+    }
+
+    if ($lockFp) {
+        @flock($lockFp, LOCK_UN);
+        @fclose($lockFp);
+    }
+
+    return $data !== null ? $data : ['version' => 1, 'objects' => []];
+}
+
+function storage_mirror_index_update(callable $mutator): bool
+{
+    $path = storage_mirror_index_path();
+    $bakPath = storage_mirror_index_backup_path();
+    $lockFp = @fopen(storage_mirror_index_lock_path(), 'c');
+    if ($lockFp) {
+        @flock($lockFp, LOCK_EX);
+    }
+
+    $idx = storage_index_read_file_raw($path);
+    if ($idx === null) {
+        $idx = storage_index_read_file_raw($bakPath);
+    }
+    if ($idx === null) {
+        $idx = ['version' => 1, 'objects' => []];
+    }
+
+    $next = $mutator($idx);
+    if (!is_array($next)) {
+        if ($lockFp) {
+            @flock($lockFp, LOCK_UN);
+            @fclose($lockFp);
+        }
+        return false;
+    }
+
+    if (!isset($next['version'])) {
+        $next['version'] = 1;
+    }
+    if (!isset($next['objects']) || !is_array($next['objects'])) {
+        $next['objects'] = [];
+    }
+    $next['updated_at'] = gmdate('c');
+
+    $ok = storage_atomic_write_json($path, $next);
+    if ($ok && count($next['objects']) > 0) {
+        storage_atomic_write_json($bakPath, $next);
+    }
+
+    if ($lockFp) {
+        @flock($lockFp, LOCK_UN);
+        @fclose($lockFp);
+    }
+
+    return $ok;
+}
+
 function storage_queue_path(): string
 {
     $cfg = storage_config();
@@ -129,24 +229,51 @@ function storage_atomic_write_json(string $path, array $data): bool
     return true;
 }
 
-function storage_index_load(): array
+function storage_index_read_file_raw(string $path): ?array
 {
-    $path = storage_index_path();
     if (!is_readable($path)) {
-        return ['version' => 1, 'objects' => []];
+        return null;
     }
     $raw = @file_get_contents($path);
     if (!is_string($raw) || $raw === '') {
-        return ['version' => 1, 'objects' => []];
+        return null;
     }
     $data = json_decode($raw, true);
     if (!is_array($data) || !isset($data['objects']) || !is_array($data['objects'])) {
-        return ['version' => 1, 'objects' => []];
+        return null;
     }
     return $data;
 }
 
-function storage_index_save(array $idx): bool
+function storage_index_load(): array
+{
+    $path = storage_index_path();
+    $bakPath = storage_index_backup_path();
+    $lockFp = @fopen(storage_index_lock_path(), 'c');
+    if ($lockFp) {
+        @flock($lockFp, LOCK_SH);
+    }
+
+    $data = storage_index_read_file_raw($path);
+    if ($data === null) {
+        $bakData = storage_index_read_file_raw($bakPath);
+        if ($bakData !== null) {
+            error_log('[storage_index_load] Primary index missing/corrupt; recovered from backup (' . count($bakData['objects']) . ' objects).');
+            $data = $bakData;
+        } elseif (is_file($path)) {
+            error_log('[storage_index_load] Primary index unreadable/corrupt and no valid backup found.');
+        }
+    }
+
+    if ($lockFp) {
+        @flock($lockFp, LOCK_UN);
+        @fclose($lockFp);
+    }
+
+    return $data !== null ? $data : ['version' => 1, 'objects' => []];
+}
+
+function storage_index_save(array $idx, bool $allowShrink = false): bool
 {
     if (!isset($idx['version'])) {
         $idx['version'] = 1;
@@ -155,7 +282,98 @@ function storage_index_save(array $idx): bool
         $idx['objects'] = [];
     }
     $idx['updated_at'] = gmdate('c');
-    return storage_atomic_write_json(storage_index_path(), $idx);
+
+    $path = storage_index_path();
+    $bakPath = storage_index_backup_path();
+    $lockFp = @fopen(storage_index_lock_path(), 'c');
+    if ($lockFp) {
+        @flock($lockFp, LOCK_EX);
+    }
+
+    $existing = storage_index_read_file_raw($path);
+    if ($existing === null) {
+        $existing = storage_index_read_file_raw($bakPath);
+    }
+    $existingCount = is_array($existing) ? count($existing['objects']) : 0;
+    $newCount = count($idx['objects']);
+
+    if (!$allowShrink && $existingCount >= 20 && $newCount < (int) ($existingCount * 0.5)) {
+        error_log("[storage_index_save] BLOCKED catastrophic shrink from {$existingCount} to {$newCount} objects.");
+        if ($lockFp) {
+            @flock($lockFp, LOCK_UN);
+            @fclose($lockFp);
+        }
+        return false;
+    }
+
+    $ok = storage_atomic_write_json($path, $idx);
+    if ($ok && $newCount > 0) {
+        storage_atomic_write_json($bakPath, $idx);
+    }
+
+    if ($lockFp) {
+        @flock($lockFp, LOCK_UN);
+        @fclose($lockFp);
+    }
+
+    return $ok;
+}
+
+function storage_index_update(callable $mutator, bool $allowShrink = false): bool
+{
+    $path = storage_index_path();
+    $bakPath = storage_index_backup_path();
+    $lockFp = @fopen(storage_index_lock_path(), 'c');
+    if ($lockFp) {
+        @flock($lockFp, LOCK_EX);
+    }
+
+    $idx = storage_index_read_file_raw($path);
+    if ($idx === null) {
+        $idx = storage_index_read_file_raw($bakPath);
+    }
+    if ($idx === null) {
+        $idx = ['version' => 1, 'objects' => []];
+    }
+
+    $existingCount = count($idx['objects']);
+    $next = $mutator($idx);
+    if (!is_array($next)) {
+        if ($lockFp) {
+            @flock($lockFp, LOCK_UN);
+            @fclose($lockFp);
+        }
+        return false;
+    }
+
+    if (!isset($next['version'])) {
+        $next['version'] = 1;
+    }
+    if (!isset($next['objects']) || !is_array($next['objects'])) {
+        $next['objects'] = [];
+    }
+    $newCount = count($next['objects']);
+    if (!$allowShrink && $existingCount >= 20 && $newCount < (int) ($existingCount * 0.5)) {
+        error_log("[storage_index_update] BLOCKED catastrophic shrink from {$existingCount} to {$newCount} objects.");
+        if ($lockFp) {
+            @flock($lockFp, LOCK_UN);
+            @fclose($lockFp);
+        }
+        return false;
+    }
+
+    $next['updated_at'] = gmdate('c');
+    $ok = storage_atomic_write_json($path, $next);
+    if ($ok && $newCount > 0) {
+        storage_atomic_write_json($bakPath, $next);
+    }
+
+    if ($lockFp) {
+        @flock($lockFp, LOCK_UN);
+        @fclose($lockFp);
+    }
+
+    return $ok;
 }
 
 function storage_queue_load(): array
@@ -601,19 +819,21 @@ function storage_put(string $key, string $bin, string $mime = 'application/octet
                 ],
             ], $gdDebug);
             if (is_array($gdRes) && !empty($gdRes['results'][0]['ok'])) {
-                $idx = storage_index_load();
-                $idx['objects'][$normKey] = [
-                    'tg_file_id' => '',
-                    'tg_message_id' => 0,
-                    'size' => strlen($bin),
-                    'mime' => $mime,
-                    'sha256' => hash('sha256', $bin),
-                    'updated_at' => gmdate('c'),
-                    'gdrive_id' => (string) ($gdRes['results'][0]['file_id'] ?? ''),
-                    'gdrive_synced' => true,
-                    'critical' => storage_is_critical_key($normKey),
-                ];
-                storage_index_save($idx);
+                $gdFileId = (string) ($gdRes['results'][0]['file_id'] ?? '');
+                storage_index_update(function (array $idx) use ($normKey, $bin, $mime, $gdFileId): array {
+                    $idx['objects'][$normKey] = [
+                        'tg_file_id' => '',
+                        'tg_message_id' => 0,
+                        'size' => strlen($bin),
+                        'mime' => $mime,
+                        'sha256' => hash('sha256', $bin),
+                        'updated_at' => gmdate('c'),
+                        'gdrive_id' => $gdFileId,
+                        'gdrive_synced' => true,
+                        'critical' => storage_is_critical_key($normKey),
+                    ];
+                    return $idx;
+                });
                 $indexJson = @file_get_contents(storage_index_path());
                 if (is_string($indexJson) && $indexJson !== '') {
                     storage_gdrive_call('put', [
@@ -630,23 +850,24 @@ function storage_put(string $key, string $bin, string $mime = 'application/octet
         return false;
     }
 
-    $idx = storage_index_load();
-    $oldMsgId = (int) ($idx['objects'][$normKey]['tg_message_id'] ?? 0);
-    $oldGdriveId = (string) ($idx['objects'][$normKey]['gdrive_id'] ?? '');
+    $oldMsgId = 0;
     $isCritical = storage_is_critical_key($normKey);
-
-    $idx['objects'][$normKey] = [
-        'tg_file_id' => $tgRes['file_id'],
-        'tg_message_id' => $tgRes['message_id'],
-        'size' => strlen($bin),
-        'mime' => $mime,
-        'sha256' => hash('sha256', $bin),
-        'updated_at' => gmdate('c'),
-        'gdrive_id' => $oldGdriveId,
-        'gdrive_synced' => false,
-        'critical' => $isCritical,
-    ];
-    storage_index_save($idx);
+    storage_index_update(function (array $idx) use ($normKey, $tgRes, $bin, $mime, $isCritical, &$oldMsgId): array {
+        $oldMsgId = (int) ($idx['objects'][$normKey]['tg_message_id'] ?? 0);
+        $oldGdriveId = (string) ($idx['objects'][$normKey]['gdrive_id'] ?? '');
+        $idx['objects'][$normKey] = [
+            'tg_file_id' => $tgRes['file_id'],
+            'tg_message_id' => $tgRes['message_id'],
+            'size' => strlen($bin),
+            'mime' => $mime,
+            'sha256' => hash('sha256', $bin),
+            'updated_at' => gmdate('c'),
+            'gdrive_id' => $oldGdriveId,
+            'gdrive_synced' => false,
+            'critical' => $isCritical,
+        ];
+        return $idx;
+    });
 
     if ($oldMsgId > 0 && $oldMsgId !== $tgRes['message_id']) {
         storage_tg_delete($oldMsgId);
@@ -677,12 +898,14 @@ function storage_put(string $key, string $bin, string $mime = 'application/octet
         $gdDebug = null;
         $gdRes = storage_gdrive_call('put_batch', ['items' => $items], $gdDebug);
         if (is_array($gdRes) && !empty($gdRes['results'][0]['ok'])) {
-            $idx = storage_index_load();
-            if (isset($idx['objects'][$normKey])) {
-                $idx['objects'][$normKey]['gdrive_id'] = (string) ($gdRes['results'][0]['file_id'] ?? '');
-                $idx['objects'][$normKey]['gdrive_synced'] = true;
-                storage_index_save($idx);
-            }
+            $gdFileId = (string) ($gdRes['results'][0]['file_id'] ?? '');
+            storage_index_update(function (array $idx) use ($normKey, $gdFileId): array {
+                if (isset($idx['objects'][$normKey])) {
+                    $idx['objects'][$normKey]['gdrive_id'] = $gdFileId;
+                    $idx['objects'][$normKey]['gdrive_synced'] = true;
+                }
+                return $idx;
+            });
         } else {
             storage_queue_push($normKey, 'put');
         }
@@ -724,6 +947,10 @@ function storage_get(string $key, &$debug = null): ?array
     // Failover ke Google Drive jika Telegram gagal/terblokir
     $gdDebug = null;
     $gdriveId = (string) ($meta['gdrive_id'] ?? '');
+    if ($gdriveId === '') {
+        $mirrorIdx = storage_mirror_index_load();
+        $gdriveId = (string) ($mirrorIdx['objects'][$normKey]['gdrive_id'] ?? '');
+    }
     if (storage_gdrive_enabled()) {
         $payload = $gdriveId !== '' ? ['file_id' => $gdriveId] : ['key' => $normKey];
         $gdRes = storage_gdrive_call('get', $payload, $gdDebug);
@@ -756,14 +983,20 @@ function storage_head(string $key): ?array
 function storage_delete(string $key, &$debug = null): bool
 {
     $normKey = storage_normalize_key($key);
-    $idx = storage_index_load();
-    if (!isset($idx['objects'][$normKey])) {
+    $msgId = 0;
+    $found = false;
+    storage_index_update(function (array $idx) use ($normKey, &$msgId, &$found): array {
+        if (!isset($idx['objects'][$normKey])) {
+            return $idx;
+        }
+        $found = true;
+        $msgId = (int) ($idx['objects'][$normKey]['tg_message_id'] ?? 0);
+        unset($idx['objects'][$normKey]);
+        return $idx;
+    });
+    if (!$found) {
         return true;
     }
-    $meta = $idx['objects'][$normKey];
-    $msgId = (int) ($meta['tg_message_id'] ?? 0);
-    unset($idx['objects'][$normKey]);
-    storage_index_save($idx);
 
     if ($msgId > 0) {
         storage_tg_delete($msgId);
@@ -806,9 +1039,10 @@ function storage_mirror_process_queue(?int $maxItems = null, ?int $maxBytes = nu
         return ['ok' => false, 'error' => 'gdrive_disabled', 'processed' => 0, 'synced' => 0, 'failed' => 0, 'remaining' => count($queue)];
     }
 
-    $idx = storage_index_load();
+    $idx = storage_index_load(); // read-only terhadap storage_index.json utama
     $batchPut = [];
     $batchKeys = [];
+    $batchMeta = [];
     $deleteKeys = [];
     $remaining = [];
     $totalBytes = 0;
@@ -851,6 +1085,11 @@ function storage_mirror_process_queue(?int $maxItems = null, ?int $maxBytes = nu
             'content_b64' => base64_encode($bin),
         ];
         $batchKeys[] = $k;
+        $batchMeta[$k] = [
+            'sha256' => (string) ($meta['sha256'] ?? hash('sha256', $bin)),
+            'size' => strlen($bin),
+            'mime' => (string) ($meta['mime'] ?? 'application/octet-stream'),
+        ];
         $totalBytes += strlen($bin);
         $processed++;
     }
@@ -860,30 +1099,43 @@ function storage_mirror_process_queue(?int $maxItems = null, ?int $maxBytes = nu
     $gdDebug = null;
 
     if (!empty($batchPut)) {
-        $indexJson = @file_get_contents(storage_index_path());
-        if (is_string($indexJson) && $indexJson !== '') {
+        $mirrorIndexJson = @file_get_contents(storage_mirror_index_path());
+        if (is_string($mirrorIndexJson) && $mirrorIndexJson !== '') {
             $batchPut[] = [
-                'key' => '_meta/storage_index.json',
+                'key' => '_meta/storage_mirror_index.json',
                 'mime' => 'application/json',
-                'content_b64' => base64_encode($indexJson),
+                'content_b64' => base64_encode($mirrorIndexJson),
             ];
         }
         $res = storage_gdrive_call('put_batch', ['items' => $batchPut], $gdDebug);
         if (is_array($res) && isset($res['results']) && is_array($res['results'])) {
+            $syncedUpdates = [];
             foreach ($batchKeys as $i => $bk) {
                 $r = $res['results'][$i] ?? null;
                 if (is_array($r) && !empty($r['ok'])) {
-                    if (isset($idx['objects'][$bk])) {
-                        $idx['objects'][$bk]['gdrive_id'] = (string) ($r['file_id'] ?? '');
-                        $idx['objects'][$bk]['gdrive_synced'] = true;
-                    }
+                    $syncedUpdates[$bk] = [
+                        'gdrive_id' => (string) ($r['file_id'] ?? ''),
+                        'gdrive_synced' => true,
+                        'sha256' => $batchMeta[$bk]['sha256'] ?? '',
+                        'size' => $batchMeta[$bk]['size'] ?? 0,
+                        'mime' => $batchMeta[$bk]['mime'] ?? 'application/octet-stream',
+                        'updated_at' => gmdate('c'),
+                    ];
                     $synced++;
                 } else {
                     $remaining[] = ['key' => $bk, 'op' => 'put', 'queued_at' => time(), 'attempts' => 1];
                     $failed++;
                 }
             }
-            storage_index_save($idx);
+            if (!empty($syncedUpdates)) {
+                // Tulis eksklusif ke storage_mirror_index.json (terisolasi dari storage_index.json utama)
+                storage_mirror_index_update(function (array $mirrorIdx) use ($syncedUpdates): array {
+                    foreach ($syncedUpdates as $bk => $entry) {
+                        $mirrorIdx['objects'][$bk] = $entry;
+                    }
+                    return $mirrorIdx;
+                });
+            }
         } else {
             foreach ($batchKeys as $bk) {
                 $remaining[] = ['key' => $bk, 'op' => 'put', 'queued_at' => time(), 'attempts' => 1];
@@ -892,14 +1144,24 @@ function storage_mirror_process_queue(?int $maxItems = null, ?int $maxBytes = nu
         }
     }
 
+    $deletedFromMirror = [];
     foreach ($deleteKeys as $dk) {
         $res = storage_gdrive_call('delete', ['key' => $dk]);
         if (is_array($res)) {
+            $deletedFromMirror[] = $dk;
             $synced++;
         } else {
             $remaining[] = ['key' => $dk, 'op' => 'delete', 'queued_at' => time(), 'attempts' => 1];
             $failed++;
         }
+    }
+    if (!empty($deletedFromMirror)) {
+        storage_mirror_index_update(function (array $mirrorIdx) use ($deletedFromMirror): array {
+            foreach ($deletedFromMirror as $dk) {
+                unset($mirrorIdx['objects'][$dk]);
+            }
+            return $mirrorIdx;
+        });
     }
 
     storage_queue_save($remaining);

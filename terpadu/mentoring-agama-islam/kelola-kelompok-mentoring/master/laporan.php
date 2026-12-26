@@ -234,6 +234,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         $report['catatan_terolah'] = $parsed['data'];
         $report['updated_at'] = date('c');
+        $report = ReportRepository::appendEditHistory($oldReportSnapshot, $report, [
+            'entity_type' => 'admin',
+            'entity_id' => 'admin',
+            'name' => 'Admin',
+        ]);
         if (!ReportRepository::save($report)) {
             header('Location: ' . $detailUrl('', 'simpan'), true, 303);
             exit;
@@ -245,6 +250,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($action === 'clear_ai_notes') {
         unset($report['catatan_terolah']);
         $report['updated_at'] = date('c');
+        $report = ReportRepository::appendEditHistory($oldReportSnapshot, $report, [
+            'entity_type' => 'admin',
+            'entity_id' => 'admin',
+            'name' => 'Admin',
+        ]);
         if (!ReportRepository::save($report)) {
             header('Location: ' . $detailUrl('', 'simpan'), true, 303);
             exit;
@@ -300,6 +310,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
 
+        $oldReportSnapshot = $report;
         $report['tanggal'] = $tanggal;
         $report['jam_mulai'] = trim((string)($_POST['jam_mulai'] ?? '')) ?: '16:00';
         $report['jam_selesai'] = trim((string)($_POST['jam_selesai'] ?? '')) ?: '17:30';
@@ -327,10 +338,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             $report['catatan_mode'] = 'link';
             $report['catatan_links'] = $parsedLinks['links'];
+            $parsedPoin = ReportRepository::normalizeCatatanPoin((string)($_POST['catatan_poin'] ?? ''));
+            if (empty($parsedPoin['ok'])) {
+                header('Location: ' . $detailUrl('', 'catatan_poin'), true, 303);
+                exit;
+            }
+            $report['catatan_poin'] = $parsedPoin['points'];
             $report['catatan_mentoring'] = '';
         } else {
             $report['catatan_mode'] = 'teks';
             $report['catatan_links'] = [];
+            $report['catatan_poin'] = [];
             $report['catatan_mentoring'] = mb_substr(trim((string)($_POST['catatan_mentoring'] ?? '')), 0, 50000);
         }
         $report['hadir'] = $hadir;
@@ -339,6 +357,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $report['absen'] = $absen;
         $report['tidak_jelas_kabarnya'] = $tidakJelasNames;
         $report['updated_at'] = date('c');
+        $report = ReportRepository::appendEditHistory($oldReportSnapshot, $report, [
+            'entity_type' => 'admin',
+            'entity_id' => 'admin',
+            'name' => 'Admin',
+        ]);
 
         $compressedImages = null;
         if (isset($_FILES['dokumentasi']) && ($_FILES['dokumentasi']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
@@ -498,6 +521,8 @@ if ($errorKey === 'ai_invalid') {
 
 $catatanMode = ((string)($report['catatan_mode'] ?? 'teks') === 'link') ? 'link' : 'teks';
 $catatanLinks = is_array($report['catatan_links'] ?? null) ? $report['catatan_links'] : [];
+$catatanPoin = is_array($report['catatan_poin'] ?? null) ? $report['catatan_poin'] : [];
+$catatanPoinText = ReportRepository::formatCatatanPoinForTextarea($catatanPoin);
 $catatanLinksText = ReportRepository::formatCatatanLinksForTextarea($catatanLinks);
 $catatanMentoring = (string)($report['catatan_mentoring'] ?? '');
 $catatanTerolah = is_array($report['catatan_terolah'] ?? null) ? $report['catatan_terolah'] : null;
@@ -655,6 +680,17 @@ $attendanceRate = ReportRepository::attendanceRate(
         [data-theme="light"] .attendance-editor th { background: #f1f5f9; color: #475569; border-bottom-color: rgba(15, 23, 42, 0.14); }
         [data-theme="light"] .attendance-editor td { border-bottom-color: rgba(15, 23, 42, 0.1); }
         [data-theme="light"] .ai-result-box { background: #f8fafc; border-color: rgba(15, 23, 42, 0.14); color: #0f172a; }
+        .edit-history-item { background: rgba(15, 23, 42, 0.45); border: 1px solid var(--card-border); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; }
+        .edit-history-meta { font-size: 0.82rem; color: var(--text-muted); margin-bottom: 8px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+        .edit-history-table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+        .edit-history-table th, .edit-history-table td { text-align: left; padding: 6px 8px; border-top: 1px solid var(--card-border); vertical-align: top; }
+        .edit-history-table th { font-size: 0.72rem; text-transform: uppercase; color: var(--text-muted); }
+        .edit-diff-old { color: #f87171; }
+        .edit-diff-new { color: #34d399; }
+        [data-theme="light"] .edit-history-item { background: #f8fafc; border-color: rgba(15, 23, 42, 0.14); }
+        [data-theme="light"] .edit-history-table th, [data-theme="light"] .edit-history-table td { border-top-color: rgba(15, 23, 42, 0.1); }
+        [data-theme="light"] .edit-diff-old { color: #b91c1c; }
+        [data-theme="light"] .edit-diff-new { color: #047857; }
     </style>
 </head>
 <body>
@@ -663,11 +699,55 @@ $attendanceRate = ReportRepository::attendanceRate(
 <div class="container" style="max-width: 1320px;">
     <header class="page-header">
         <h1 class="page-title">Kelola Laporan Mentoring</h1>
-        <p class="page-subtitle"><?= $h($report['nama_tim'] ?? 'Tanpa Tim') ?> &bull; <?= $h($tanggalText) ?> &bull; <?= $h($reportId) ?></p>
+        <p class="page-subtitle">
+            <?= $h($report['nama_tim'] ?? 'Tanpa Tim') ?> &bull; <?= $h($tanggalText) ?> &bull; <?= $h($reportId) ?>
+            <?php if ((int)($report['edit_count'] ?? 0) > 0): ?>
+                &nbsp;<span class="badge-status peringatan">Diedit (<?= (int)$report['edit_count'] ?>&times;)</span>
+            <?php endif; ?>
+        </p>
         <div class="subpage-back">
             <a href="<?= $h($listUrl) ?>">&larr; Kembali ke Kelola Laporan</a>
         </div>
     </header>
+
+    <?php
+    $editHistoryList = is_array($report['edit_history'] ?? null) ? array_slice($report['edit_history'], 0, 2) : [];
+    if ($editHistoryList !== []):
+    ?>
+    <div class="card">
+        <h3 class="card-title">Riwayat Perubahan Laporan (2 Tingkat Terakhir)</h3>
+        <?php foreach ($editHistoryList as $revIdx => $rev): ?>
+            <div class="edit-history-item">
+                <div class="edit-history-meta">
+                    <span class="badge-status <?= $revIdx === 0 ? 'peringatan' : 'aktif' ?>"><?= $revIdx === 0 ? 'Revisi Terbaru' : 'Revisi Sebelumnya' ?></span>
+                    <span>Oleh <strong><?= $h($rev['editor_name'] ?? 'Pengisi Laporan') ?></strong> (<?= $h($rev['editor_type'] ?? '-') ?>)</span>
+                    <span>&bull; <?= $h($rev['edited_at'] ?? '-') ?></span>
+                </div>
+                <?php $revChanges = is_array($rev['changes'] ?? null) ? $rev['changes'] : []; ?>
+                <?php if ($revChanges !== []): ?>
+                    <table class="edit-history-table">
+                        <thead>
+                            <tr>
+                                <th>Kolom</th>
+                                <th>Sebelum</th>
+                                <th>Sesudah</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach ($revChanges as $chg): ?>
+                                <tr>
+                                    <td><strong><?= $h($chg['label'] ?? $chg['field'] ?? '-') ?></strong></td>
+                                    <td class="edit-diff-old"><?= $h(($chg['before'] ?? '') !== '' ? $chg['before'] : '(kosong)') ?></td>
+                                    <td class="edit-diff-new"><?= $h(($chg['after'] ?? '') !== '' ? $chg['after'] : '(kosong)') ?></td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                <?php endif; ?>
+            </div>
+        <?php endforeach; ?>
+    </div>
+    <?php endif; ?>
 
     <div class="card">
         <h3 class="card-title">Catatan Mentee &amp; Mentor<?= $catatanMode === 'link' ? ' (Mode Link)' : ' &amp; Olah AI' ?></h3>
@@ -1066,6 +1146,8 @@ $attendanceRate = ReportRepository::attendanceRate(
         <div class="form-group" id="adminCatatanModeLinkBox" style="<?= $catatanMode === 'link' ? '' : 'display:none;' ?>">
             <label for="catatan_links">Daftar Link Catatan (1 link per baris):</label>
             <textarea form="formUpdateLaporan" name="catatan_links" id="catatan_links" class="form-control" rows="4" placeholder="https://notebooklm.google.com/notebook/...&#10;NotebookLM Sesi 2 | https://notebooklm.google.com/..."><?= $h($catatanLinksText) ?></textarea>
+            <label for="catatan_poin" style="margin-top: 12px; display: block;">Poin-Poin Catatan (Opsional, 1 kalimat per baris):</label>
+            <textarea form="formUpdateLaporan" name="catatan_poin" id="catatan_poin" class="form-control" rows="4" placeholder="Pentingnya menjaga niat sebelum memulai amal."><?= $h($catatanPoinText) ?></textarea>
             <small style="color: var(--text-muted); font-size: 0.78rem; display: block; margin-top: 6px;">
                 Mode Link langsung tampil di halaman publik tanpa prompt/respon AI dan otomatis aktif di laporan berikutnya untuk tim ini hingga dimatikan.
             </small>

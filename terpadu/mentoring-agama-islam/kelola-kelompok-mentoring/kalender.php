@@ -192,10 +192,29 @@ $h = static fn($value): string => htmlspecialchars((string)$value, ENT_QUOTES);
             margin-bottom: 16px;
         }
         .cal-nav {
-            display: flex;
+            display: inline-flex;
             flex-wrap: wrap;
-            gap: 8px;
+            align-items: stretch;
+        }
+        .cal-shortcuts {
+            display: inline-flex;
+            align-items: stretch;
+        }
+        .cal-shortcut-btn {
+            display: inline-flex;
             align-items: center;
+            justify-content: center;
+            min-width: 40px;
+            min-height: 38px;
+            padding: 8px 12px;
+            background: var(--input-bg);
+            color: var(--text-main);
+            text-decoration: none;
+            transition: background 0.2s, color 0.2s;
+        }
+        .cal-shortcut-btn:hover {
+            background: rgba(2, 132, 199, 0.14);
+            color: #38bdf8;
         }
         .cal-nav-btn {
             display: inline-flex;
@@ -210,10 +229,18 @@ $h = static fn($value): string => htmlspecialchars((string)$value, ENT_QUOTES);
             font-size: 0.875rem;
             font-weight: 600;
             text-decoration: none;
-            transition: border-color 0.2s, background 0.2s;
+            transition: border-color 0.2s, background 0.2s, color 0.2s;
         }
         .cal-nav-btn:hover { border-color: var(--primary); background: rgba(2, 132, 199, 0.14); }
         .cal-nav-btn.is-current { border-color: var(--primary); color: #38bdf8; }
+        .cal-field .searchable-select-trigger {
+            min-height: 40px;
+            padding: 8px 10px;
+            font-size: 0.875rem;
+        }
+        .cal-field .searchable-select-panel {
+            z-index: 60;
+        }
 
         .cal-filter-form {
             display: flex;
@@ -478,6 +505,14 @@ $h = static fn($value): string => htmlspecialchars((string)$value, ENT_QUOTES);
         }
         .svg-form-grid .cal-field input:focus,
         .svg-form-grid .cal-field select:focus { border-color: #38bdf8; }
+        .svg-form-grid .searchable-select-trigger {
+            min-height: 42px;
+            height: 42px;
+            padding: 8px 12px;
+            background: #0b1120;
+            border-color: #334155;
+            color: #f8fafc;
+        }
         @media (max-width: 680px) { .svg-form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
         @media (max-width: 440px) { .svg-form-grid { grid-template-columns: 1fr; } }
         .svg-preview-wrap {
@@ -552,6 +587,141 @@ $h = static fn($value): string => htmlspecialchars((string)$value, ENT_QUOTES);
             border-color: rgba(34, 40, 37, 0.14);
             color: #1b2420;
         }
+        [data-theme="light"] .cal-nav-btn {
+            background: #f8faf9;
+            border-color: rgba(34, 40, 37, 0.18);
+            color: #1b2420;
+        }
+        [data-theme="light"] .cal-shortcut-btn {
+            background: #f8faf9;
+            color: #1b2420;
+        }
+        [data-theme="light"] .cal-shortcut-btn:hover {
+            background: rgba(2, 132, 199, 0.1);
+            color: #0284c7;
+        }
+        [data-theme="light"] .cal-nav-btn:hover {
+            background: rgba(2, 132, 199, 0.1);
+            border-color: #0284c7;
+        }
+        [data-theme="light"] .cal-nav-btn.is-current {
+            color: #0284c7;
+        }
+        [data-theme="light"] .cal-field label {
+            color: #475569;
+        }
+        [data-theme="light"] .cal-day-head {
+            border-bottom-color: rgba(34, 40, 37, 0.12);
+        }
+        [data-theme="light"] .cal-day-name {
+            color: #1b2420;
+        }
+        [data-theme="light"] .cal-day.is-today .cal-day-name {
+            color: #0284c7;
+        }
+        [data-theme="light"] .cal-day-date {
+            color: #64748b;
+        }
+        [data-theme="light"] .cal-day-empty {
+            color: #94a3b8;
+        }
+        [data-theme="light"] .cal-item {
+            background: #f8fafc;
+            border-color: rgba(34, 40, 37, 0.14);
+            color: #1b2420;
+        }
+        [data-theme="light"] .cal-item:hover {
+            border-color: #0284c7;
+            background: #f0f9ff;
+        }
+        [data-theme="light"] .cal-time {
+            color: #0284c7;
+        }
+        [data-theme="light"] .cal-badge-ikhwan {
+            background: rgba(2, 132, 199, 0.12);
+            color: #0369a1;
+        }
+        [data-theme="light"] .cal-badge-akhwat {
+            background: rgba(219, 39, 119, 0.12);
+            color: #be185d;
+        }
+        [data-theme="light"] .cal-team {
+            color: #0f172a;
+        }
+        [data-theme="light"] .cal-mentor {
+            color: #475569;
+        }
+        [data-theme="light"] .cal-tema {
+            color: #334155;
+        }
+        [data-theme="light"] .cal-att {
+            border-top-color: rgba(34, 40, 37, 0.12);
+            color: #475569;
+        }
+        [data-theme="light"] .cal-empty-banner {
+            background: rgba(2, 132, 199, 0.08);
+            border-color: rgba(2, 132, 199, 0.28);
+            color: #1e293b;
+        }
+        [data-theme="light"] .cal-exam-banner {
+            background: rgba(220, 38, 38, 0.08);
+            border-color: rgba(220, 38, 38, 0.3);
+            color: #991b1b;
+        }
+        [data-theme="light"] .cal-export-btn {
+            background: rgba(16, 185, 129, 0.12);
+            border-color: rgba(16, 185, 129, 0.4);
+            color: #047857;
+        }
+        [data-theme="light"] .cal-export-btn:hover {
+            background: rgba(16, 185, 129, 0.2);
+            border-color: #10b981;
+        }
+        [data-theme="light"] .svg-modal-box {
+            background: #ffffff;
+            border-color: rgba(34, 40, 37, 0.16);
+            color: #1b2420;
+        }
+        [data-theme="light"] .svg-modal-header {
+            border-bottom-color: rgba(34, 40, 37, 0.14);
+        }
+        [data-theme="light"] .svg-modal-close {
+            background: #f1f5f9;
+            border-color: rgba(34, 40, 37, 0.18);
+            color: #334155;
+        }
+        [data-theme="light"] .svg-modal-close:hover {
+            background: #e2e8f0;
+            color: #0f172a;
+        }
+        [data-theme="light"] .svg-form-grid .cal-field input,
+        [data-theme="light"] .svg-form-grid .cal-field select,
+        [data-theme="light"] .svg-form-grid .searchable-select-trigger {
+            background: #f8faf9;
+            border-color: rgba(34, 40, 37, 0.2);
+            color: #1b2420;
+        }
+        [data-theme="light"] .svg-form-grid .cal-field input:focus,
+        [data-theme="light"] .svg-form-grid .cal-field select:focus,
+        [data-theme="light"] .svg-form-grid .searchable-select-trigger:focus {
+            border-color: #0284c7;
+        }
+        [data-theme="light"] .svg-preview-wrap {
+            border-color: rgba(34, 40, 37, 0.18);
+        }
+        [data-theme="light"] .svg-status {
+            color: #047857;
+        }
+        [data-theme="light"] .svg-btn-secondary {
+            background: #f1f5f9;
+            border-color: rgba(34, 40, 37, 0.2);
+            color: #1b2420;
+        }
+        [data-theme="light"] .svg-btn-secondary:hover {
+            background: #e2e8f0;
+            border-color: #0284c7;
+            color: #0f172a;
+        }
     </style>
 </head>
 <body>
@@ -562,16 +732,23 @@ $h = static fn($value): string => htmlspecialchars((string)$value, ENT_QUOTES);
         <h1 class="page-title">Kalender Mingguan Mentoring</h1>
         <p class="page-subtitle">Pekan <?= $h($weekRangeLabel) ?></p>
         <div class="subpage-back">
-            <a href="./">&larr; Form Pelaporan Mentoring</a>
+            <nav class="ui-btn-group cal-shortcuts" role="group" aria-label="Pintasan halaman publik">
+                <a href="/" class="cal-shortcut-btn" title="Beranda UKMI Polmed" aria-label="Beranda UKMI Polmed">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 10v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V10"/></svg>
+                </a>
+                <a href="daftar" class="cal-shortcut-btn" title="Pendaftaran Mentoring" aria-label="Pendaftaran Mentoring">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg>
+                </a>
+            </nav>
         </div>
     </header>
 
     <div class="card">
         <div class="cal-controls">
-            <nav class="cal-nav" aria-label="Navigasi pekan">
-                <a class="cal-nav-btn" href="<?= $h($buildUrl($prevWeekStr)) ?>">&larr; Pekan Sebelumnya</a>
+            <nav class="cal-nav ui-btn-group" role="group" aria-label="Navigasi pekan">
+                <a class="cal-nav-btn" href="<?= $h($buildUrl($prevWeekStr)) ?>">&laquo; Pekan Sebelumnya</a>
                 <a class="cal-nav-btn <?= $weekStartStr === $thisWeekStartStr ? 'is-current' : '' ?>" href="<?= $h($buildUrl($thisWeekStartStr)) ?>">Pekan Ini</a>
-                <a class="cal-nav-btn" href="<?= $h($buildUrl($nextWeekStr)) ?>">Pekan Berikutnya &rarr;</a>
+                <a class="cal-nav-btn" href="<?= $h($buildUrl($nextWeekStr)) ?>">Pekan Berikutnya &raquo;</a>
             </nav>
 
             <form class="cal-filter-form" method="get" action="kalender" id="kalender-filter-form">
@@ -581,7 +758,7 @@ $h = static fn($value): string => htmlspecialchars((string)$value, ENT_QUOTES);
                 </div>
                 <div class="cal-field">
                     <label for="cal-gender">Gender</label>
-                    <select id="cal-gender" name="gender">
+                    <select id="cal-gender" name="gender" data-searchable>
                         <option value="" <?= $filterGender === '' ? 'selected' : '' ?>>Semua Gender</option>
                         <option value="Ikhwan" <?= $filterGender === 'Ikhwan' ? 'selected' : '' ?>>Ikhwan</option>
                         <option value="Akhwat" <?= $filterGender === 'Akhwat' ? 'selected' : '' ?>>Akhwat</option>
@@ -589,7 +766,7 @@ $h = static fn($value): string => htmlspecialchars((string)$value, ENT_QUOTES);
                 </div>
                 <div class="cal-field">
                     <label for="cal-tim">Tim</label>
-                    <select id="cal-tim" name="tim">
+                    <select id="cal-tim" name="tim" data-searchable>
                         <option value="">Semua Tim</option>
                         <?php foreach ($opsiTim as $timKey => $namaTim): ?>
                             <option value="<?= $h($timKey) ?>" <?= $filterTim === $timKey ? 'selected' : '' ?>><?= $h($namaTim) ?></option>
@@ -598,7 +775,7 @@ $h = static fn($value): string => htmlspecialchars((string)$value, ENT_QUOTES);
                 </div>
                 <button type="button" class="cal-export-btn" id="open-svg-export-btn" title="Ekspor tabel ringkas ke gambar vektor SVG">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                    <span>Ekspor Vektor (SVG)</span>
+                    <span>Ekspor Kalender</span>
                 </button>
             </form>
         </div>
@@ -676,7 +853,7 @@ $h = static fn($value): string => htmlspecialchars((string)$value, ENT_QUOTES);
         <?php if ($totalWeekReports === 0 && $latestReportDate !== ''): ?>
             <div class="cal-empty-banner">
                 <span>Belum ada laporan mentoring pada pekan ini.</span>
-                <a class="cal-nav-btn is-current" href="<?= $h($buildUrl($latestReportDate)) ?>">Lompat ke Pekan Laporan Terbaru &rarr;</a>
+                <a class="cal-nav-btn is-current" href="<?= $h($buildUrl($latestReportDate)) ?>">Lompat ke Pekan Laporan Terbaru &raquo;</a>
             </div>
         <?php endif; ?>
     </div>
@@ -700,7 +877,7 @@ $h = static fn($value): string => htmlspecialchars((string)$value, ENT_QUOTES);
                 </div>
                 <div class="cal-field">
                     <label for="svg-paper">Ukuran Kertas</label>
-                    <select id="svg-paper">
+                    <select id="svg-paper" data-searchable>
                         <option value="A4" selected>A4 (210 × 297 mm)</option>
                         <option value="F4">F4 (215 × 330 mm)</option>
                         <option value="Letter">Letter (216 × 279 mm)</option>
@@ -715,7 +892,7 @@ $h = static fn($value): string => htmlspecialchars((string)$value, ENT_QUOTES);
                 </div>
                 <div class="cal-field">
                     <label for="svg-orient">Orientasi</label>
-                    <select id="svg-orient">
+                    <select id="svg-orient" data-searchable>
                         <option value="portrait">Potret</option>
                         <option value="landscape" selected>Lanskap</option>
                     </select>
@@ -749,8 +926,15 @@ $h = static fn($value): string => htmlspecialchars((string)$value, ENT_QUOTES);
     'calendarUrl' => mentoring_absolute_app_base('kalender') . 'kalender',
 ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
 
+<script src="public/assets/js/searchable-select.js?v=7"></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
+    if (typeof initSearchableSelect === 'function') {
+        document.querySelectorAll('select[data-searchable]').forEach((sel) => {
+            initSearchableSelect(sel);
+        });
+    }
+
     const form = document.getElementById('kalender-filter-form');
     if (form) {
         form.addEventListener('change', () => {

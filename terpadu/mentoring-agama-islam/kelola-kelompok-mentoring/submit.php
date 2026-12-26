@@ -103,6 +103,7 @@ $catatanMentoring = $catatanMode === 'teks'
     ? mb_substr(trim((string)($_POST['catatan_mentoring'] ?? '')), 0, 50000)
     : '';
 $catatanLinks = [];
+$catatanPoin = [];
 if ($catatanMode === 'link') {
     $parsedLinks = ReportRepository::normalizeCatatanLinks((string)($_POST['catatan_links'] ?? ''));
     if (empty($parsedLinks['ok'])) {
@@ -111,6 +112,14 @@ if ($catatanMode === 'link') {
         exit;
     }
     $catatanLinks = $parsedLinks['links'];
+
+    $parsedPoin = ReportRepository::normalizeCatatanPoin((string)($_POST['catatan_poin'] ?? ''));
+    if (empty($parsedPoin['ok'])) {
+        $jsonFail(422, 'catatan_poin', (string)($parsedPoin['error'] ?? 'Poin catatan tidak valid.'));
+        header('Location: ./?error=catatan_poin');
+        exit;
+    }
+    $catatanPoin = $parsedPoin['points'];
 }
 
 // Dapatkan nama tim
@@ -333,6 +342,12 @@ if ($mediaType === 'video' && $videoUpload !== null) {
     $dokPosterPath = '';
 }
 
+$submittedBy = [
+    'entity_type' => (string)($verified['entity_type'] ?? ''),
+    'entity_id' => (string)($verified['entity_id'] ?? ''),
+    'name' => (string)($verified['name'] ?? $verified['entity_name'] ?? $mentorNama),
+];
+
 $reportPayload = [
     'id' => $reportId,
     'tim_id' => $timId,
@@ -353,6 +368,7 @@ $reportPayload = [
     'doa_petugas' => $doaPetugas,
     'catatan_mode' => $catatanMode,
     'catatan_links' => $catatanLinks,
+    'catatan_poin' => $catatanPoin,
     'catatan_mentoring' => $catatanMentoring,
     'hadir' => $hadirList,
     'izin' => $izinList,
@@ -361,6 +377,7 @@ $reportPayload = [
     'tidak_jelas_kabarnya' => $tidakJelasList,
     'media_type' => $mediaType,
     'dokumentasi_poster_path' => $dokPosterPath,
+    'submitted_by' => $submittedBy,
     'created_at' => date('c'),
 ];
 
@@ -403,6 +420,7 @@ Storage::savePointer('laporan', [
     's3_path' => $laporanS3Path,
     'dokumentasi_path' => $dokS3Path,
     'dokumentasi_poster_path' => $dokPosterPath,
+    'submitted_by' => $submittedBy,
     'created_at' => date('c'),
     'crypto' => [
         'key' => $cryptoResult['key_b64'],

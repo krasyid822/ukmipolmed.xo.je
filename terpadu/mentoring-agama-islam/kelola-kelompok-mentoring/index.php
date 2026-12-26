@@ -340,8 +340,13 @@ $formError = match ((string)($_GET['error'] ?? '')) {
                 </div>
                 <label for="catatan_links">Daftar Link Catatan (1 link per baris):</label>
                 <textarea name="catatan_links" id="catatan_links" class="form-control" rows="4" placeholder="Tempel 1 atau beberapa link (1 link per baris), contoh:&#10;https://notebooklm.google.com/notebook/...&#10;NotebookLM Sesi 2 | https://notebooklm.google.com/..."></textarea>
-                <small style="color: var(--text-muted); font-size: 0.78rem; display: block; margin-top: 6px;">
+                <small style="color: var(--text-muted); font-size: 0.78rem; display: block; margin-top: 6px; margin-bottom: 12px;">
                     Hanya menerima URL valid (<code>http://</code> atau <code>https://</code>). Opsional beri label di depan URL dengan pemisah <code>|</code>.
+                </small>
+                <label for="catatan_poin">Poin-Poin Catatan (Opsional, 1 kalimat per baris):</label>
+                <textarea name="catatan_poin" id="catatan_poin" class="form-control" rows="4" placeholder="Contoh:&#10;Pentingnya menjaga niat sebelum memulai amal.&#10;Konsistensi tilawah minimal satu halaman setiap hari."></textarea>
+                <small style="color: var(--text-muted); font-size: 0.78rem; display: block; margin-top: 6px;">
+                    Setiap baris adalah satu poin dan hanya boleh berisi <b>satu kalimat</b> (maks. 20 poin).
                 </small>
             </div>
         </div>

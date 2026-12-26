@@ -15,14 +15,17 @@ use Mentoring\Crypto;
 use Mentoring\S3Client;
 use Mentoring\Storage;
 use Mentoring\Watobot;
+use Mentoring\Biometric;
+
+Biometric::startSession();
 
 $renderError = static function (int $statusCode, string $title, string $message): never {
     \ukmi_respond_error($statusCode, false, [
         'headline' => $title,
         'message' => $message . ' (' . $statusCode . ')',
-        'subdesc' => 'Periksa kembali tautan laporan atau kembali ke formulir pelaporan Mentoring Agama Islam.',
+        'subdesc' => 'Periksa kembali tautan laporan atau lihat kalender mingguan Mentoring Agama Islam.',
         'actions' => [
-            ['label' => '← Kembali ke Form Pelaporan', 'href' => \mentoring_base_path(__DIR__), 'style' => 'primary'],
+            ['label' => 'Lihat Kalender Mingguan', 'href' => \mentoring_base_path(__DIR__) . 'kalender', 'style' => 'primary'],
         ],
     ]);
 };
@@ -92,11 +95,50 @@ if ($catatanMode === 'link' && is_array($report['catatan_links'] ?? null)) {
         }
     }
 }
+$catatanPoin = [];
+if ($catatanMode === 'link' && is_array($report['catatan_poin'] ?? null)) {
+    foreach ($report['catatan_poin'] as $poinItem) {
+        if (!is_scalar($poinItem)) {
+            continue;
+        }
+        $poinText = trim((string)$poinItem);
+        if ($poinText !== '') {
+            $catatanPoin[] = $poinText;
+        }
+    }
+}
 $catatanTerolah = ($catatanMode !== 'link' && is_array($report['catatan_terolah'] ?? null) && trim((string)($report['catatan_terolah']['ringkasan_utama'] ?? '')) !== '')
     ? $report['catatan_terolah']
     : null;
 $sentStatus = isset($_GET['sent']) ? (bool)$_GET['sent'] : null;
 $queuedStatus = !empty($_GET['queued']);
+$editedStatus = !empty($_GET['edited']);
+
+// Tentukan apakah pengunjung saat ini adalah pengisi laporan (terverifikasi biometrik)
+$canEditReport = false;
+$reportTimId = (string)($report['tim_id'] ?? ($pointer['tim_id'] ?? ''));
+if ($reportTimId !== '') {
+    $verified = Biometric::checkVerified($reportTimId);
+    if (!$verified) {
+        $cookieToken = Biometric::getDeviceCookie();
+        if ($cookieToken !== '') {
+            $verified = Biometric::verifyOfflineToken($cookieToken, $reportTimId);
+        }
+    }
+    if ($verified) {
+        $submittedBy = $report['submitted_by'] ?? ($pointer['submitted_by'] ?? null);
+        if (is_array($submittedBy) && trim((string)($submittedBy['entity_id'] ?? '')) !== '') {
+            $canEditReport = ((string)($verified['entity_type'] ?? '') === (string)($submittedBy['entity_type'] ?? ''))
+                && ((string)($verified['entity_id'] ?? '') === (string)($submittedBy['entity_id'] ?? ''));
+        } else {
+            $canEditReport = Biometric::isTeamAllowedForEntity(
+                (string)($verified['entity_type'] ?? ''),
+                (string)($verified['entity_id'] ?? ''),
+                $reportTimId
+            );
+        }
+    }
+}
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -371,7 +413,12 @@ $queuedStatus = !empty($_GET['queued']);
         <p class="meta-subtitle"><?= htmlspecialchars($report['nama_tim']) ?> &bull; <?= htmlspecialchars($report['tanggal']) ?></p>
     </div>
 
-    <?php if ($sentStatus === true): ?>
+    <?php if ($editedStatus): ?>
+        <div class="alert-success">
+            <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
+            Perubahan laporan berhasil disimpan.
+        </div>
+    <?php elseif ($sentStatus === true): ?>
         <div class="alert-success">
             <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
             Laporan berhasil disimpan dan pesan telah dikirimkan ke grup WhatsApp via bot!
@@ -404,30 +451,41 @@ $queuedStatus = !empty($_GET['queued']);
                     <svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>
                     Salin Teks Laporan
                 </button>
-                <a href="./" class="btn btn-secondary">
-                    <svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 17l-5-5m0 0l5-5m-5 5h12"></path></svg>
-                    Buat Laporan Baru
+                <?php if ($canEditReport): ?>
+                <a href="edit-laporan?id=<?= htmlspecialchars(rawurlencode($id)) ?>" class="btn btn-secondary">
+                    <svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg>
+                    Edit Laporan
                 </a>
+                <?php endif; ?>
             </div>
         </div>
     </div>
 
-    <?php if ($catatanMode === 'link' && $catatanLinks !== []): ?>
+    <?php if ($catatanMode === 'link' && ($catatanLinks !== [] || $catatanPoin !== [])): ?>
         <div class="card">
             <div class="content-body">
                 <h2 class="notes-card-title">Catatan Mentoring</h2>
-                <p style="font-size: 0.88rem; color: var(--text-muted); margin-bottom: 14px; line-height: 1.55;">
-                    Catatan sesi mentoring ini dikelola langsung di platform luar. Buka tautan berikut untuk melihat ringkasan dan materinya:
-                </p>
-                <div style="display: flex; flex-direction: column; gap: 10px;">
-                    <?php foreach ($catatanLinks as $cl): ?>
-                        <a href="<?= htmlspecialchars($cl['url'], ENT_QUOTES) ?>" target="_blank" rel="noopener noreferrer"
-                           style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; background: #0b1120; border: 1px solid #334155; border-radius: 10px; color: #38bdf8; text-decoration: none; font-weight: 600; font-size: 0.92rem;">
-                            <span style="overflow-wrap: anywhere;"><?= htmlspecialchars($cl['label'], ENT_QUOTES) ?></span>
-                            <span style="font-size: 0.82rem; color: #94a3b8; white-space: nowrap;">Buka &nearr;</span>
-                        </a>
-                    <?php endforeach; ?>
-                </div>
+                <?php if ($catatanPoin !== []): ?>
+                    <ul style="margin: 0 0 14px 18px; padding: 0; font-size: 0.92rem; line-height: 1.65; color: var(--text-main);">
+                        <?php foreach ($catatanPoin as $poin): ?>
+                            <li style="margin-bottom: 6px;"><?= htmlspecialchars($poin, ENT_QUOTES) ?></li>
+                        <?php endforeach; ?>
+                    </ul>
+                <?php endif; ?>
+                <?php if ($catatanLinks !== []): ?>
+                    <p style="font-size: 0.88rem; color: var(--text-muted); margin-bottom: 14px; line-height: 1.55;">
+                        Catatan sesi mentoring ini dikelola langsung di platform luar. Buka tautan berikut untuk melihat ringkasan dan materinya:
+                    </p>
+                    <div style="display: flex; flex-direction: column; gap: 10px;">
+                        <?php foreach ($catatanLinks as $cl): ?>
+                            <a href="<?= htmlspecialchars($cl['url'], ENT_QUOTES) ?>" target="_blank" rel="noopener noreferrer"
+                               style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; background: #0b1120; border: 1px solid #334155; border-radius: 10px; color: #38bdf8; text-decoration: none; font-weight: 600; font-size: 0.92rem;">
+                                <span style="overflow-wrap: anywhere;"><?= htmlspecialchars($cl['label'], ENT_QUOTES) ?></span>
+                                <span style="font-size: 0.82rem; color: #94a3b8; white-space: nowrap;">Buka &nearr;</span>
+                            </a>
+                        <?php endforeach; ?>
+                    </div>
+                <?php endif; ?>
             </div>
         </div>
     <?php elseif ($catatanTerolah !== null): ?>
