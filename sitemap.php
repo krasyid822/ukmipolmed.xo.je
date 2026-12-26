@@ -221,6 +221,8 @@ function sitemap_urls($baseUrl = SITEMAP_BASE_URL, $storePath = null)
     $urls[] = ['loc' => $baseUrl . '/faq', 'lastmod' => sitemap_faq_lastmod($storePath, $latestPostDate)];
     $urls[] = ['loc' => $baseUrl . '/faq/kotak-saran', 'lastmod' => sitemap_kotak_saran_lastmod($latestPostDate, 'regulasi')];
     $urls[] = ['loc' => $baseUrl . '/faq/kotak-saran/umum', 'lastmod' => sitemap_kotak_saran_lastmod($latestPostDate, 'umum')];
+    $urls[] = ['loc' => $baseUrl . '/palestina', 'lastmod' => sitemap_file_lastmod(__DIR__ . '/palestina.php', $latestPostDate)];
+    $urls[] = ['loc' => $baseUrl . '/palestina/their-view', 'lastmod' => sitemap_file_lastmod(__DIR__ . '/palestina-their-view.php', $latestPostDate)];
     if (!empty($authorHasActivePost[''])) {
         $urls[] = ['loc' => $baseUrl . '/penulis/admin', 'lastmod' => $authorLatestPostDate['']];
     }

@@ -70,6 +70,10 @@ if (preg_match('#^/penulis/([^/]+)/?$#', $uri, $m)) {
     require __DIR__ . '/penulis.php';
     return true;
 }
+if (preg_match('#^/palestina/their-view/?$#', $uri)) {
+    require __DIR__ . '/palestina-their-view.php';
+    return true;
+}
 if ($uri === '/sitemap.xml') {
     require __DIR__ . '/sitemap.php';
     return true;

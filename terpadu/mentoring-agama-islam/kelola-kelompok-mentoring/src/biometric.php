@@ -1215,4 +1215,31 @@ class Biometric {
         }
         return in_array($teamId, self::getAllowedTeamIds($entityType, $entityId), true);
     }
+
+    /**
+     * Periksa apakah entitas biometrik yang sedang terverifikasi adalah pengisi asli
+     * laporan ini (bukan orang lain dan bukan admin — admin mengedit lewat dasbor admin).
+     */
+    public static function canSubmitterEditReport(?array $verified, array $report, ?array $pointer = null): bool {
+        if (!is_array($verified)) {
+            return false;
+        }
+        $verifiedType = strtolower(trim((string)($verified['entity_type'] ?? '')));
+        $verifiedId = trim((string)($verified['entity_id'] ?? ''));
+        if ($verifiedType === '' || $verifiedId === '' || $verifiedType === 'admin') {
+            return false;
+        }
+
+        $submittedBy = $report['submitted_by'] ?? ($pointer['submitted_by'] ?? null);
+        if (!is_array($submittedBy)) {
+            return false;
+        }
+        $submitterType = strtolower(trim((string)($submittedBy['entity_type'] ?? '')));
+        $submitterId = trim((string)($submittedBy['entity_id'] ?? ''));
+        if ($submitterType === '' || $submitterId === '') {
+            return false;
+        }
+
+        return $verifiedType === $submitterType && $verifiedId === $submitterId;
+    }
 }

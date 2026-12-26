@@ -4,7 +4,7 @@
 	<div class="nav" id="site-nav">
 		<div class="brand">
 			<div class="brand-main">
-				<a class="logo-pulse" href="https://share.google/BuCPuMmJQqGoRqHQp" target="_blank" rel="noopener" aria-label="Lokasi &amp; Profil UKMI POLMED">
+				<a class="logo-pulse" href="/palestina" aria-label="Pantauan Berita Palestina &amp; Gerakan Boikot">
 					<img class="logo" src="/logo-ukmi.png" alt="Logo UKMI POLMED" width="150" height="150">
 				</a>
 				<?php echo ukmi_brand_auto('span', 'brand-title'); ?>
@@ -29,7 +29,7 @@
 			<a class="nav-link" href="/#divisi">Divisi</a>
 			<a class="nav-link" href="/#dokumentasi">Dokumentasi</a>
 			<a class="nav-link" href="/blog" data-insight="nav_blog">Blog</a>
-			<a class="btn primary" href="/#daftar" data-scroll-cta="cta-daftar-primary" data-insight="nav_daftar">Daftar sekarang</a>
+			<a class="btn primary" href="/#daftar" data-scroll-cta="cta-daftar-primary" data-insight="nav_daftar">Daftar</a>
 		</div>
 	</div>
 </header>

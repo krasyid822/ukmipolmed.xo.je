@@ -44,7 +44,26 @@ $jsonFail = static function (int $status, string $errorCode, string $message) us
 };
 
 // 1. Ekstraksi dan Validasi Input Form
+$editId = trim((string)($_POST['edit_id'] ?? ''));
+$isEditMode = ($editId !== '');
+$existingPointer = null;
+$existingReport = null;
 $timId = trim($_POST['tim_id'] ?? '');
+
+if ($isEditMode) {
+    $existingPointer = Storage::findPointer('laporan', $editId);
+    $existingReport = $existingPointer ? ReportRepository::load($editId) : null;
+    if (!$existingPointer || !$existingReport) {
+        $jsonFail(404, 'not_found', 'Laporan yang akan diedit tidak ditemukan.');
+        ukmi_respond_error(404, false, [
+            'headline' => 'Laporan Tidak Ditemukan',
+            'message' => 'Laporan yang akan diedit tidak ditemukan (404)',
+            'subdesc' => 'Periksa kembali tautan laporan Anda.',
+            'actions' => [['label' => '← Lihat Kalender Mingguan', 'href' => mentoring_base_path(__DIR__) . 'kalender', 'style' => 'primary']],
+        ]);
+    }
+    $timId = (string)($existingReport['tim_id'] ?? ($existingPointer['tim_id'] ?? $timId));
+}
 
 // Enforcing verifikasi biometrik sebelum formulir dapat disubmit (sesi atau HttpOnly device cookie).
 $verified = Biometric::checkVerified($timId);
@@ -64,7 +83,17 @@ if (!$verified) {
     ]);
 }
 
-if (!Biometric::isTeamAllowedForEntity((string)($verified['entity_type'] ?? ''), (string)($verified['entity_id'] ?? ''), $timId)) {
+if ($isEditMode) {
+    if (!Biometric::canSubmitterEditReport($verified, $existingReport, $existingPointer)) {
+        $jsonFail(403, 'edit_forbidden', 'Akses ditolak: mode edit langsung hanya dapat diakses oleh pengisi laporan ini dengan biometrik yang sesuai. Admin dapat mengedit lewat dasbor admin.');
+        ukmi_respond_error(403, false, [
+            'headline' => 'Akses Edit Ditolak',
+            'message' => 'Mode edit langsung hanya dapat diakses oleh pengisi laporan ini dengan biometrik yang sesuai. (403)',
+            'subdesc' => 'Admin dapat mengedit laporan melalui dasbor admin.',
+            'actions' => [['label' => '← Kembali ke Laporan', 'href' => mentoring_base_path(__DIR__) . 'view?id=' . rawurlencode($editId), 'style' => 'primary']],
+        ]);
+    }
+} elseif (!Biometric::isTeamAllowedForEntity((string)($verified['entity_type'] ?? ''), (string)($verified['entity_id'] ?? ''), $timId)) {
     $jsonFail(403, 'team_not_allowed', 'Akses ditolak: Anda tidak memiliki relasi langsung dengan kelompok mentoring yang dipilih.');
     ukmi_respond_error(403, false, [
         'headline' => 'Kelompok Tidak Diizinkan',
@@ -195,8 +224,65 @@ foreach ($selectedTeam['mentees'] as $m) {
     ];
 }
 
-// 3. Generate ID Laporan Unik (contoh: rep-20261120-xxxx)
-$reportId = 'rep-' . date('Ymd') . '-' . substr(bin2hex(random_bytes(4)), 0, 8);
+// 3. Generate ID Laporan Unik (contoh: rep-20261120-xxxx) atau gunakan ID lama saat mode edit
+$reportId = $isEditMode ? $editId : ('rep-' . date('Ymd') . '-' . substr(bin2hex(random_bytes(4)), 0, 8));
+
+if ($isEditMode && is_array($existingReport)) {
+    $updated = $existingReport;
+    $updated['tim_id'] = $timId;
+    $updated['nama_tim'] = $namaTim;
+    $updated['tanggal'] = $tanggal;
+    $updated['jam_mulai'] = $jamMulai;
+    $updated['jam_selesai'] = $jamSelesai;
+    $updated['tempat'] = $tempat;
+    $updated['tema'] = $tema;
+    $updated['mentor'] = $mentorNama;
+    $updated['moderator'] = $moderator;
+    $updated['tilawah'] = $tilawah;
+    $updated['tadabbur_petugas'] = $tadabburPetugas;
+    $updated['tadabbur_surah_ayat'] = $tadabburSurahAyat;
+    $updated['tadabbur_inti'] = $tadabburInti;
+    $updated['kultum_petugas'] = $kultumPetugas;
+    $updated['kultum_judul_inti'] = $kultumJudulInti;
+    $updated['doa_petugas'] = $doaPetugas;
+    $updated['catatan_mode'] = $catatanMode;
+    $updated['catatan_links'] = $catatanLinks;
+    $updated['catatan_poin'] = $catatanPoin;
+    $updated['catatan_mentoring'] = $catatanMentoring;
+    $updated['hadir'] = $hadirList;
+    $updated['izin'] = $izinList;
+    $updated['izin_keterangan'] = $izinKeterangan;
+    $updated['absen'] = $absenList;
+    $updated['tidak_jelas_kabarnya'] = $tidakJelasList;
+    $updated['updated_at'] = date('c');
+
+    $editor = [
+        'entity_type' => (string)($verified['entity_type'] ?? 'mentor'),
+        'entity_id' => (string)($verified['entity_id'] ?? ''),
+        'name' => (string)($verified['name'] ?? $verified['entity_name'] ?? $mentorNama ?: 'Pengisi Laporan'),
+    ];
+    $updated = ReportRepository::appendEditHistory($existingReport, $updated, $editor);
+
+    if (!ReportRepository::save($updated)) {
+        $jsonFail(500, 'save_failed', 'Gagal menyimpan perubahan laporan. Silakan coba lagi.');
+        header('Location: ./?edit=' . urlencode($editId) . '&error=storage');
+        exit;
+    }
+
+    $editViewUrl = 'view?id=' . urlencode($editId) . '&edited=1';
+    if ($isAjax) {
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode([
+            'success' => true,
+            'report_id' => $editId,
+            'view_url' => $editViewUrl,
+            'message' => 'Perubahan laporan berhasil disimpan.',
+        ]);
+        exit;
+    }
+    header('Location: ' . $editViewUrl, true, 303);
+    exit;
+}
 
 // 4. Validasi & Optimasi Media Dokumentasi (gambar atau video; tidak ada placeholder)
 $compressedImages = null;

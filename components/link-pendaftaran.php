@@ -36,6 +36,9 @@ if (($adminComponentMode ?? '') === 'handle') {
 		<h2>Link form pendaftaran</h2>
 		<span class="cred-badge cred-badge--accent"><?php echo htmlspecialchars($registration['platform'] ?? 'Google Form', ENT_QUOTES, 'UTF-8'); ?></span>
 	</div>
+	<p class="cred-section-desc" style="margin: 4px 0 12px; font-size: 0.88rem; color: var(--muted, #94a3b8);">
+		Gunakan bagian ini untuk mengatur tautan formulir pendaftaran event yang sedang berlangsung saat ini, misalnya Oprec, PPI, dan kegiatan lainnya.
+	</p>
 	<div class="cred-toolbar">
 		<input type="search" id="reg_link_search" placeholder="Cari platform atau link pendaftaran..." aria-label="Cari link pendaftaran">
 		<label class="cred-per-page" for="reg_link_per_page">

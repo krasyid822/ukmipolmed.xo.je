@@ -59,6 +59,9 @@ RewriteRule ^faq/kotak-saran/?$ kotak-saran.php [L,QSA]
 RewriteRule ^penulis/?$ penulis.php?u=admin [L,QSA]
 RewriteRule ^penulis/([^/]+)/?$ penulis.php?u=$1 [L,QSA]
 
+# Palestina Their View (perbandingan multi-perspektif)
+RewriteRule ^palestina/their-view/?$ palestina-their-view.php [L,QSA]
+
 # ── Hilangkan ekstensi .php di semua URL ──
 # Komponen PHP internal hanya di-include server-side, bukan entry point web.
 RewriteRule ^components/.*\.php$ - [R=404,L]

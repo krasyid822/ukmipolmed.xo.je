@@ -12,9 +12,76 @@ declare(strict_types=1);
 require_once __DIR__ . '/bootstrap.php';
 session_start();
 
+use Mentoring\Biometric;
 use Mentoring\BirthdayReminder;
 use Mentoring\MasterData;
 use Mentoring\ReportRepository;
+use Mentoring\Storage;
+
+$editId = trim((string)($_GET['edit'] ?? ''));
+$isEditMode = false;
+$editReport = null;
+$editPrefill = null;
+if ($editId !== '') {
+    $editPointer = Storage::findPointer('laporan', $editId);
+    $editReport = $editPointer ? ReportRepository::load($editId) : null;
+    if (!$editPointer || !$editReport) {
+        ukmi_respond_error(404, false, [
+            'headline' => 'Laporan Tidak Ditemukan',
+            'message' => 'Laporan dengan ID tersebut tidak ditemukan. (404)',
+            'subdesc' => 'Periksa kembali tautan laporan yang ingin diubah.',
+            'actions' => [
+                ['label' => 'Lihat Kalender Mingguan', 'href' => mentoring_base_path(__DIR__) . 'kalender', 'style' => 'primary'],
+            ],
+        ]);
+    }
+    $editTimId = (string)($editReport['tim_id'] ?? ($editPointer['tim_id'] ?? ''));
+    $verified = Biometric::checkVerified($editTimId);
+    if (!$verified) {
+        $cookieToken = Biometric::getDeviceCookie();
+        if ($cookieToken !== '') {
+            $verified = Biometric::verifyOfflineToken($cookieToken, $editTimId);
+        }
+    }
+    if (!Biometric::canSubmitterEditReport($verified, $editReport, $editPointer)) {
+        ukmi_respond_error(403, false, [
+            'headline' => 'Akses Edit Ditolak',
+            'message' => 'Mode edit langsung hanya dapat diakses oleh pengisi laporan ini dengan biometrik yang sesuai. (403)',
+            'subdesc' => 'Admin dapat mengedit laporan melalui dasbor admin.',
+            'actions' => [
+                ['label' => 'Kembali ke Laporan', 'href' => mentoring_base_path(__DIR__) . 'view?id=' . rawurlencode($editId), 'style' => 'primary'],
+            ],
+        ]);
+    }
+    $isEditMode = true;
+    $editPrefill = [
+        'id' => $editId,
+        'tim_id' => $editTimId,
+        'tanggal' => (string)($editReport['tanggal'] ?? date('Y-m-d')),
+        'jam_mulai' => (string)($editReport['jam_mulai'] ?? '16:00'),
+        'jam_selesai' => (string)($editReport['jam_selesai'] ?? '17:30'),
+        'tempat' => (string)($editReport['tempat'] ?? ''),
+        'mentor' => (string)($editReport['mentor'] ?? ''),
+        'tema' => (string)($editReport['tema'] ?? ''),
+        'moderator' => (string)($editReport['moderator'] ?? ''),
+        'tilawah' => (string)($editReport['tilawah'] ?? ''),
+        'tadabbur_petugas' => (string)($editReport['tadabbur_petugas'] ?? ''),
+        'tadabbur_surah_ayat' => (string)($editReport['tadabbur_surah_ayat'] ?? ''),
+        'tadabbur_inti' => (string)($editReport['tadabbur_inti'] ?? ''),
+        'kultum_petugas' => (string)($editReport['kultum_petugas'] ?? ''),
+        'kultum_judul_inti' => (string)($editReport['kultum_judul_inti'] ?? ''),
+        'doa_petugas' => (string)($editReport['doa_petugas'] ?? ''),
+        'catatan_mode' => ((string)($editReport['catatan_mode'] ?? 'teks') === 'link') ? 'link' : 'teks',
+        'catatan_mentoring' => (string)($editReport['catatan_mentoring'] ?? ''),
+        'catatan_links' => ReportRepository::formatCatatanLinksForTextarea(is_array($editReport['catatan_links'] ?? null) ? $editReport['catatan_links'] : []),
+        'catatan_poin' => ReportRepository::formatCatatanPoinForTextarea(is_array($editReport['catatan_poin'] ?? null) ? $editReport['catatan_poin'] : []),
+        'hadir' => array_values(array_map('strval', is_array($editReport['hadir'] ?? null) ? $editReport['hadir'] : [])),
+        'izin' => array_values(array_map('strval', is_array($editReport['izin'] ?? null) ? $editReport['izin'] : [])),
+        'izin_keterangan' => is_array($editReport['izin_keterangan'] ?? null) ? $editReport['izin_keterangan'] : new \stdClass(),
+        'absen' => array_values(array_map('strval', is_array($editReport['absen'] ?? null) ? $editReport['absen'] : [])),
+        'tidak_jelas_kabarnya' => array_values(array_map('strval', is_array($editReport['tidak_jelas_kabarnya'] ?? null) ? $editReport['tidak_jelas_kabarnya'] : [])),
+    ];
+}
 
 $teams = MasterData::getTeamsForForm();
 $masterData = MasterData::loadAll();
@@ -51,7 +118,7 @@ $formError = match ((string)($_GET['error'] ?? '')) {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Formulir Pelaporan Mentoring Agama Islam</title>
+    <title><?= $isEditMode ? 'Edit Laporan Mentoring Agama Islam' : 'Formulir Pelaporan Mentoring Agama Islam' ?></title>
     <link rel="icon" type="image/jpeg" href="public/assets/img/favicon.jpeg">
     <!-- PWA Metadata (Input Laporan) -->
     <link rel="manifest" href="manifest-laporan.webmanifest">
@@ -86,9 +153,16 @@ $formError = match ((string)($_GET['error'] ?? '')) {
     <?php endif; ?>
 
     <header class="page-header">
-        <h1 class="page-title">Pelaporan Mentoring Agama Islam</h1>
+        <h1 class="page-title"><?= $isEditMode ? 'Edit Laporan Mentoring Agama Islam' : 'Pelaporan Mentoring Agama Islam' ?></h1>
         <p class="page-subtitle">Unit Kegiatan Mahasiswa Islam (UKMI) Politeknik Negeri Medan</p>
     </header>
+
+    <?php if ($isEditMode): ?>
+        <div class="mai-top-alert" style="background: rgba(2, 132, 199, 0.12); border: 1px solid rgba(56, 189, 248, 0.45); color: #bae6fd; padding: 12px 16px; border-radius: 10px; margin-bottom: 16px; font-size: 0.9rem; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
+            <span>Mode edit laporan aktif. Perubahan dicatat otomatis oleh sistem.</span>
+            <a href="view?id=<?= htmlspecialchars(rawurlencode($editId)) ?>" style="color: #38bdf8; font-weight: 600; text-decoration: none;">← Kembali ke Laporan</a>
+        </div>
+    <?php endif; ?>
 
     <?= BirthdayReminder::renderBanner($todayBirthdays, 'ultah') ?>
 
@@ -149,6 +223,9 @@ $formError = match ((string)($_GET['error'] ?? '')) {
         </aside>
 
         <form action="submit" method="POST" enctype="multipart/form-data" id="reportForm" class="mai-report-form" novalidate>
+        <?php if ($isEditMode): ?>
+            <input type="hidden" name="edit_id" value="<?= htmlspecialchars($editId) ?>">
+        <?php endif; ?>
         
         <!-- BAGIAN 1: IDENTITAS PERTEMUAN -->
         <div class="card">
@@ -293,7 +370,7 @@ $formError = match ((string)($_GET['error'] ?? '')) {
             <p style="font-size: 0.85rem; color: var(--text-muted); margin: -6px 0 14px; line-height: 1.5;">Foto dan video akan diproses serta dikompres otomatis di browser terlebih dahulu sebelum diunggah untuk menghemat kuota (batas akhir video maks. 15 MB).</p>
 
             <div class="form-group">
-                <label for="dokumentasi">Unggah Foto atau Video Dokumentasi:</label>
+                <label for="dokumentasi">Unggah Foto atau Video Dokumentasi<?= $isEditMode ? ' (Opsional — kosongkan jika tidak mengganti)' : '' ?>:</label>
                 <div class="file-picker-wrap">
                     <input type="file" name="dokumentasi" id="dokumentasi" class="file-picker-input" accept="image/*,video/*">
                     <label for="dokumentasi" class="file-picker-btn" id="dokumentasiPickerBtn">Pilih File</label>
@@ -354,7 +431,7 @@ $formError = match ((string)($_GET['error'] ?? '')) {
         <!-- TOMBOL KIRIM LAPORAN -->
         <button type="submit" class="submit-btn" id="btnSubmit">
             <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"></path></svg>
-            Kirim & Publikasikan Laporan Mentoring
+            <?= $isEditMode ? 'Simpan Perubahan Laporan' : 'Kirim & Publikasikan Laporan Mentoring' ?>
         </button>
 
     </form>
@@ -1752,6 +1829,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     }
                 }
             }
+            const isEditMode = Boolean(window.__MAI_EDIT_REPORT__ && window.__MAI_EDIT_REPORT__.id);
             const requiredFields = [
                 { el: timSelect, label: 'Kelompok Mentoring', isFile: false },
                 { el: reportFormEl.elements['tanggal'], label: 'Tanggal Pertemuan', isFile: false },
@@ -1760,7 +1838,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 { el: reportFormEl.elements['tempat'], label: 'Tempat Pelaksanaan', isFile: false },
                 { el: mentorSelect, label: 'Nama Pendamping / Mentor', isFile: false },
                 { el: reportFormEl.elements['tema'], label: 'Tema Pembahasan', isFile: false },
-                { el: fileInput, label: 'Media Dokumentasi Kegiatan', isFile: true }
+                ...(isEditMode ? [] : [{ el: fileInput, label: 'Media Dokumentasi Kegiatan', isFile: true }])
             ];
 
             const missing = [];
@@ -1870,8 +1948,111 @@ document.addEventListener('DOMContentLoaded', () => {
             initialTeams: <?= json_encode($teams, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>
         });
     }
+
+    <?php if ($isEditMode && is_array($editPrefill)): ?>
+    // Mode Edit: isi otomatis seluruh field dari laporan yang ada
+    (function applyEditReportPrefill() {
+        const data = window.__MAI_EDIT_REPORT__;
+        if (!data || !reportFormEl) return;
+        const setVal = (name, val) => {
+            const el = reportFormEl.elements[name];
+            if (el) el.value = val ?? '';
+        };
+        setVal('tanggal', data.tanggal);
+        setVal('jam_mulai', data.jam_mulai);
+        setVal('jam_selesai', data.jam_selesai);
+        setVal('tempat', data.tempat);
+        setVal('tema', data.tema);
+        setVal('tilawah', data.tilawah);
+        setVal('tadabbur_surah_ayat', data.tadabbur_surah_ayat);
+        setVal('tadabbur_inti', data.tadabbur_inti);
+        setVal('kultum_judul_inti', data.kultum_judul_inti);
+        setVal('catatan_mentoring', data.catatan_mentoring);
+        setVal('catatan_links', data.catatan_links);
+        setVal('catatan_poin', data.catatan_poin);
+        if (typeof window.applyTeamCatatanMode === 'function') {
+            window.applyTeamCatatanMode(data.catatan_mode || 'teks', null);
+            setVal('catatan_links', data.catatan_links);
+            setVal('catatan_poin', data.catatan_poin);
+        }
+
+        const norm = (s) => String(s || '').trim().toLowerCase();
+        const hadirSet = new Set((data.hadir || []).map(norm));
+        const izinSet = new Set((data.izin || []).map(norm));
+        const absenSet = new Set((data.absen || []).map(norm));
+        const tdkJelasSet = new Set((data.tidak_jelas_kabarnya || []).map(norm));
+        const izinKetMap = {};
+        if (data.izin_keterangan && typeof data.izin_keterangan === 'object') {
+            Object.entries(data.izin_keterangan).forEach(([k, v]) => {
+                izinKetMap[norm(k)] = String(v || '');
+            });
+        }
+
+        const applyMembersAndAttendance = () => {
+            const setSelectVal = (sel, val) => {
+                if (!sel || !val) return;
+                sel.value = val;
+                if (sel.value !== val) {
+                    const opt = Array.from(sel.options).find(o => norm(o.value) === norm(val) || norm(o.textContent) === norm(val));
+                    if (opt) sel.value = opt.value;
+                }
+                searchableControllers.get(sel)?.update();
+            };
+            setSelectVal(mentorSelect, data.mentor);
+            setSelectVal(document.getElementById('moderator'), data.moderator);
+            setSelectVal(document.getElementById('doa_petugas'), data.doa_petugas);
+            setSelectVal(document.getElementById('tadabbur_petugas'), data.tadabbur_petugas);
+            setSelectVal(document.getElementById('kultum_petugas'), data.kultum_petugas);
+
+            const radios = attendanceContainer.querySelectorAll('input[type="radio"]');
+            radios.forEach((radio) => {
+                const row = radio.closest('.attendance-item, .mentee-row, tr, [data-mentee-name]');
+                const nameEl = row ? row.querySelector('.mentee-name, [data-name]') : null;
+                const mName = norm(radio.dataset.name || (nameEl ? nameEl.textContent : '') || '');
+                if (!mName) return;
+                const val = norm(radio.value);
+                if (izinSet.has(mName) && val === 'izin') {
+                    radio.checked = true;
+                    radio.dispatchEvent(new Event('change', { bubbles: true }));
+                    const ketInput = row?.querySelector('input[name^="izin_ket"], input[name^="izin_keterangan"], .izin-ket-input');
+                    if (ketInput && izinKetMap[mName]) ketInput.value = izinKetMap[mName];
+                } else if (absenSet.has(mName) && val === 'absen') {
+                    radio.checked = true;
+                    radio.dispatchEvent(new Event('change', { bubbles: true }));
+                } else if (tdkJelasSet.has(mName) && (val === 'tidak_jelas_kabarnya' || val === 'tidak_jelas' || val === 'tdk_jelas')) {
+                    radio.checked = true;
+                    radio.dispatchEvent(new Event('change', { bubbles: true }));
+                } else if (hadirSet.has(mName) && val === 'hadir') {
+                    radio.checked = true;
+                    radio.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+            });
+        };
+
+        if (timSelect && data.tim_id) {
+            timSelect.value = data.tim_id;
+            searchableControllers.get(timSelect)?.update();
+            const observer = new MutationObserver(() => {
+                if (attendanceContainer.querySelector('input[type="radio"]')) {
+                    observer.disconnect();
+                    setTimeout(applyMembersAndAttendance, 60);
+                }
+            });
+            observer.observe(attendanceContainer, { childList: true, subtree: true });
+            timSelect.dispatchEvent(new Event('change', { bubbles: true }));
+            setTimeout(() => {
+                observer.disconnect();
+                applyMembersAndAttendance();
+            }, 3500);
+        }
+    })();
+    <?php endif; ?>
+
     fetch('/status?event=mentoring_view', { method: 'POST', keepalive: true }).catch(() => {});
 });
 </script>
+<?php if ($isEditMode && is_array($editPrefill)): ?>
+<script>window.__MAI_EDIT_REPORT__ = <?= json_encode($editPrefill, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;</script>
+<?php endif; ?>
 </body>
 </html>

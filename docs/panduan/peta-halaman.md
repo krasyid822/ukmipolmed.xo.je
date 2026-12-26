@@ -2,7 +2,7 @@
 title: "Peta Halaman (Publik & Privat)"
 description: "Peta halaman utama website UKMI Polmed (publik, panel admin, pendaftar, input laporan, data master) dalam format treeview."
 permalink: /panduan/peta-halaman/
-last_modified_at: 2026-12-23
+last_modified_at: 2026-12-26
 category: "Mulai"
 order: 3
 schema_type: TechArticle
@@ -27,6 +27,8 @@ ukmipolmed.my.id/
 │   ├── /dokumen ..................... Dokumen & Aturan Organisasi [Publik]
 │   ├── /kotak-saran ................. Kotak Saran & Aspirasi [Publik]
 │   ├── /bug-report .................. Lapor Bug & Masukan [Publik]
+│   ├── /palestina ................... Pantauan Berita & Jurnalis Palestina + Boikot [Publik]
+│   ├── /palestina/their-view ........ Perbandingan Perspektif Palestina–Israel & Prompt AI [Publik]
 │   └── /status ...................... Status Sistem & BI Dashboard [Publik]
 │
 ├── /admin ........................... Panel Admin [Privat]
