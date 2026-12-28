@@ -78,19 +78,71 @@ function palestina_fallback_items(): array
 }
 
 /**
- * Terjemahkan judul & ringkasan item berita secara paralel.
- * Provider utama: clients5.google.com, fallback: api.mymemory.translated.net.
+ * Helper HTTP GET ringan (tanpa curl_multi_*) agar aman di shared hosting.
+ */
+function palestina_http_get(string $url, int $connectTimeout = 2, int $timeout = 3, array $headers = []): string
+{
+	$ua = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+	if (function_exists('curl_init')) {
+		$ch = curl_init($url);
+		if ($ch === false) {
+			return '';
+		}
+		$opts = [
+			CURLOPT_RETURNTRANSFER => true,
+			CURLOPT_FOLLOWLOCATION => true,
+			CURLOPT_MAXREDIRS => 3,
+			CURLOPT_CONNECTTIMEOUT => $connectTimeout,
+			CURLOPT_TIMEOUT => $timeout,
+			CURLOPT_SSL_VERIFYPEER => true,
+			CURLOPT_USERAGENT => $ua,
+		];
+		if (!empty($headers)) {
+			$opts[CURLOPT_HTTPHEADER] = $headers;
+		}
+		curl_setopt_array($ch, $opts);
+		$body = curl_exec($ch);
+		$httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+		curl_close($ch);
+		if (is_string($body) && $body !== '' && $httpCode >= 200 && $httpCode < 400) {
+			return $body;
+		}
+		return '';
+	}
+
+	$headerStr = "User-Agent: {$ua}\r\n";
+	foreach ($headers as $h) {
+		$headerStr .= $h . "\r\n";
+	}
+	$ctx = stream_context_create([
+		'http' => [
+			'method' => 'GET',
+			'timeout' => $timeout,
+			'ignore_errors' => true,
+			'header' => $headerStr,
+		],
+		'ssl' => [
+			'verify_peer' => true,
+			'verify_peer_name' => true,
+		],
+	]);
+	$body = @file_get_contents($url, false, $ctx);
+	return is_string($body) ? $body : '';
+}
+
+/**
+ * Terjemahkan judul & ringkasan item berita secara batch (tanpa curl_multi_*).
+ * Provider: clients5.google.com. Jika gagal/timeout, pertahankan teks asli.
  */
 function palestina_translate_items(array $items, string $targetLang, float $deadlineTs = 0.0): array
 {
-	if (empty($items) || !preg_match('/^[a-z]{2}$/', $targetLang) || !function_exists('curl_init') || !function_exists('curl_multi_init')) {
+	if (empty($items) || !preg_match('/^[a-z]{2}$/', $targetLang)) {
 		return ['items' => $items, 'translated' => false];
 	}
 	if ($deadlineTs > 0 && microtime(true) >= $deadlineTs) {
 		return ['items' => $items, 'translated' => false];
 	}
 
-	$ua = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 	$pending = [];
 	$anyTranslated = false;
 
@@ -106,151 +158,86 @@ function palestina_translate_items(array $items, string $targetLang, float $dead
 		if ($title === '' && $excerpt === '') {
 			continue;
 		}
-		$pending[$i] = ['title' => $title, 'excerpt' => $excerpt, 'src_lang' => $srcLang];
+		$pending[$i] = ['title' => $title, 'excerpt' => $excerpt];
 	}
 
 	if (empty($pending)) {
 		return ['items' => $items, 'translated' => $anyTranslated];
 	}
 
-	// Putaran 1: clients5.google.com
-	$mh = curl_multi_init();
-	$requests = [];
+	$sep = "\n<<<UKMI_SEP>>>\n";
+	$batches = [];
+	$curBatch = [];
+	$curLen = 0;
+
 	foreach ($pending as $i => $p) {
 		$joined = $p['excerpt'] !== '' ? ($p['title'] . "\n" . $p['excerpt']) : $p['title'];
+		$addLen = strlen($joined) + strlen($sep);
+		if (!empty($curBatch) && (count($curBatch) >= 6 || ($curLen + $addLen) > 1200)) {
+			$batches[] = $curBatch;
+			$curBatch = [];
+			$curLen = 0;
+		}
+		$curBatch[$i] = ['text' => $joined, 'has_excerpt' => ($p['excerpt'] !== '')];
+		$curLen += $addLen;
+	}
+	if (!empty($curBatch)) {
+		$batches[] = $curBatch;
+	}
+
+	foreach ($batches as $batch) {
+		if ($deadlineTs > 0 && microtime(true) >= $deadlineTs) {
+			break;
+		}
+		$indices = array_keys($batch);
+		$texts = array_map(static fn($v) => $v['text'], array_values($batch));
+		$combined = implode($sep, $texts);
 		$url = 'https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl='
 			. rawurlencode($targetLang)
 			. '&q='
-			. rawurlencode($joined);
-		$ch = curl_init($url);
-		if ($ch === false) {
+			. rawurlencode($combined);
+
+		$body = palestina_http_get($url, 2, 3);
+		if ($body === '') {
 			continue;
 		}
-		curl_setopt_array($ch, [
-			CURLOPT_RETURNTRANSFER => true,
-			CURLOPT_FOLLOWLOCATION => true,
-			CURLOPT_CONNECTTIMEOUT => 2,
-			CURLOPT_TIMEOUT => 4,
-			CURLOPT_SSL_VERIFYPEER => true,
-			CURLOPT_USERAGENT => $ua,
-		]);
-		curl_multi_add_handle($mh, $ch);
-		$requests[$i] = $ch;
-	}
-
-	$running = null;
-	do {
-		$status = curl_multi_exec($mh, $running);
-		if ($running > 0) {
-			curl_multi_select($mh, 0.5);
-		}
-	} while ($running > 0 && $status === CURLM_OK);
-
-	$failed = [];
-	foreach ($requests as $i => $ch) {
-		$body = curl_multi_getcontent($ch);
-		$httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-		curl_multi_remove_handle($mh, $ch);
-
+		$json = json_decode($body, true);
 		$fullText = '';
-		if (is_string($body) && $body !== '' && $httpCode >= 200 && $httpCode < 400) {
-			$json = json_decode($body, true);
-			if (is_array($json)) {
-				if (isset($json[0]) && is_array($json[0]) && isset($json[0][0]) && is_string($json[0][0])) {
-					$fullText = trim($json[0][0]);
-				} elseif (isset($json[0]) && is_string($json[0])) {
-					$fullText = trim($json[0]);
-				}
+		if (is_array($json)) {
+			if (isset($json[0]) && is_array($json[0]) && isset($json[0][0]) && is_string($json[0][0])) {
+				$fullText = trim($json[0][0]);
+			} elseif (isset($json[0]) && is_string($json[0])) {
+				$fullText = trim($json[0]);
 			}
 		}
-
 		if ($fullText === '') {
-			$failed[$i] = $pending[$i];
 			continue;
 		}
 
-		if ($pending[$i]['excerpt'] !== '') {
-			$lines = explode("\n", $fullText, 2);
-			if (trim($lines[0] ?? '') !== '') {
-				$items[$i]['title'] = trim($lines[0]);
-			}
-			if (trim($lines[1] ?? '') !== '') {
-				$items[$i]['excerpt'] = trim($lines[1]);
-			}
-		} else {
-			$items[$i]['title'] = $fullText;
-		}
-		$items[$i]['translated'] = true;
-		$anyTranslated = true;
-	}
-	curl_multi_close($mh);
-
-	// Putaran 2 (fallback): MyMemory API untuk item yang gagal di putaran 1
-	if (!empty($failed) && ($deadlineTs <= 0 || microtime(true) < $deadlineTs)) {
-		$mh2 = curl_multi_init();
-		$requests2 = [];
-		foreach ($failed as $i => $p) {
-			$joined = $p['excerpt'] !== '' ? ($p['title'] . ' || ' . $p['excerpt']) : $p['title'];
-			if (strlen($joined) > 480) {
-				$joined = substr($joined, 0, 480);
-			}
-			$pair = ($p['src_lang'] !== '' && $p['src_lang'] !== $targetLang ? $p['src_lang'] : 'en') . '|' . $targetLang;
-			$url = 'https://api.mymemory.translated.net/get?q=' . rawurlencode($joined) . '&langpair=' . rawurlencode($pair);
-			$ch = curl_init($url);
-			if ($ch === false) {
-				continue;
-			}
-			curl_setopt_array($ch, [
-				CURLOPT_RETURNTRANSFER => true,
-				CURLOPT_FOLLOWLOCATION => true,
-				CURLOPT_CONNECTTIMEOUT => 2,
-				CURLOPT_TIMEOUT => 4,
-				CURLOPT_SSL_VERIFYPEER => true,
-				CURLOPT_USERAGENT => $ua,
-			]);
-			curl_multi_add_handle($mh2, $ch);
-			$requests2[$i] = $ch;
+		$parts = preg_split('/\s*<<<\s*UKMI_SEP\s*>>>\s*/i', $fullText);
+		if (!is_array($parts) || count($parts) !== count($indices)) {
+			continue;
 		}
 
-		$running = null;
-		do {
-			$status = curl_multi_exec($mh2, $running);
-			if ($running > 0) {
-				curl_multi_select($mh2, 0.5);
-			}
-		} while ($running > 0 && $status === CURLM_OK);
-
-		foreach ($requests2 as $i => $ch) {
-			$body = curl_multi_getcontent($ch);
-			$httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-			curl_multi_remove_handle($mh2, $ch);
-
-			if (!is_string($body) || $body === '' || $httpCode < 200 || $httpCode >= 400) {
+		foreach ($indices as $pos => $itemIdx) {
+			$translatedBlock = trim((string) ($parts[$pos] ?? ''));
+			if ($translatedBlock === '') {
 				continue;
 			}
-			$json = json_decode($body, true);
-			if (!is_array($json) || (int) ($json['responseStatus'] ?? 0) !== 200) {
-				continue;
-			}
-			$fullText = trim(html_entity_decode((string) ($json['responseData']['translatedText'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
-			if ($fullText === '') {
-				continue;
-			}
-			if ($failed[$i]['excerpt'] !== '' && strpos($fullText, '||') !== false) {
-				$parts = explode('||', $fullText, 2);
-				if (trim($parts[0]) !== '') {
-					$items[$i]['title'] = trim($parts[0]);
+			if ($batch[$itemIdx]['has_excerpt']) {
+				$lines = explode("\n", $translatedBlock, 2);
+				if (trim($lines[0] ?? '') !== '') {
+					$items[$itemIdx]['title'] = trim($lines[0]);
 				}
-				if (trim($parts[1]) !== '') {
-					$items[$i]['excerpt'] = trim($parts[1]);
+				if (trim($lines[1] ?? '') !== '') {
+					$items[$itemIdx]['excerpt'] = trim($lines[1]);
 				}
 			} else {
-				$items[$i]['title'] = $fullText;
+				$items[$itemIdx]['title'] = $translatedBlock;
 			}
-			$items[$i]['translated'] = true;
+			$items[$itemIdx]['translated'] = true;
 			$anyTranslated = true;
 		}
-		curl_multi_close($mh2);
 	}
 
 	return ['items' => $items, 'translated' => $anyTranslated];
@@ -270,6 +257,37 @@ if (isset($_GET['api']) && $_GET['api'] === 'feed') {
 	if (!preg_match('/^[a-z]{2}$/', $targetLang)) {
 		$targetLang = '';
 	}
+
+	$palestinaFeedSent = false;
+	register_shutdown_function(static function () use (&$palestinaFeedSent, $targetLang): void {
+		if ($palestinaFeedSent) {
+			return;
+		}
+		$err = error_get_last();
+		if (!$err || !in_array($err['type'] ?? 0, [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR], true)) {
+			return;
+		}
+		while (ob_get_level() > 0) {
+			@ob_end_clean();
+		}
+		if (!headers_sent()) {
+			http_response_code(200);
+			header('Content-Type: application/json; charset=utf-8');
+		}
+		$fallbackItems = palestina_fallback_items();
+		echo json_encode([
+			'ok' => true,
+			'fetched_at' => gmdate('c'),
+			'cached' => false,
+			'fallback' => true,
+			'lang' => $targetLang,
+			'translated' => false,
+			'sources_count' => 0,
+			'sources' => [],
+			'count' => count($fallbackItems),
+			'items' => $fallbackItems,
+		], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+	});
 
 	try {
 		$cacheDir = __DIR__ . '/seo-cache';
@@ -293,6 +311,7 @@ if (isset($_GET['api']) && $_GET['api'] === 'feed') {
 				$cachedJson = is_string($cachedRaw) ? json_decode($cachedRaw, true) : null;
 				if (is_array($cachedJson) && !empty($cachedJson['items'])) {
 					$cachedJson['cached'] = true;
+					$palestinaFeedSent = true;
 					echo json_encode($cachedJson, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 					exit;
 				}
@@ -300,6 +319,22 @@ if (isset($_GET['api']) && $_GET['api'] === 'feed') {
 		}
 
 	$sources = [
+		[
+			'id' => 'gnews_id',
+			'name' => 'Google News (ID)',
+			'type' => 'rss',
+			'lang' => 'id',
+			'url' => 'https://news.google.com/rss/search?q=Palestina+OR+Gaza+OR+Israel&hl=id&gl=ID&ceid=ID:id',
+			'filter' => '',
+		],
+		[
+			'id' => 'antara',
+			'name' => 'Antara News',
+			'type' => 'rss',
+			'lang' => 'id',
+			'url' => 'https://www.antaranews.com/rss/dunia.xml',
+			'filter' => '/palestin|gaza|israel|rafah|lebanon|yerusalem/i',
+		],
 		[
 			'id' => 'aljazeera',
 			'name' => 'Al Jazeera',
@@ -317,19 +352,19 @@ if (isset($_GET['api']) && $_GET['api'] === 'feed') {
 			'filter' => '/palestin|gaza|israel|west bank|rafah|lebanon|idf|hamas|jerusalem/i',
 		],
 		[
-			'id' => 'ei',
-			'name' => 'Electronic Intifada',
-			'type' => 'rss',
-			'lang' => 'en',
-			'url' => 'https://electronicintifada.net/rss.xml',
-			'filter' => '',
-		],
-		[
 			'id' => '972mag',
 			'name' => '+972 Magazine',
 			'type' => 'rss',
 			'lang' => 'en',
 			'url' => 'https://www.972mag.com/feed/',
+			'filter' => '',
+		],
+		[
+			'id' => 'ei',
+			'name' => 'Electronic Intifada',
+			'type' => 'rss',
+			'lang' => 'en',
+			'url' => 'https://electronicintifada.net/rss.xml',
 			'filter' => '',
 		],
 		[
@@ -341,14 +376,6 @@ if (isset($_GET['api']) && $_GET['api'] === 'feed') {
 			'filter' => '',
 		],
 		[
-			'id' => 'wafa',
-			'name' => 'WAFA News Agency',
-			'type' => 'rss',
-			'lang' => 'en',
-			'url' => 'https://english.wafa.ps/rss.aspx',
-			'filter' => '',
-		],
-		[
 			'id' => 'ocha',
 			'name' => 'OCHA oPt (PBB)',
 			'type' => 'rss',
@@ -357,115 +384,78 @@ if (isset($_GET['api']) && $_GET['api'] === 'feed') {
 			'filter' => '',
 		],
 		[
-			'id' => 'antara',
-			'name' => 'Antara News',
+			'id' => 'wafa',
+			'name' => 'WAFA News Agency',
 			'type' => 'rss',
-			'lang' => 'id',
-			'url' => 'https://www.antaranews.com/rss/dunia.xml',
-			'filter' => '/palestin|gaza|israel|rafah|lebanon|yerusalem/i',
-		],
-		[
-			'id' => 'gnews_id',
-			'name' => 'Google News (ID)',
-			'type' => 'rss',
-			'lang' => 'id',
-			'url' => 'https://news.google.com/rss/search?q=Palestina+OR+Gaza+OR+Israel&hl=id&gl=ID&ceid=ID:id',
+			'lang' => 'en',
+			'url' => 'https://english.wafa.ps/rss.aspx',
 			'filter' => '',
 		],
 	];
 
 	$items = [];
 	$activeSources = [];
+	$rssHeaders = ['Accept: application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8'];
 
-	if (function_exists('curl_init') && function_exists('curl_multi_init')) {
-		$mh = curl_multi_init();
-		$handles = [];
-		foreach ($sources as $idx => $src) {
-			$ch = curl_init($src['url']);
-			if ($ch === false) {
-				continue;
-			}
-			curl_setopt_array($ch, [
-				CURLOPT_RETURNTRANSFER => true,
-				CURLOPT_FOLLOWLOCATION => true,
-				CURLOPT_MAXREDIRS => 3,
-				CURLOPT_CONNECTTIMEOUT => 3,
-				CURLOPT_TIMEOUT => 5,
-				CURLOPT_SSL_VERIFYPEER => true,
-				CURLOPT_USERAGENT => 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-				CURLOPT_HTTPHEADER => ['Accept: application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8'],
-			]);
-			curl_multi_add_handle($mh, $ch);
-			$handles[$idx] = $ch;
+	foreach ($sources as $src) {
+		if ((microtime(true) - $apiStart) >= 7.0) {
+			break;
+		}
+		if (count($items) >= 18 && count(array_unique($activeSources)) >= 3) {
+			break;
 		}
 
-		$running = null;
-		do {
-			$status = curl_multi_exec($mh, $running);
-			if ($running > 0) {
-				curl_multi_select($mh, 0.5);
-			}
-		} while ($running > 0 && $status === CURLM_OK);
+		$body = palestina_http_get($src['url'], 2, 3, $rssHeaders);
+		if ($body === '') {
+			continue;
+		}
 
-		foreach ($handles as $idx => $ch) {
-			$src = $sources[$idx];
-			$body = curl_multi_getcontent($ch);
-			$httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-			curl_multi_remove_handle($mh, $ch);
+		$sourceCount = 0;
 
-			if (!is_string($body) || $body === '' || $httpCode < 200 || $httpCode >= 400) {
-				continue;
+		if ($src['type'] === 'rss' && function_exists('simplexml_load_string')) {
+			$hasLibxml = function_exists('libxml_use_internal_errors');
+			$prevUseErrors = $hasLibxml ? libxml_use_internal_errors(true) : false;
+			$xml = @simplexml_load_string($body, 'SimpleXMLElement', LIBXML_NOCDATA);
+			if ($hasLibxml) {
+				libxml_clear_errors();
+				libxml_use_internal_errors($prevUseErrors);
 			}
 
-			$sourceCount = 0;
-
-			if ($src['type'] === 'rss' && function_exists('simplexml_load_string')) {
-				$hasLibxml = function_exists('libxml_use_internal_errors');
-				$prevUseErrors = $hasLibxml ? libxml_use_internal_errors(true) : false;
-				$xml = @simplexml_load_string($body, 'SimpleXMLElement', LIBXML_NOCDATA);
-				if ($hasLibxml) {
-					libxml_clear_errors();
-					libxml_use_internal_errors($prevUseErrors);
-				}
-
-				if ($xml !== false && isset($xml->channel->item)) {
-					$matched = 0;
-					foreach ($xml->channel->item as $entry) {
-						if ($matched >= 3) {
-							break;
-						}
-						$title = palestina_clean_text((string) ($entry->title ?? ''));
-						$url = trim((string) ($entry->link ?? ''));
-						$excerpt = palestina_clean_text((string) ($entry->description ?? ''), 160);
-						$pubDate = (string) ($entry->pubDate ?? '');
-						$ts = $pubDate !== '' ? (int) strtotime($pubDate) : 0;
-						if ($title === '' || $url === '') {
-							continue;
-						}
-						if ($src['filter'] !== '' && !preg_match($src['filter'], $title . ' ' . $excerpt)) {
-							continue;
-						}
-						$items[] = [
-							'title' => $title,
-							'excerpt' => $excerpt,
-							'url' => $url,
-							'source' => $src['name'],
-							'lang' => $src['lang'] ?? 'en',
-							'published_at' => $ts > 0 ? gmdate('c', $ts) : '',
-							'timestamp' => $ts,
-						];
-						$matched++;
-						$sourceCount++;
+			if ($xml !== false && isset($xml->channel->item)) {
+				$matched = 0;
+				foreach ($xml->channel->item as $entry) {
+					if ($matched >= 3) {
+						break;
 					}
+					$title = palestina_clean_text((string) ($entry->title ?? ''));
+					$url = trim((string) ($entry->link ?? ''));
+					$excerpt = palestina_clean_text((string) ($entry->description ?? ''), 160);
+					$pubDate = (string) ($entry->pubDate ?? '');
+					$ts = $pubDate !== '' ? (int) strtotime($pubDate) : 0;
+					if ($title === '' || $url === '') {
+						continue;
+					}
+					if ($src['filter'] !== '' && !preg_match($src['filter'], $title . ' ' . $excerpt)) {
+						continue;
+					}
+					$items[] = [
+						'title' => $title,
+						'excerpt' => $excerpt,
+						'url' => $url,
+						'source' => $src['name'],
+						'lang' => $src['lang'] ?? 'en',
+						'published_at' => $ts > 0 ? gmdate('c', $ts) : '',
+						'timestamp' => $ts,
+					];
+					$matched++;
+					$sourceCount++;
 				}
-			}
-
-			if ($sourceCount > 0) {
-				$activeSources[] = $src['name'];
 			}
 		}
 
-		curl_multi_close($mh);
+		if ($sourceCount > 0) {
+			$activeSources[] = $src['name'];
+		}
 	}
 
 	// Deduplikasi berdasarkan URL dan urutkan terbaru lebih dulu.
@@ -486,7 +476,7 @@ if (isset($_GET['api']) && $_GET['api'] === 'feed') {
 
 	$wasTranslated = false;
 	if (!empty($deduped) && $targetLang !== '') {
-		$trResult = palestina_translate_items($deduped, $targetLang, $apiStart + 10.0);
+		$trResult = palestina_translate_items($deduped, $targetLang, $apiStart + 10.5);
 		$deduped = $trResult['items'];
 		$wasTranslated = !empty($trResult['translated']);
 	}
@@ -514,6 +504,7 @@ if (isset($_GET['api']) && $_GET['api'] === 'feed') {
 		@file_put_contents($cacheFile, json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), LOCK_EX);
 	}
 
+	$palestinaFeedSent = true;
 	echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 	exit;
 	} catch (\Throwable $e) {
@@ -530,6 +521,7 @@ if (isset($_GET['api']) && $_GET['api'] === 'feed') {
 			'count' => count($fallbackItems),
 			'items' => $fallbackItems,
 		];
+		$palestinaFeedSent = true;
 		echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 		exit;
 	}
