@@ -472,8 +472,6 @@
 			const resultsEl = document.getElementById('blog-search-results');
 			if (!form || !input || !resultsEl) return;
 
-			const initialParams = new URLSearchParams(window.location.search);
-			const hasArsip = initialParams.has('arsip');
 			let timer = null;
 			let controller = null;
 			let lastQuery = input.value.trim();
@@ -482,7 +480,7 @@
 				if (q !== '') {
 					return '/blog?q=' + encodeURIComponent(q);
 				}
-				return hasArsip ? '/blog?arsip=1' : '/blog';
+				return '/blog';
 			}
 
 			async function runSearch(q) {

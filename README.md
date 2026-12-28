@@ -18,7 +18,7 @@ HOST=0.0.0.0 bash localhost.sh # akses dari perangkat lain di LAN
 
 Buka:
 - Home: `http://127.0.0.1:8000/`
-- Blog: `http://127.0.0.1:8000/blog` — pretty URL `/blog/<slug>`, arsip `/blog/arsip`
+- Blog: `http://127.0.0.1:8000/blog` — pretty URL `/blog/<slug>`
 - Admin: `http://127.0.0.1:8000/admin` (login `/login`)
 - Sitemap: `http://127.0.0.1:8000/sitemap.xml`
 

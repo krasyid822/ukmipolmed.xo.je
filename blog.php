@@ -22,7 +22,6 @@ if (is_readable($defaultPath)) {
 
 $filterSlug = isset($_GET['slug']) ? trim((string) $_GET['slug']) : '';
 $query = isset($_GET['q']) ? trim((string) $_GET['q']) : '';
-$isArsip = !empty($_GET['arsip']);
 
 $sharded = function_exists('data_store_is_sharded') && data_store_is_sharded();
 if ($sharded) {
@@ -236,8 +235,8 @@ if ($filterSlug !== '') {
 		return stripos($hay, $query) !== false;
 	}));
 } else {
-	// Default: show most recent 10 (preserve original behaviour)
-	$posts = $isArsip ? $allPosts : array_slice($allPosts, 0, 10);
+	// Default: show all active posts directly on /blog
+	$posts = $allPosts;
 }
 
 usort($posts, function ($a, $b) {
@@ -340,17 +339,13 @@ if (PHP_SAPI === 'cli-server') {
 	$baseUrl = $publicBase;
 }
 
-// Arsip halaman penuh (semua postingan) untuk crawlability
 $canonicalSlug = $filterSlug !== '' && count($posts) === 1 ? $posts[0]['slug'] ?? '' : '';
 
 $metaTitle = 'Blog UKMI POLMED – Catatan Kegiatan & Tulisan Terbaru';
 $metaDesc = 'Baca catatan kegiatan, berita rilis, dan tulisan inspiratif dari UKMI Politeknik Negeri Medan. Update terbaru seputar dakwah kampus, mentoring, dan event.';
 $metaImage = $publicBase . '/logo-ukmi.png';
 $ogImageType = '';
-if ($isArsip) {
-	$metaUrl = $publicBase . '/blog/arsip';
-	$metaType = 'website';
-} elseif ($canonicalSlug !== '') {
+if ($canonicalSlug !== '') {
 	$metaUrl = $publicBase . '/blog/' . $canonicalSlug;
 	$metaType = 'website';
 } else {
@@ -812,23 +807,6 @@ if (!headers_sent()) {
 					<div style="margin-bottom:8px;"><label>Komentar</label><br><textarea name="comment_body" rows="4" class="comment-input" data-comment-body placeholder="Tulis komentar Anda..."></textarea></div>
 					<div><button type="submit" class="btn primary">Kirim Komentar</button></div>
 				</form>
-			</div>
-		<?php elseif ($isArsip): ?>
-			<h2 style="margin:24px 0 12px;font-size:20px;color:var(--text);">Arsip Semua Postingan</h2>
-			<div class="grid">
-				<?php foreach ($posts as $post): ?>
-					<a class="card" href="/blog/<?php echo urlencode($post['slug'] ?? ''); ?>" style="text-decoration:none; color:inherit; display:block;">
-						<?php if (!empty($post['image'])): ?>
-							<div style="margin:-6px -6px 10px; overflow:hidden; border-radius:10px; border:1px solid var(--stroke);">
-								<img src="<?php echo e($post['image']); ?>" alt="Gambar <?php echo e($post['title']); ?>" width="400" height="180" loading="lazy" decoding="async" style="width:100%; height:180px; object-fit:cover; display:block; object-position: <?php echo (int) ($post['focal_x'] ?? 50); ?>% <?php echo (int) ($post['focal_y'] ?? 50); ?>%;">
-							</div>
-						<?php endif; ?>
-						<h3><?php echo e($post['title']); ?></h3>
-						<div class="meta">Dipublikasikan: <?php echo render_local_time($post['created_at'] ?? ''); ?></div>
-						<div class="summary"><?php echo e($post['summary']); ?></div>
-						<?php if (!empty($post['embed_meta'])): ?><?php echo embed_meta_render_card_badges($post['embed_meta']); ?><?php endif; ?>
-					</a>
-				<?php endforeach; ?>
 			</div>
 		<?php else: ?>
 			<div class="grid">

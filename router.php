@@ -1,13 +1,12 @@
 <?php
 // Router untuk PHP built-in server (lihat localhost.sh).
-// Meniru rewrite di .htaccess: /blog/<slug>, /blog/arsip, /admin/, /sitemap.xml.
+// Meniru rewrite di .htaccess: /blog/<slug>, /admin/, /sitemap.xml.
 
 $uri = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
 $uri = rawurldecode($uri ?: '/');
 
 if (preg_match('#^/blog/arsip/?$#', $uri)) {
-    $_GET['arsip'] = '1';
-    require __DIR__ . '/blog.php';
+    header('Location: /blog', true, 301);
     return true;
 }
 if (preg_match('#^/blog/([^/]+)/?$#', $uri, $m)) {

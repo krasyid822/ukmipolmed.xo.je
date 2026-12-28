@@ -73,7 +73,7 @@ print_urls() {
   echo "== Uji lokal UKMI POLMED =="
   echo "Subsistem Utama:"
   echo "  Home        : $scheme://$host:$port/"
-  echo "  Blog        : $scheme://$host:$port/blog  (pretty: /blog/<slug>, /blog/arsip)"
+  echo "  Blog        : $scheme://$host:$port/blog  (pretty: /blog/<slug>)"
   echo "  Admin       : $scheme://$host:$port/admin  (login: /login)"
   echo "  Menulis     : $scheme://$host:$port/menulis  (panel penulis)"
   echo "  Penulis     : $scheme://$host:$port/penulis  (profil: /penulis/<username>)"

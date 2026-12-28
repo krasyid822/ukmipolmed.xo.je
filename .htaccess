@@ -16,12 +16,12 @@ RewriteRule ^index\.php$ / [R=301,L]
 RewriteRule ^index/?$ / [R=301,L]
 
 # ── Blog pretty URLs ──
-RewriteRule ^blog/arsip/?$ blog.php?arsip=1 [L,QSA]
+RewriteRule ^blog/arsip/?$ /blog [R=301,L]
 RewriteRule ^blog/([^/]+)/?$ blog.php?slug=$1 [L,QSA]
 
 # Redirect legacy query-string blog URLs to pretty URLs
 RewriteCond %{THE_REQUEST} \s/+blog\.php\?arsip=1\b [NC]
-RewriteRule ^ /blog/arsip? [R=301,L]
+RewriteRule ^ /blog? [R=301,L]
 RewriteCond %{THE_REQUEST} \s/+blog\.php\?slug=([^\s&]+) [NC]
 RewriteRule ^ /blog/%1? [R=301,L]
 
