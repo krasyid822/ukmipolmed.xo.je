@@ -13,6 +13,9 @@ use Mentoring\BirthdayReminder;
 use Mentoring\MasterData;
 
 Biometric::startSession();
+if (($_GET['action'] ?? '') !== 'poster') {
+    AdminAuth::guard();
+}
 
 $from = (($_GET['from'] ?? $_POST['from'] ?? '') === 'master') ? 'master' : 'form';
 
