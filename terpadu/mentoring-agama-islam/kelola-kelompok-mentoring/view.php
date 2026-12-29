@@ -44,7 +44,7 @@ if (!$pointer) {
 $s3 = new S3Client();
 $encryptedCiphertext = $s3->getObject($pointer['s3_path']);
 if (!$encryptedCiphertext) {
-    $renderError(502, 'Gagal Mengambil Laporan', 'File laporan tidak dapat diambil dari penyimpanan S3. Silakan coba lagi nanti.');
+    $renderError(502, 'Gagal Mengambil Laporan', 'File laporan tidak dapat diambil dari penyimpanan. Silakan coba lagi nanti.');
 }
 
 $report = Crypto::decryptData(

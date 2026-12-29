@@ -754,6 +754,7 @@ require __DIR__ . '/korektor-seo.php';
 require __DIR__ . '/log.php';
 require __DIR__ . '/penyimpanan-insight.php';
 require __DIR__ . '/sesi.php';
+require __DIR__ . '/biodata-ukm.php';
 require __DIR__ . '/kredensial-admin.php';
 unset($adminComponentMode);
 }

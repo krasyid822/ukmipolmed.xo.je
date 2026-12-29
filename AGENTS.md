@@ -91,11 +91,19 @@ Prinsip ini bersifat **PERMANEN** dan tidak boleh dihapus/direset.
 - Seluruh halaman pada proyek utama maupun semua subproyek di bawah `/terpadu/` **WAJIB** menggunakan komponen loading overlay bersama `components/loading-overlay.php` (dilarang membuat markup/CSS/JS loading overlay sendiri).
 - Bagian yang boleh dikustomisasi per subproyek hanyalah **logo** (`logoSrc`, `logoWebpSrc`, `logoAlt` pada `$ukmiLoadingOverlayConfig`); struktur, animasi, CSS (`/components/loading-overlay.css`), dan skrip tetap mengikuti komponen bersama.
 
+## PRINSIP PERMANEN — OVERLAY LAPOR BUG BERSAMA UNTUK SEMUA HALAMAN
+
+- Setiap halaman web (publik maupun internal) yang merender antarmuka HTML **WAJIB** menyisipkan komponen overlay lapor bug bersama `<?php require __DIR__ . '/components/bug-report-inject.php'; ?>` sebelum tag penutup `</body>`.
+- Dilarang membuat tombol/overlay lapor bug terpisah; gunakan `components/bug-report-inject.php` agar tersedia konsisten di seluruh halaman.
+
 ## PRINSIP PERMANEN — PENYIMPANAN MEDIA MENGGUNAKAN TELEGRAM STORAGE (BUKAN S3)
 
 - Proyek ini **sudah tidak menggunakan S3 (Blomp S3)** lagi.
 - Seluruh penyimpanan file dan media (termasuk lampiran screenshot bug report, foto, dan dokumen) diarahkan ke **Telegram Storage** melalui `storage_driver.php`.
 - Nama file/fungsi `s3_*` (`s3_helper.php`, `s3_put_binary()`, `s3_available()`, dll.) hanyalah *wrapper* kompatibilitas lama; jangan menyebut atau mengasumsikan penyimpanan proyek menggunakan S3.
+- **`syn.sh` tidak cukup untuk upload media ke Telegram Storage** karena dua penyebab:
+  1. `syn.sh` hanya menyinkronkan file kode/statis ke FTP (`/ukmipolmed.xo.je/htdocs/`) dan **tidak** mengunggah media dari `.local-s3/` ke Telegram Storage (`storage_put()`).
+  2. `storage_index.json` dan `.local-s3/` sengaja dikecualikan (`--exclude-glob`) oleh `syn.sh` agar sinkronisasi kode tidak menimpa data runtime di produksi. Oleh karena itu, upload media dari lokal **wajib** menggunakan `storage_put()` (dari `storage_driver.php`) lalu mendorong `storage_index.json` ke produksi dengan `./scripts/push_storage_runtime.sh` — **jangan** menyarankan `syn.sh` untuk upload media ke Telegram Storage.
 
 ## PRINSIP PERMANEN — UI TOMBOL TERGRUP UNTUK AKSI BERKAITAN
 

@@ -594,7 +594,7 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
     <title>Kelola Data Master Mentoring MAI</title>
     <link rel="icon" type="image/jpeg" href="../public/assets/img/favicon.jpeg">
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="<?= htmlspecialchars(mentoring_base_path(dirname(__DIR__))) ?>public/assets/css/style.css?v=23">
+    <link rel="stylesheet" href="<?= htmlspecialchars(mentoring_base_path(dirname(__DIR__))) ?>public/assets/css/style.css?v=27">
     <style>
         .tabs { display: flex; gap: 8px; margin-bottom: 20px; border-bottom: 1px solid var(--card-border); padding-bottom: 12px; overflow-x: auto; -webkit-overflow-scrolling: touch; flex-wrap: nowrap; scrollbar-width: thin; }
         .tab-btn { background: none; border: none; color: var(--text-muted); font-size: 1rem; font-weight: 600; padding: 8px 16px; border-radius: 8px; cursor: pointer; white-space: nowrap; flex: 0 0 auto; }
@@ -1850,7 +1850,9 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
         $rawReason = trim((string)($me['status_reason'] ?? ''));
         $reason = ($rawReason !== '' && stripos($rawReason, 'manual') !== false) ? '' : $rawReason;
         if ($reason === '') {
-            if ($st === 'Tidak Aktif') {
+            if (!empty($me['team_status_override'])) {
+                $reason = "Mengikuti status tim ({$st})";
+            } elseif ($st === 'Tidak Aktif') {
                 $abs = (int)($me['consecutive_absent'] ?? 0);
                 if (!empty($me['tidak_jelas_kabarnya'])) {
                     $reason = 'Ditetapkan Tidak Aktif (dikeluarkan) oleh mentor';
@@ -1865,7 +1867,7 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
                 if ($abs > 0) {
                     $reason = "Absen tanpa keterangan {$abs}x berturut-turut";
                 } else {
-                    $reason = "Masa pemulihan menuju Aktif ({$pres}/3 kehadiran berturut-turut)";
+                    $reason = "Masa pemulihan menuju Aktif ({$pres}/2 kehadiran berturut-turut)";
                 }
             }
         }
@@ -1933,13 +1935,14 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
             'Tidak Aktif' => 1,
             'Non-aktif' => 1,
             'Peringatan' => 2,
-            'Aktif' => 3,
+            'Belum Terukur' => 3,
+            'Aktif' => 4,
         ];
         $priorities = [];
         $order = [];
         foreach ($list as $idx => $item) {
             $st = (string)($item[$field] ?? 'Aktif');
-            $priorities[] = $prioMap[$st] ?? 3;
+            $priorities[] = $prioMap[$st] ?? 4;
             $order[] = $idx;
         }
         array_multisort($priorities, SORT_ASC, $order, SORT_ASC, $list);
@@ -2154,7 +2157,7 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
                                 <td><?= htmlspecialchars($m['nomor_whatsapp']) ?></td>
                                 <?php
                                 $mStatus = (string)($m['status'] ?? 'Aktif');
-                                $mBadge = $mStatus === 'Peringatan' ? 'peringatan' : ($mStatus === 'Tidak Aktif' ? 'tidak_aktif' : ($mStatus === 'Tidak Membina' ? 'tidak_membina' : 'aktif'));
+                                $mBadge = $mStatus === 'Peringatan' ? 'peringatan' : ($mStatus === 'Tidak Aktif' ? 'tidak_aktif' : ($mStatus === 'Tidak Membina' ? 'tidak_membina' : ($mStatus === 'Belum Terukur' ? 'belum_terukur' : 'aktif')));
                                 ?>
                                 <td><span class="badge-status <?= $mBadge ?>"><?= htmlspecialchars($mStatus) ?></span></td>
                                 <td><?= htmlspecialchars($m['status_kesibukan']) ?></td>
@@ -2210,7 +2213,7 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
                                 <td><?= htmlspecialchars($mentorNameById[(string)($t['mentor_id'] ?? '')] ?? ($t['mentor_id'] ?? '-')) ?></td>
                                 <?php
                                 $tStatus = (string)($t['status'] ?? 'Aktif');
-                                $tBadge = $tStatus === 'Peringatan' ? 'peringatan' : ($tStatus === 'Tidak Aktif' ? 'tidak_aktif' : 'aktif');
+                                $tBadge = $tStatus === 'Peringatan' ? 'peringatan' : ($tStatus === 'Tidak Aktif' ? 'tidak_aktif' : ($tStatus === 'Belum Terukur' ? 'belum_terukur' : 'aktif'));
                                 ?>
                                 <td><span class="badge-status <?= $tBadge ?>"><?= htmlspecialchars($tStatus) ?></span></td>
                                 <?= $renderActions('team', 'tim', $t['id']) ?>
@@ -2250,7 +2253,7 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
                         $sortedMentees = $sortByStatusPriority($master['mentees'], 'status_keaktifan');
                         foreach ($sortedMentees as $me): ?>
                             <?php 
-                                $statusBadgeClass = ($me['status_keaktifan'] === 'Peringatan') ? 'peringatan' : (($me['status_keaktifan'] === 'Tidak Aktif') ? 'tidak_aktif' : 'aktif');
+                                $statusBadgeClass = ($me['status_keaktifan'] === 'Peringatan') ? 'peringatan' : (($me['status_keaktifan'] === 'Tidak Aktif') ? 'tidak_aktif' : (($me['status_keaktifan'] === 'Belum Terukur') ? 'belum_terukur' : 'aktif'));
                             ?>
                             <tr>
                                 <?= $renderAvatar('mentee', $me['id'], $me['foto_profil'] ?? null, $me['nama_lengkap']) ?>

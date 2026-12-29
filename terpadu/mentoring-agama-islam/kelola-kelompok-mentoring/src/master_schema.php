@@ -36,9 +36,9 @@ final class MasterSchema {
     ];
 
     private const GENDERS = ['Laki-laki', 'Perempuan'];
-    private const MENTOR_STATUS = ['Aktif', 'Peringatan', 'Tidak Aktif', 'Tidak Membina'];
-    private const TEAM_STATUS = ['Aktif', 'Peringatan', 'Tidak Aktif'];
-    private const MENTEE_STATUS = ['Aktif', 'Peringatan', 'Tidak Aktif'];
+    private const MENTOR_STATUS = ['Aktif', 'Peringatan', 'Tidak Aktif', 'Tidak Membina', 'Belum Terukur'];
+    private const TEAM_STATUS = ['Aktif', 'Peringatan', 'Tidak Aktif', 'Belum Terukur'];
+    private const MENTEE_STATUS = ['Aktif', 'Peringatan', 'Tidak Aktif', 'Belum Terukur'];
     private const BUSY_STATUS = ['Kuliah', 'Bekerja', 'Kuliah & Bekerja'];
     private const SCHEDULES = ['Pagi', 'Sore', 'Tidak Menentu'];
 

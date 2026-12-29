@@ -2,7 +2,7 @@
 title: "Peta Halaman (Publik & Privat)"
 description: "Peta halaman utama website UKMI Polmed (publik, panel admin, pendaftar, input laporan, data master) dalam format treeview."
 permalink: /panduan/peta-halaman/
-last_modified_at: 2026-12-26
+last_modified_at: 2026-12-29
 category: "Mulai"
 order: 3
 schema_type: TechArticle
@@ -21,6 +21,7 @@ Halaman ini memetakan seluruh halaman yang tersedia pada website terpadu **ukmip
 ukmipolmed.my.id/
 ├── Halaman Publik Proyek Utama
 │   ├── / ............................ Beranda UKMI Polmed [Publik]
+│   ├── /biodata ..................... Biodata, Profil, Logo & Pengurus UKMI Polmed [Publik]
 │   ├── /blog ........................ Blog & Artikel [Publik]
 │   ├── /penulis ..................... Profil Penulis [Publik]
 │   ├── /faq ......................... Pertanyaan Umum (FAQ) [Publik]

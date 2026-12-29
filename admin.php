@@ -189,6 +189,9 @@ $__adminBodyClass = $__adminEarlyLoad
 			<div class="admin-feature-block" id="feature-credential" data-feature="credential" data-feature-label="Kredensial Admin">
 				<?php require __DIR__ . '/components/kredensial-admin.php'; ?>
 			</div>
+			<div class="admin-feature-block" id="feature-biodata" data-feature="biodata" data-feature-label="Biodata UKM">
+				<?php require __DIR__ . '/components/biodata-ukm.php'; ?>
+			</div>
 			<div class="admin-feature-block" id="feature-log" data-feature="log" data-feature-label="Log Akses">
 				<?php require __DIR__ . '/components/log.php'; ?>
 			</div>

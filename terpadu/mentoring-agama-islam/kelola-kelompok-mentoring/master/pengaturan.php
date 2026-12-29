@@ -471,7 +471,7 @@ if ($record !== null) {
     <title><?= $isSingle ? 'Pengaturan ' . $h($focusName !== '' ? $focusName : $focusId) : 'Pengaturan Data ' . $h($cfg['label']) ?> — Kelola Data Master Mentoring</title>
     <link rel="icon" type="image/jpeg" href="../public/assets/img/favicon.jpeg">
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/style.css?v=23">
+    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/style.css?v=27">
     <style>
         .settings-head {
             display: flex;
@@ -1173,7 +1173,7 @@ if ($record !== null) {
                                         <td><?= $h($row['status_kesibukan'] ?? '-') ?></td>
                                         <?php
                                         $mStatus = (string)($row['status'] ?? 'Aktif');
-                                        $mBadge = $mStatus === 'Peringatan' ? 'peringatan' : ($mStatus === 'Tidak Aktif' ? 'tidak_aktif' : 'aktif');
+                                        $mBadge = $mStatus === 'Peringatan' ? 'peringatan' : ($mStatus === 'Tidak Aktif' ? 'tidak_aktif' : ($mStatus === 'Belum Terukur' ? 'belum_terukur' : ($mStatus === 'Tidak Membina' ? 'tidak_membina' : 'aktif')));
                                         ?>
                                         <td><span class="badge-status <?= $mBadge ?>"><?= $h($mStatus) ?></span></td>
                                     <?php elseif ($tipe === 'tim'): ?>
@@ -1187,14 +1187,16 @@ if ($record !== null) {
                                         <td><?= $h($mentorNames[$row['mentor_id'] ?? ''] ?? ($row['mentor_id'] ?? '-')) ?></td>
                                         <?php
                                         $tStatus = (string)($row['status'] ?? 'Aktif');
-                                        $tBadge = $tStatus === 'Peringatan' ? 'peringatan' : ($tStatus === 'Tidak Aktif' ? 'tidak_aktif' : 'aktif');
+                                        $tBadge = $tStatus === 'Peringatan' ? 'peringatan' : ($tStatus === 'Tidak Aktif' ? 'tidak_aktif' : ($tStatus === 'Belum Terukur' ? 'belum_terukur' : 'aktif'));
                                         ?>
                                         <td><span class="badge-status <?= $tBadge ?>"><?= $h($tStatus) ?></span></td>
                                     <?php else: ?>
                                         <?php
                                         $statusBadgeClass = ($row['status_keaktifan'] ?? '') === 'Peringatan'
                                             ? 'peringatan'
-                                            : ((($row['status_keaktifan'] ?? '') === 'Tidak Aktif') ? 'tidak_aktif' : 'aktif');
+                                            : ((($row['status_keaktifan'] ?? '') === 'Tidak Aktif')
+                                                ? 'tidak_aktif'
+                                                : ((($row['status_keaktifan'] ?? '') === 'Belum Terukur') ? 'belum_terukur' : 'aktif'));
                                         ?>
                                         <?= $renderAvatar($row['foto_profil'] ?? null, $row['nama_lengkap'] ?? '') ?>
                                         <td><b><?= $h($row['nama_lengkap'] ?? '-') ?></b><br><small><?= $h($id) ?></small></td>

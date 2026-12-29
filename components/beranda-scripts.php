@@ -480,6 +480,27 @@
         adaptHeroFrames();
         window.addEventListener('resize', adaptHeroFrames);
 
+        // Lite YouTube facade: muat iframe youtube-nocookie hanya saat diklik
+        document.addEventListener('click', (ev) => {
+            const btn = ev.target && ev.target.closest ? ev.target.closest('.yt-lite') : null;
+            if (!btn) return;
+            const id = btn.getAttribute('data-yt-id') || '';
+            if (!id) return;
+            const title = btn.getAttribute('data-yt-title') || 'Video YouTube UKMI POLMED';
+            const iframe = document.createElement('iframe');
+            iframe.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?autoplay=1&rel=0`;
+            iframe.title = title;
+            iframe.setAttribute('allow', 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture');
+            iframe.setAttribute('allowfullscreen', '');
+            iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+            iframe.style.width = '100%';
+            iframe.style.height = '100%';
+            iframe.style.border = '0';
+            iframe.style.display = 'block';
+            btn.replaceWith(iframe);
+            window.requestAnimationFrame(updateHeroHeight);
+        });
+
         // adjust the .hero section height to match the currently visible slide
         function updateHeroHeight() {
             if (!heroCarousel || !heroEl) return;

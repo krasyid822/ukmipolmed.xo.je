@@ -133,7 +133,7 @@ $formError = match ((string)($_GET['error'] ?? '')) {
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="public/assets/css/style.css?v=23">
+    <link rel="stylesheet" href="public/assets/css/style.css?v=27">
     <link rel="stylesheet" href="public/assets/css/biometric.css?v=11">
     <link rel="stylesheet" href="public/assets/css/pwa.css?v=4">
     <style>
@@ -954,7 +954,7 @@ document.addEventListener('DOMContentLoaded', () => {
             `;
 
             members.forEach(m => {
-                const statusBadgeClass = (m.status_keaktifan === 'Peringatan') ? 'peringatan' : ((m.status_keaktifan === 'Tidak Aktif') ? 'tidak_aktif' : 'aktif');
+                const statusBadgeClass = (m.status_keaktifan === 'Peringatan') ? 'peringatan' : ((m.status_keaktifan === 'Tidak Aktif') ? 'tidak_aktif' : ((m.status_keaktifan === 'Belum Terukur') ? 'belum_terukur' : 'aktif'));
                 const defaultAbsen = Boolean(m.tidak_jelas_kabarnya);
                 const metaParts = [m.nim, m.kelas_tampil || m.kelas]
                     .map(v => String(v || '').trim())
@@ -1001,7 +1001,7 @@ document.addEventListener('DOMContentLoaded', () => {
             // Mobile Cards View
             html += `<div class="attendance-mobile">`;
             members.forEach(m => {
-                const statusBadgeClass = (m.status_keaktifan === 'Peringatan') ? 'peringatan' : ((m.status_keaktifan === 'Tidak Aktif') ? 'tidak_aktif' : 'aktif');
+                const statusBadgeClass = (m.status_keaktifan === 'Peringatan') ? 'peringatan' : ((m.status_keaktifan === 'Tidak Aktif') ? 'tidak_aktif' : ((m.status_keaktifan === 'Belum Terukur') ? 'belum_terukur' : 'aktif'));
                 const defaultAbsen = Boolean(m.tidak_jelas_kabarnya);
                 const metaParts = [m.nim, m.kelas_tampil || m.kelas]
                     .map(v => String(v || '').trim())

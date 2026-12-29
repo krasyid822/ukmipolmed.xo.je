@@ -703,7 +703,9 @@ async function storageGet(env, relativeKey, ctx) {
 
     if (isCacheableInKv && env && env.OG_KV) {
         const cached = await kvGetResponse(env, fullKey);
-        return cached || new Response(null, { status: 404 });
+        if (cached) {
+            return cached;
+        }
     }
 
     const res = await gasGetRaw(env, fullKey);
@@ -719,7 +721,10 @@ async function storageGet(env, relativeKey, ctx) {
             },
         });
     }
-    return res;
+    if (res) {
+        return res;
+    }
+    return new Response(null, { status: 404 });
 }
 
 async function gasGetRaw(env, cleanKey) {

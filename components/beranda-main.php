@@ -1,4 +1,33 @@
     <main>
+        <?php
+        if (!function_exists('ukmi_render_hero_embed')) {
+            function ukmi_render_hero_embed(string $html, string $fallbackTitle = ''): string
+            {
+                if (stripos($html, '<iframe') === false) {
+                    return $html;
+                }
+                if (!preg_match('#https?://(?:www\.)?youtube(?:-nocookie)?\.com/embed/([A-Za-z0-9_-]{11})#i', $html, $m)) {
+                    return $html;
+                }
+                $id = $m[1];
+                $title = $fallbackTitle !== '' ? $fallbackTitle : 'Video YouTube UKMI POLMED';
+                if (preg_match('/\btitle\s*=\s*(["\'])(.*?)\1/is', $html, $tm)) {
+                    $extracted = trim(html_entity_decode($tm[2], ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+                    if ($extracted !== '') {
+                        $title = $extracted;
+                    }
+                }
+                $safeId = e($id);
+                $safeTitle = e($title);
+                return '<button type="button" class="yt-lite" data-yt-id="' . $safeId . '" data-yt-title="' . $safeTitle . '" aria-label="Putar video: ' . $safeTitle . '">'
+                    . '<img src="https://i.ytimg.com/vi/' . $safeId . '/hqdefault.jpg" alt="' . $safeTitle . '" width="480" height="360" loading="lazy" decoding="async">'
+                    . '<span class="yt-lite-play" aria-hidden="true">'
+                    . '<svg viewBox="0 0 68 48" width="68" height="48"><path class="yt-lite-bg" d="M66.52 7.74c-.78-2.93-2.49-5.41-5.42-6.19C55.79.13 34 0 34 0S12.21.13 6.9 1.55c-2.93.78-4.63 3.26-5.42 6.19C.06 13.05 0 24 0 24s.06 10.95 1.48 16.26c.78 2.93 2.49 5.41 5.42 6.19C12.21 47.87 34 48 34 48s21.79-.13 27.1-1.55c2.93-.78 4.64-3.26 5.42-6.19C67.94 34.95 68 24 68 24s-.06-10.95-1.48-16.26z" fill="#212121" fill-opacity="0.82"/><path d="M45 24 27 14v20" fill="#fff"/></svg>'
+                    . '</span>'
+                    . '</button>';
+            }
+        }
+        ?>
         <div class="hero-split">
         <div class="hero-col">
         <section class="hero">
@@ -32,7 +61,7 @@
                                 <div class="hero-collage">
                                     <div class="hero-visual-frame<?php echo (($card['type'] ?? 'image') === 'embed') ? ' hero-embed' : ''; ?>">
                                         <?php if (($card['type'] ?? 'image') === 'embed'): ?>
-                                            <?php echo $card['content']; ?>
+                                            <?php echo ukmi_render_hero_embed((string) ($card['content'] ?? ''), (string) ($card['title'] ?? '')); ?>
                                         <?php else: ?>
                                             <img src="<?php echo e($card['content']); ?>" alt="<?php echo e($card['alt'] !== '' ? $card['alt'] : ($card['title'] ?? 'Visual kegiatan Unit Kegiatan Mahasiswa Islam Politeknik Negeri Medan')); ?>" width="640" height="400" loading="lazy" decoding="async">
                                         <?php endif; ?>
@@ -370,6 +399,7 @@
             <nav aria-label="Halaman publik lainnya" style="margin-top:10px;">
                 <p style="font-size:13px; color:var(--muted); margin:0 0 6px;">Halaman publik lainnya:</p>
                 <div class="socials" style="flex-wrap:wrap;">
+                    <a href="/biodata"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:20px;height:20px;margin-right:6px;flex-shrink:0;" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>Biodata UKM</a>
                     <a href="/faq/kotak-saran"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:20px;height:20px;margin-right:6px;flex-shrink:0;" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Kotak Saran</a>
                     <a href="/penulis"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:20px;height:20px;margin-right:6px;flex-shrink:0;" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>Profil Penulis</a>
                     <a href="/upload-aplikasi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:20px;height:20px;margin-right:6px;flex-shrink:0;" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>Katalog Aplikasi</a>
@@ -385,9 +415,9 @@
                     <a href="https://polmed.ac.id" target="_blank" rel="noopener"><img alt="Logo Politeknik Negeri Medan" src="/foto?key=ukmipolmed%2Fuploads%2Fcc5ff12bb15725123611ff26ff4c7a8e733d79cb.webp" style="width: 24px; height: 24px; margin-right: 5px;" width="24" height="24" loading="lazy" decoding="async">Politeknik Negeri Medan</a>
                    <!-- <a href="https://ldii.or.id" target="_blank" rel="noopener"><img alt="Logo Lembaga Dakwah Islam Indonesia" src="/foto?key=ukmipolmed%2Fuploads%2F022395e1d85db34370ea4e49065537d777917bc6.webp" style="width: 24px; height: 24px; margin-right: 5px;" width="24" height="24" loading="lazy" decoding="async">LDII</a> -->
                     <a href="https://masjidbaitulilmi.polmed.ac.id/" target="_blank" rel="noopener"><img alt="Logo Masjid Baitul Ilmi Politeknik Negeri Medan" src="/foto?key=ukmipolmed%2Fuploads%2F9502a6d477496e78d3a72eacdb15ae5b3e1f66bf.webp&amp;v=2" style="width: 24px; height: 24px; margin-right: 5px; background: #fff; border-radius: 5px; padding: 2px; box-sizing: border-box;" width="24" height="24" loading="lazy" decoding="async">Masjid Baitul Ilmi</a>
-                    <a href="https://kemenag.go.id" target="_blank" rel="noopener"><img alt="Logo Kementerian Agama Republik Indonesia" src="/foto?key=ukmipolmed%2Fuploads%2F744669ff72ce6487d4640cb53297a7bf53ef84c9.webp" style="width: 24px; height: 24px; margin-right: 5px;" width="24" height="24" loading="lazy" decoding="async">Kemenag RI</a>
-                    <a href="https://nu.or.id" target="_blank" rel="noopener"><img class="footer-logo-dark" alt="Logo Nahdlatul Ulama" src="/foto?key=ukmipolmed%2Fuploads%2F66924157d6065f1769550c236014e6a8662eed5f.svg" style="height: 22px; width: auto; max-width: 115px; margin-right: 5px;" height="22" loading="lazy" decoding="async"><img class="footer-logo-light" alt="Logo Nahdlatul Ulama" src="/foto?key=ukmipolmed%2Fuploads%2Fd07e974cb3a208fd51159709daa407d0b5092b8f.svg" style="height: 22px; width: auto; max-width: 115px; margin-right: 5px;" height="22" loading="lazy" decoding="async"></a>
-                    <a href="https://muhammadiyah.or.id/" target="_blank" rel="noopener"><img class="footer-logo-mono" alt="Logo Muhammadiyah" src="/foto?key=ukmipolmed%2Fuploads%2F919072475350c774c1b3542e4697a6a62b7a84ca.svg" style="height: 24px; width: auto; max-width: 110px; margin-right: 5px;" height="24" loading="lazy" decoding="async"></a>
+                    <a href="https://kemenag.go.id" target="_blank" rel="noopener"><img alt="Logo Kementerian Agama Republik Indonesia" src="/foto?key=ukmipolmed%2Fuploads%2F744669ff72ce6487d4640cb53297a7bf53ef84c9.webp&amp;v=2" style="width: 24px; height: 24px; margin-right: 5px;" width="24" height="24" loading="lazy" decoding="async">Kemenag RI</a>
+                    <a href="https://nu.or.id" target="_blank" rel="noopener"><img class="footer-logo-dark" alt="Logo Nahdlatul Ulama" src="/foto?key=ukmipolmed%2Fuploads%2F66924157d6065f1769550c236014e6a8662eed5f.svg&amp;v=2" style="height: 22px; width: auto; max-width: 115px; margin-right: 5px;" height="22" loading="lazy" decoding="async"><img class="footer-logo-light" alt="Logo Nahdlatul Ulama" src="/foto?key=ukmipolmed%2Fuploads%2Fd07e974cb3a208fd51159709daa407d0b5092b8f.svg&amp;v=2" style="height: 22px; width: auto; max-width: 115px; margin-right: 5px;" height="22" loading="lazy" decoding="async"></a>
+                    <a href="https://muhammadiyah.or.id/" target="_blank" rel="noopener"><img class="footer-logo-mono" alt="Logo Muhammadiyah" src="/foto?key=ukmipolmed%2Fuploads%2F919072475350c774c1b3542e4697a6a62b7a84ca.svg&amp;v=2" style="height: 24px; width: auto; max-width: 110px; margin-right: 5px;" height="24" loading="lazy" decoding="async"></a>
                     <a href="https://id.wikipedia.org/wiki/Ikhwanul_Muslimin" target="_blank" rel="noopener"><img alt="Ilustrasi referensi Ikhwanul Muslimin dari Wikipedia" src="/foto?key=ukmipolmed%2Fuploads%2Fd136a742ade3e82d924ec4d771cc95c0cfc5e5e7.webp" style="width: 24px; height: 24px; margin-right: 5px;" width="24" height="24" loading="lazy" decoding="async">Wiki: Ikhwanul Muslimin</a>
 
                     <!-- <a href="" target="_blank" rel="noopener"><img src="" style="width: 24px; height: 24px; margin-right: 5px;" width="24" height="24" loading="lazy" decoding="async"></a> -->
@@ -406,6 +436,10 @@
                 [data-theme="light"] .footer-logo-dark { display: none; }
                 [data-theme="light"] .footer-logo-light { display: inline-block; }
                 [data-theme="light"] .footer-logo-mono { filter: brightness(0) opacity(0.88); }
+                .yt-lite { position: relative; display: block; width: 100%; height: 100%; aspect-ratio: 16 / 9; padding: 0; border: 0; background: #000; cursor: pointer; overflow: hidden; }
+                .yt-lite img { width: 100%; height: 100%; object-fit: cover; display: block; }
+                .yt-lite-play { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+                .yt-lite:hover .yt-lite-bg { fill: #f00; fill-opacity: 1; }
             </style>
         </footer>
     </main>

@@ -10,7 +10,7 @@
 - [Panduan Kontributor (Git & Pull Request)](https://docs.ukmipolmed.my.id/panduan/kontribusi/): Panduan pemula berkontribusi lewat jalur Fork dan Collaborator, cara membuat branch fitur, dan alur Pull Request.
 - [Panduan Pengguna Umum](https://docs.ukmipolmed.my.id/panduan/pengguna-umum/): Cara mengakses beranda, membaca blog, dan menelusuri informasi kegiatan UKMI Polmed.
 - [Panduan Modul Mentoring (MAI)](https://docs.ukmipolmed.my.id/panduan/mentoring/): Alur penggunaan sistem Mentoring Agama Islam di jalur produksi /terpadu/mai/mentoring.
-- [Panduan Panel Admin](https://docs.ukmipolmed.my.id/panduan/admin-dashboard/): Pengelolaan konten, divisi kepengurusan, dan pemantauan insight website.
+- [Panduan Panel Admin](https://docs.ukmipolmed.my.id/panduan/admin-dashboard/): Pengelolaan konten, biodata UKM & yel-yel (/biodata), divisi kepengurusan, dan pemantauan insight website.
 - [Mode Akses Tinggi](https://docs.ukmipolmed.my.id/panduan/mode-akses-tinggi/): Langkah verifikasi ulang kata sandi admin untuk kredensial, divisi, dan reset insight.
 - [Status Sistem & BI Dashboard](https://docs.ukmipolmed.my.id/panduan/status-dan-bi/): Penjelasan lengkap seluruh metrik, istilah, angka, dan diagram pada halaman /status.
 - [Lapor Bug & Masukan](https://docs.ukmipolmed.my.id/panduan/lapor-bug/): Cara melaporkan kendala teknis atau mengirim saran melalui /bug-report.

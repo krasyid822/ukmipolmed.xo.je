@@ -108,7 +108,7 @@ Menampung profil lengkap pendamping/mentor (mengakomodasi mentor yang masih berk
 * `alamat_sekarang`: Alamat domisili saat ini.
 * `alamat_orang_tua`: Alamat asal/orang tua.
 * `amanah_organisasi`: Jabatan/amanah di organisasi (atau `"Tidak Ada"`).
-* `status`: `"Aktif"` | `"Non-aktif"`.
+* `status`: `"Aktif"` | `"Peringatan"` | `"Tidak Aktif"` | `"Tidak Membina"` | `"Belum Terukur"`.
 
 ### B. Kerangka Data Tim Mentoring (`teams`)
 
@@ -116,7 +116,7 @@ Menampung profil lengkap pendamping/mentor (mengakomodasi mentor yang masih berk
 * `nama_tim`: Nama kelompok mentoring (contoh: `"Tim Al-Fatih"`).
 * `level`: Level kelompok mentoring (`"L1"` untuk tahap mentoring awal yang juga aktif di kepengurusan, `"L2"` untuk tahap liqo yang sudah mengikuti semua tahap kaderisasi dimulai dari PPI, SIID, dan SIIL).
 * `mentor_id`: Referensi ke `id` Mentor yang mendampingi.
-* `status`: `"Aktif"` | `"Non-aktif"`.
+* `status`: `"Aktif"` | `"Peringatan"` | `"Tidak Aktif"` | `"Tidak Membina"` | `"Belum Terukur"`.
 
 ### C. Kerangka Biodata & Tracking Mentee (`mentees`)
 
@@ -135,9 +135,10 @@ Menampung profil lengkap pendamping/mentor (mengakomodasi mentor yang masih berk
 * `jadwal_kuliah`: `"Pagi"` | `"Sore"` | `"Tidak Menentu"`.
 * `amanah_organisasi`: Jabatan/amanah di organisasi jika ada (contoh: `"Staff Kaderisasi BEM"` atau `"Tidak Ada"`).
 * **Logika Kondisi Keaktifan (`status_keaktifan`):**
-  1. **`Aktif`**: Status default; tidak pernah absen atau absen $< 3$ kali berturut-turut.
-  2. **`Peringatan`**: Otomatis berubah menjadi *Peringatan* jika mentee tercatat **Absen (tanpa keterangan) sebanyak 3 kali berturut-turut** pada laporan timnya.
-  3. **`Tidak Aktif`**: Berubah menjadi *Tidak Aktif* apabila mentor melaporkan/menandai di form bahwa mentee ini **"tidak jelas kabarnya"**.
+  1. **`Belum Terukur`**: Status awal untuk mentee/tim baru (dan mentor yang baru membina tim berstatus *Belum Terukur*) sebelum ada laporan mentoring yang mencatat kehadirannya.
+  2. **`Aktif`**: Mentee sudah tercatat Hadir/Izin atau absen $< 3$ kali berturut-turut.
+  3. **`Peringatan`**: Otomatis berubah menjadi *Peringatan* jika mentee tercatat **Absen (tanpa keterangan) sebanyak 3 kali berturut-turut** pada laporan timnya.
+  4. **`Tidak Aktif`**: Berubah menjadi *Tidak Aktif* apabila mentor melaporkan/menandai di form bahwa mentee ini **"tidak jelas kabarnya"**.
 
 ### D. Ketahanan Penyimpanan Master Data (WAJIB)
 

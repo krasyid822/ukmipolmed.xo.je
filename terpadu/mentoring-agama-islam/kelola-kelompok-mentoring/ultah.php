@@ -13,7 +13,6 @@ use Mentoring\BirthdayReminder;
 use Mentoring\MasterData;
 
 Biometric::startSession();
-AdminAuth::guard();
 
 $from = (($_GET['from'] ?? $_POST['from'] ?? '') === 'master') ? 'master' : 'form';
 
@@ -112,7 +111,7 @@ if (($_GET['action'] ?? '') === 'poster') {
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="public/assets/css/style.css?v=23">
+    <link rel="stylesheet" href="public/assets/css/style.css?v=27">
 </head>
 <body>
 <div class="container" style="max-width: 720px;">
@@ -157,17 +156,33 @@ if (($_GET['action'] ?? '') === 'poster') {
                         </div>
                         <div class="birthday-actions">
                             <span class="birthday-age">Usia <?= (int)$person['usia'] ?> tahun</span>
-                            <a class="birthday-download-btn"
-                               href="ultah?action=poster&amp;id=<?= urlencode((string)$person['id']) ?>"
-                               download data-no-loading
-                               title="Unduh Poster Ucapan (SVG A4)"
-                               aria-label="Unduh poster ucapan untuk <?= htmlspecialchars($person['nama_lengkap']) ?>">
-                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                                    <polyline points="7 10 12 15 17 10"/>
-                                    <line x1="12" y1="15" x2="12" y2="3"/>
-                                </svg>
-                            </a>
+                            <div class="birthday-download-wrap">
+                                <button type="button"
+                                        class="birthday-download-btn birthday-download-toggle"
+                                        aria-haspopup="menu"
+                                        aria-expanded="false"
+                                        data-no-loading
+                                        title="Unduh Poster Ucapan"
+                                        aria-label="Unduh poster ucapan untuk <?= htmlspecialchars($person['nama_lengkap']) ?>">
+                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                                        <polyline points="7 10 12 15 17 10"/>
+                                        <line x1="12" y1="15" x2="12" y2="3"/>
+                                    </svg>
+                                </button>
+                                <div class="birthday-download-menu" role="menu" hidden>
+                                    <button type="button"
+                                            class="birthday-download-option birthday-download-jpg"
+                                            role="menuitem"
+                                            data-poster-svg="ultah?action=poster&amp;id=<?= urlencode((string)$person['id']) ?>"
+                                            data-poster-name="<?= htmlspecialchars(BirthdayReminder::posterFileName($person['nama_lengkap'], 'jpg'), ENT_QUOTES, 'UTF-8') ?>"
+                                            data-no-loading>Unduh JPG</button>
+                                    <a class="birthday-download-option"
+                                       role="menuitem"
+                                       href="ultah?action=poster&amp;id=<?= urlencode((string)$person['id']) ?>"
+                                       download="<?= htmlspecialchars(BirthdayReminder::posterFileName($person['nama_lengkap'], 'svg'), ENT_QUOTES, 'UTF-8') ?>" data-no-loading>Unduh SVG</a>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 <?php endforeach; ?>
@@ -237,5 +252,6 @@ if (($_GET['action'] ?? '') === 'poster') {
     syncMax();
 })();
 </script>
+<?= BirthdayReminder::posterJpgScript() ?>
 </body>
 </html>

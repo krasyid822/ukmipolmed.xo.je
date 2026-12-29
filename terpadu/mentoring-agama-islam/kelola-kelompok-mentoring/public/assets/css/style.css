@@ -384,6 +384,7 @@ input.form-control[readonly] {
 .badge-status.peringatan { background: rgba(245, 158, 11, 0.2); color: #fbbf24; }
 .badge-status.tidak_aktif { background: rgba(239, 68, 68, 0.2); color: #f87171; }
 .badge-status.tidak_membina { background: rgba(148, 163, 184, 0.2); color: #94a3b8; }
+.badge-status.belum_terukur { background: rgba(148, 163, 184, 0.2); color: #94a3b8; }
 
 .badge-level {
     display: inline-block;
@@ -1326,6 +1327,73 @@ input.form-control[readonly] {
     transform: translateY(-1px);
 }
 
+.birthday-download-wrap {
+    position: relative;
+    display: inline-flex;
+}
+
+.birthday-download-toggle {
+    cursor: pointer;
+    padding: 0;
+}
+
+.birthday-download-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 40;
+    min-width: 185px;
+    padding: 6px;
+    border-radius: 10px;
+    background: #0f172a;
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.birthday-download-menu[hidden] {
+    display: none;
+}
+
+.birthday-download-option {
+    display: block;
+    width: 100%;
+    text-align: left;
+    padding: 8px 10px;
+    border: none;
+    border-radius: 7px;
+    background: transparent;
+    color: #e2e8f0;
+    font-family: inherit;
+    font-size: 0.82rem;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+    transition: background 0.14s ease, color 0.14s ease;
+}
+
+.birthday-download-option:hover {
+    background: rgba(16, 185, 129, 0.18);
+    color: #6ee7b7;
+}
+
+[data-theme="light"] .birthday-download-menu {
+    background: #ffffff;
+    border-color: rgba(15, 23, 42, 0.16);
+    box-shadow: 0 12px 24px rgba(15, 23, 42, 0.16);
+}
+
+[data-theme="light"] .birthday-download-option {
+    color: #0f172a;
+}
+
+[data-theme="light"] .birthday-download-option:hover {
+    background: rgba(16, 185, 129, 0.14);
+    color: #0f5132;
+}
+
 .birthday-banner-link {
     display: block;
     text-decoration: none;
@@ -1495,6 +1563,11 @@ input.form-control[readonly] {
 }
 
 [data-theme="light"] .badge-status.tidak_membina {
+    background: rgba(100, 116, 139, 0.15);
+    color: #475569;
+}
+
+[data-theme="light"] .badge-status.belum_terukur {
     background: rgba(100, 116, 139, 0.15);
     color: #475569;
 }

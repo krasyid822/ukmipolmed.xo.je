@@ -961,7 +961,15 @@ class MasterData {
 
                 $consecutiveAbsent = (int)($mentee['consecutive_absent'] ?? 0);
                 $consecutivePresent = (int)($mentee['consecutive_present'] ?? 0);
-                $previousStatus = (string)($mentee['status_keaktifan'] ?? 'Aktif');
+                $previousStatus = !empty($mentee['team_status_override'])
+                    ? (string)($mentee['status_before_team_override'] ?? 'Aktif')
+                    : (string)($mentee['status_keaktifan'] ?? 'Aktif');
+                if (!empty($mentee['team_status_override'])) {
+                    unset(
+                        $master['mentees'][$index]['team_status_override'],
+                        $master['mentees'][$index]['status_before_team_override']
+                    );
+                }
 
                 if ($tidakJelas) {
                     $newStatus = 'Tidak Aktif';
@@ -979,15 +987,15 @@ class MasterData {
                         $newStatus = ($consecutiveAbsent >= 3) ? 'Peringatan' : $previousStatus;
                     }
                 } else {
-                    // Hadir/Izin: pulih bertahap Tidak Aktif -> Peringatan -> Aktif (3x berturut-turut).
+                    // Hadir/Izin: pulih bertahap Tidak Aktif -> Peringatan (1x) -> Aktif (>= 2x berturut-turut).
                     $consecutiveAbsent = 0;
                     $newFlag = false;
                     if ($previousStatus === 'Tidak Aktif') {
                         $newStatus = 'Peringatan';
-                        $consecutivePresent = 0;
+                        $consecutivePresent = 1;
                     } elseif ($previousStatus === 'Peringatan') {
                         $consecutivePresent++;
-                        if ($consecutivePresent >= 3) {
+                        if ($consecutivePresent >= 2) {
                             $newStatus = 'Aktif';
                             $consecutivePresent = 0;
                         } else {
@@ -1128,8 +1136,6 @@ class MasterData {
                     if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $candidate)) {
                         $refDateStr = $candidate;
                     }
-                } elseif ($earliestReportDate !== null) {
-                    $refDateStr = $earliestReportDate;
                 }
 
                 $isOverdue = false;
@@ -1154,6 +1160,26 @@ class MasterData {
                         unset($master['teams'][$i]['recovery_report_date']);
                         $changed = true;
                         $teamsRestored[] = $teamId;
+                    } elseif ($lastDateStr === '' && !$isOverdue && empty($team['recovery_report_date'])) {
+                        $master['teams'][$i]['status'] = 'Belum Terukur';
+                        $changed = true;
+                        $teamsRestored[] = $teamId;
+                    }
+                } elseif ($currentStatus === 'Belum Terukur') {
+                    if ($lastDateStr !== '') {
+                        if ($isOverdue) {
+                            $master['teams'][$i]['status'] = 'Peringatan';
+                            $changed = true;
+                            $teamsWarned[] = $teamId;
+                        } else {
+                            $master['teams'][$i]['status'] = 'Aktif';
+                            $changed = true;
+                            $teamsRestored[] = $teamId;
+                        }
+                    } elseif ($isOverdue) {
+                        $master['teams'][$i]['status'] = 'Peringatan';
+                        $changed = true;
+                        $teamsWarned[] = $teamId;
                     }
                 } elseif ($currentStatus === 'Aktif') {
                     if ($isOverdue) {
@@ -1161,6 +1187,70 @@ class MasterData {
                         $changed = true;
                         $teamsWarned[] = $teamId;
                     }
+                }
+            }
+
+            $teamStatusById = [];
+            foreach ($master['teams'] as $team) {
+                if (!is_array($team) || empty($team['id'])) {
+                    continue;
+                }
+                $teamStatusById[(string)$team['id']] = (string)($team['status'] ?? 'Aktif');
+            }
+
+            foreach ($master['mentees'] as $idx => $mentee) {
+                if (!is_array($mentee)) {
+                    continue;
+                }
+                $tId = (string)($mentee['tim_id'] ?? '');
+                $teamStatus = $teamStatusById[$tId] ?? 'Aktif';
+                $currentMenteeStatus = (string)($mentee['status_keaktifan'] ?? 'Aktif');
+                $isOverridden = !empty($mentee['team_status_override']);
+
+                if ($teamStatus === 'Peringatan' || $teamStatus === 'Tidak Aktif') {
+                    $baseStatus = $isOverridden
+                        ? (string)($mentee['status_before_team_override'] ?? $currentMenteeStatus)
+                        : $currentMenteeStatus;
+                    if (!$isOverridden) {
+                        $master['mentees'][$idx]['status_before_team_override'] = $currentMenteeStatus;
+                        $master['mentees'][$idx]['team_status_override'] = true;
+                        $changed = true;
+                    }
+
+                    if ($teamStatus === 'Tidak Aktif') {
+                        $targetMenteeStatus = 'Tidak Aktif';
+                    } else {
+                        $targetMenteeStatus = (!empty($mentee['tidak_jelas_kabarnya']) || $baseStatus === 'Tidak Aktif')
+                            ? 'Tidak Aktif'
+                            : 'Peringatan';
+                    }
+
+                    if ($currentMenteeStatus !== $targetMenteeStatus) {
+                        $master['mentees'][$idx]['status_keaktifan'] = $targetMenteeStatus;
+                        $changed = true;
+                    }
+                } elseif ($isOverridden) {
+                    $baseStatus = (string)($mentee['status_before_team_override'] ?? 'Aktif');
+                    if (!empty($mentee['tidak_jelas_kabarnya'])) {
+                        $restoredStatus = 'Tidak Aktif';
+                    } elseif ((int)($mentee['consecutive_absent'] ?? 0) >= 3) {
+                        $restoredStatus = 'Peringatan';
+                    } elseif ($baseStatus === 'Belum Terukur') {
+                        $restoredStatus = 'Belum Terukur';
+                    } elseif ($baseStatus === 'Tidak Aktif') {
+                        $restoredStatus = 'Tidak Aktif';
+                    } elseif ($baseStatus === 'Peringatan' && (int)($mentee['consecutive_present'] ?? 0) < 2) {
+                        $restoredStatus = 'Peringatan';
+                    } else {
+                        $restoredStatus = 'Aktif';
+                    }
+
+                    $master['mentees'][$idx]['status_keaktifan'] = $restoredStatus;
+                    unset(
+                        $master['mentees'][$idx]['team_status_override'],
+                        $master['mentees'][$idx]['status_before_team_override']
+                    );
+                    $changed = true;
                 }
             }
 
@@ -1189,12 +1279,15 @@ class MasterData {
                     $hasAktif = false;
                     $hasPeringatan = false;
                     $hasTidakAktif = false;
+                    $hasBelumTerukur = false;
                     foreach ($managedTeams as $t) {
                         $tStatus = (string)($t['status'] ?? 'Aktif');
                         if ($tStatus === 'Aktif') {
                             $hasAktif = true;
                         } elseif ($tStatus === 'Peringatan') {
                             $hasPeringatan = true;
+                        } elseif ($tStatus === 'Belum Terukur') {
+                            $hasBelumTerukur = true;
                         } else {
                             $hasTidakAktif = true;
                         }
@@ -1202,7 +1295,9 @@ class MasterData {
 
                     if ($hasAktif && !$hasPeringatan && !$hasTidakAktif) {
                         $targetStatus = 'Aktif';
-                    } elseif (!$hasAktif) {
+                    } elseif ($hasBelumTerukur && !$hasAktif && !$hasPeringatan && !$hasTidakAktif) {
+                        $targetStatus = 'Belum Terukur';
+                    } elseif (!$hasAktif && !$hasBelumTerukur) {
                         $targetStatus = 'Tidak Aktif';
                     } else {
                         $targetStatus = 'Peringatan';

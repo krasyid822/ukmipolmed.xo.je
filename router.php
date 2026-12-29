@@ -120,7 +120,7 @@ $renderError = static function (int $status, string $message = ''): bool {
 if (
     preg_match('#^/(?:\.backups|\.store|seo-cache)(?:/|$)#', $uri)
     || preg_match('#^/components/.*\.php$#i', $uri)
-    || preg_match('#^/(store|data_store|assessments_store|kotak_saran_store|s3_helper|s3_gc_helper|hosting_storage_helper|seo_cache|seo_corrector_helper|maintenance_guard|security_helper|authors_helper|assessments_helper|shortcut_migration)(?:\.php)?/?$#', $uri)
+    || preg_match('#^/(store|data_store|assessments_store|kotak_saran_store|s3_helper|s3_gc_helper|hosting_storage_helper|seo_cache|seo_corrector_helper|maintenance_guard|security_helper|authors_helper|assessments_helper|shortcut_migration|biodata_helper)(?:\.php)?/?$#', $uri)
 ) {
     return $renderError(404, 'Apekah tak de siape siape (404)');
 }

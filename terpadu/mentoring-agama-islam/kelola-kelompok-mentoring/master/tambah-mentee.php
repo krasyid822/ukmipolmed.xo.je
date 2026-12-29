@@ -124,7 +124,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'alamat_sekarang' => MasterSchema::normalizeName((string)($_POST['alamat_sekarang'] ?? '')),
             'alamat_orang_tua' => MasterSchema::normalizeName((string)($_POST['alamat_orang_tua'] ?? '')),
             'amanah_organisasi' => trim($_POST['amanah_organisasi'] ?? 'Tidak Ada'),
-            'status_keaktifan' => 'Aktif',
+            'status_keaktifan' => 'Belum Terukur',
             'consecutive_absent' => 0,
             'tidak_jelas_kabarnya' => false,
         ];
@@ -168,7 +168,7 @@ $formError = mentoring_form_error();
     <title>Tambah Mentee — Kelola Data Master Mentoring</title>
     <link rel="icon" type="image/jpeg" href="../public/assets/img/favicon.jpeg">
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="<?= htmlspecialchars($appBase) ?>public/assets/css/style.css?v=23">
+    <link rel="stylesheet" href="<?= htmlspecialchars($appBase) ?>public/assets/css/style.css?v=27">
 </head>
 <body>
 <?php mentoring_loading_overlay(); ?>

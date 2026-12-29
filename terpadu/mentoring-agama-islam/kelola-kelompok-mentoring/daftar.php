@@ -433,7 +433,7 @@ if (!in_array($selectedGender, ['Laki-laki', 'Perempuan'], true)) {
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/style.css?v=23">
+    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/style.css?v=27">
     <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/pwa.css?v=4">
     <style>
         .req-badge {

@@ -156,6 +156,8 @@ final class BirthdayReminder {
                 ? '<span class="birthday-team">' . htmlspecialchars($person['nama_tim'], ENT_QUOTES, 'UTF-8') . '</span>'
                 : '';
             $posterHref = htmlspecialchars($baseDetailUrl . '?action=poster&id=' . rawurlencode((string)$person['id']), ENT_QUOTES, 'UTF-8');
+            $jpgFileName = htmlspecialchars(self::posterFileName($person['nama_lengkap'], 'jpg'), ENT_QUOTES, 'UTF-8');
+            $svgFileName = htmlspecialchars(self::posterFileName($person['nama_lengkap'], 'svg'), ENT_QUOTES, 'UTF-8');
 
             $itemsHtml .= '<div class="birthday-item">'
                 . '<div class="birthday-person">'
@@ -167,9 +169,15 @@ final class BirthdayReminder {
                 . '</div>'
                 . '<div class="birthday-actions">'
                 . '<span class="birthday-age">Usia ' . $usia . ' tahun</span>'
-                . '<a class="birthday-download-btn" href="' . $posterHref . '" download data-no-loading title="Unduh Poster Ucapan (SVG A4)" aria-label="Unduh poster ucapan untuk ' . $name . '">'
+                . '<div class="birthday-download-wrap">'
+                . '<button type="button" class="birthday-download-btn birthday-download-toggle" aria-haspopup="menu" aria-expanded="false" data-no-loading title="Unduh Poster Ucapan" aria-label="Unduh poster ucapan untuk ' . $name . '">'
                 . '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>'
-                . '</a>'
+                . '</button>'
+                . '<div class="birthday-download-menu" role="menu" hidden>'
+                . '<button type="button" class="birthday-download-option birthday-download-jpg" role="menuitem" data-poster-svg="' . $posterHref . '" data-poster-name="' . $jpgFileName . '" data-no-loading>Unduh JPG</button>'
+                . '<a class="birthday-download-option" role="menuitem" href="' . $posterHref . '" download="' . $svgFileName . '" data-no-loading>Unduh SVG</a>'
+                . '</div>'
+                . '</div>'
                 . '</div>'
                 . '</div>';
         }
@@ -269,7 +277,8 @@ final class BirthdayReminder {
             . '});'
             . 'try{if(localStorage.getItem(MIN_KEY)==="1")setMinimized(true);}catch(_){}'
             . '})();'
-            . '</script>';
+            . '</script>'
+            . self::posterJpgScript();
     }
 
     private static function matchBirthday(
@@ -319,13 +328,99 @@ final class BirthdayReminder {
         ];
     }
 
-    public static function posterFileName(string $namaLengkap): string {
+    public static function posterFileName(string $namaLengkap, string $ext = 'svg'): string {
         $slug = preg_replace('/[^A-Za-z0-9]+/', '-', trim($namaLengkap)) ?? '';
         $slug = trim($slug, '-');
         if ($slug === '') {
             $slug = 'Penerima';
         }
-        return 'Poster-Ultah-' . $slug . '-A4.svg';
+        $safeExt = strtolower(trim($ext)) === 'jpg' ? 'jpg' : 'svg';
+        return 'Poster-Ultah-' . $slug . '-A4.' . $safeExt;
+    }
+
+    /**
+     * Skrip klien untuk mengonversi poster SVG ke JPG ringan (kompatibel WhatsApp Mobile).
+     */
+    public static function posterJpgScript(): string {
+        return '<script>'
+            . '(function(){'
+            . 'if(window.__maiBirthdayJpgBound)return;'
+            . 'window.__maiBirthdayJpgBound=true;'
+            . 'function closeMenus(except){'
+            . 'var menus=document.querySelectorAll(".birthday-download-menu:not([hidden])");'
+            . 'menus.forEach(function(m){'
+            . 'if(m===except)return;'
+            . 'm.hidden=true;'
+            . 'var w=m.closest(".birthday-download-wrap");'
+            . 'var t=w?w.querySelector(".birthday-download-toggle"):null;'
+            . 'if(t)t.setAttribute("aria-expanded","false");'
+            . '});'
+            . '}'
+            . 'document.addEventListener("keydown",function(e){if(e.key==="Escape")closeMenus(null);});'
+            . 'document.addEventListener("click",function(e){'
+            . 'var toggle=e.target&&e.target.closest?e.target.closest(".birthday-download-toggle"):null;'
+            . 'if(toggle){'
+            . 'e.preventDefault();'
+            . 'var wrap=toggle.closest(".birthday-download-wrap");'
+            . 'var menu=wrap?wrap.querySelector(".birthday-download-menu"):null;'
+            . 'if(!menu)return;'
+            . 'var willOpen=menu.hidden;'
+            . 'closeMenus(willOpen?menu:null);'
+            . 'menu.hidden=!willOpen;'
+            . 'toggle.setAttribute("aria-expanded",willOpen?"true":"false");'
+            . 'return;'
+            . '}'
+            . 'var svgOpt=e.target&&e.target.closest?e.target.closest("a.birthday-download-option"):null;'
+            . 'if(svgOpt){closeMenus(null);return;}'
+            . 'var btn=e.target&&e.target.closest?e.target.closest(".birthday-download-jpg"):null;'
+            . 'if(!btn){closeMenus(null);return;}'
+            . 'if(btn.disabled)return;'
+            . 'closeMenus(null);'
+            . 'e.preventDefault();'
+            . 'var svgUrl=btn.getAttribute("data-poster-svg")||"";'
+            . 'var fileName=btn.getAttribute("data-poster-name")||"Poster-Ultah-A4.jpg";'
+            . 'if(!svgUrl)return;'
+            . 'var prevHtml=btn.innerHTML;'
+            . 'btn.disabled=true;'
+            . 'btn.textContent="...";'
+            . 'fetch(svgUrl,{credentials:"same-origin"})'
+            . '.then(function(res){if(!res.ok)throw new Error("HTTP "+res.status);var ct=(res.headers.get("Content-Type")||"").toLowerCase();if(ct.indexOf("image/svg+xml")===-1)throw new Error("Bukan SVG");return res.text();})'
+            . '.then(function(svgText){'
+            . 'if(svgText.indexOf("<svg")===-1)throw new Error("Format SVG tidak valid");'
+            . 'return new Promise(function(resolve,reject){'
+            . 'var blob=new Blob([svgText],{type:"image/svg+xml;charset=utf-8"});'
+            . 'var url=URL.createObjectURL(blob);'
+            . 'var img=new Image();'
+            . 'img.onload=function(){'
+            . 'try{'
+            . 'var c=document.createElement("canvas");'
+            . 'c.width=1191;c.height=1684;'
+            . 'var ctx=c.getContext("2d");'
+            . 'ctx.fillStyle="#0f172a";ctx.fillRect(0,0,c.width,c.height);'
+            . 'ctx.drawImage(img,0,0,c.width,c.height);'
+            . 'URL.revokeObjectURL(url);'
+            . 'c.toBlob(function(jpgBlob){if(jpgBlob)resolve(jpgBlob);else reject(new Error("Canvas export gagal"));},"image/jpeg",0.84);'
+            . '}catch(err){URL.revokeObjectURL(url);reject(err);}'
+            . '};'
+            . 'img.onerror=function(){URL.revokeObjectURL(url);reject(new Error("Gagal merender SVG"));};'
+            . 'img.src=url;'
+            . '});'
+            . '})'
+            . '.then(function(jpgBlob){'
+            . 'var dlUrl=URL.createObjectURL(jpgBlob);'
+            . 'var a=document.createElement("a");'
+            . 'a.href=dlUrl;a.download=fileName;'
+            . 'document.body.appendChild(a);a.click();a.remove();'
+            . 'setTimeout(function(){URL.revokeObjectURL(dlUrl);},1500);'
+            . '})'
+            . '.catch(function(){'
+            . 'var msg="Gagal membuat poster JPG. Silakan coba unduh versi SVG.";'
+            . 'if(window.UkmiModal&&typeof window.UkmiModal.error==="function"){window.UkmiModal.error(msg,"Gagal Unduh Poster");}'
+            . '})'
+            . '.finally(function(){btn.disabled=false;btn.innerHTML=prevHtml;});'
+            . '});'
+            . '})();'
+            . '</script>';
     }
 
     /**

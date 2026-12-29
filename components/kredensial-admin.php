@@ -44,17 +44,6 @@ if (($adminComponentMode ?? '') === 'handle') {
 		}
 	}
 
-	if ($loggedIn && isset($_POST['save_yel_yel'])) {
-		$config['yel_yel'] = trim((string) ($_POST['yel_yel'] ?? ''));
-		$encoded = json_encode($config, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
-		if ($encoded === false || store_save_raw($configPath, $encoded) === false) {
-			$error = 'Gagal menyimpan yel-yel.';
-		} else {
-			appendLog($config, $configPath, 'yel-yel-updated', $maxLogs, $archiveLimitDays);
-			$message = 'Yel-yel UKMI disimpan.';
-		}
-	}
-
 	if ($loggedIn && isset($_POST['create_author'])) {
 		$uname = trim((string) ($_POST['author_username'] ?? ''));
 		$pass = (string) ($_POST['author_password'] ?? '');
@@ -315,68 +304,6 @@ if (($adminComponentMode ?? '') === 'handle') {
 			<button type="button" id="cred_main_prev" class="btn-secondary cred-page-btn">Sebelumnya</button>
 			<span id="cred_main_page_numbers" class="cred-page-controls"></span>
 			<button type="button" id="cred_main_next" class="btn-secondary cred-page-btn">Berikutnya</button>
-		</div>
-	</div>
-</div>
-
-<div class="section" style="margin-top: 10px;">
-	<?php $yelYelVal = trim((string) ($config['yel_yel'] ?? '')); ?>
-	<div class="cred-section-head">
-		<h2>Yel-yel UKMI (bio admin)</h2>
-		<span class="cred-badge <?php echo $yelYelVal !== '' ? 'cred-badge--active' : 'cred-badge--muted'; ?>">
-			<?php echo $yelYelVal !== '' ? 'Terisi' : 'Kosong'; ?>
-		</span>
-	</div>
-	<div class="cred-toolbar">
-		<input type="search" id="cred_yelyel_search" placeholder="Cari yel-yel / bio admin..." aria-label="Cari yel-yel UKMI">
-		<label class="cred-per-page" for="cred_yelyel_per_page">
-			<span>Tampilkan</span>
-			<select id="cred_yelyel_per_page">
-				<option value="5">5</option>
-				<option value="10" selected>10</option>
-				<option value="25">25</option>
-				<option value="50">50</option>
-			</select>
-			<span>baris</span>
-		</label>
-	</div>
-	<div class="cred-table-wrap">
-		<table class="cred-table" id="cred_yelyel_table">
-			<thead>
-				<tr>
-					<th style="width:44px;">#</th>
-					<th>Item</th>
-					<th>Isi Saat Ini</th>
-					<th>Penggunaan</th>
-					<th style="width:110px;">Aksi</th>
-				</tr>
-			</thead>
-			<tbody>
-				<tr class="cred-data-row" data-search="yel-yel tagline ukmi bio admin <?php echo htmlspecialchars(strtolower($yelYelVal), ENT_QUOTES, 'UTF-8'); ?>">
-					<td class="cred-row-num muted-text">1</td>
-					<td><div style="font-weight:600;">Yel-yel / Tagline UKMI</div></td>
-					<td style="max-width:340px; word-break:break-word;">
-						<?php echo $yelYelVal !== '' ? htmlspecialchars($yelYelVal, ENT_QUOTES, 'UTF-8') : '<span class="muted-text">-</span>'; ?>
-					</td>
-					<td class="muted-text" style="font-size:12px;">Bio pada profil admin di artikel blog</td>
-					<td>
-						<div class="cred-actions">
-							<button type="button" class="btn-secondary" onclick="window.ukmiOpenCredModal && window.ukmiOpenCredModal('cred_yelyel_edit_modal')">Edit</button>
-						</div>
-					</td>
-				</tr>
-				<tr id="cred_yelyel_empty" style="display:none;">
-					<td colspan="5" class="muted-text" style="text-align:center; padding:16px;">Tidak ada item yang cocok dengan pencarian.</td>
-				</tr>
-			</tbody>
-		</table>
-	</div>
-	<div id="cred_yelyel_pagination" class="cred-pagination">
-		<span class="muted-text" id="cred_yelyel_page_info" style="font-size:12px;"></span>
-		<div id="cred_yelyel_page_controls" class="cred-page-controls">
-			<button type="button" id="cred_yelyel_prev" class="btn-secondary cred-page-btn">Sebelumnya</button>
-			<span id="cred_yelyel_page_numbers" class="cred-page-controls"></span>
-			<button type="button" id="cred_yelyel_next" class="btn-secondary cred-page-btn">Berikutnya</button>
 		</div>
 	</div>
 </div>
@@ -874,19 +801,6 @@ if (($adminComponentMode ?? '') === 'handle') {
 				nextId: 'cred_main_next',
 				itemLabel: 'item'
 			});
-			window.ukmiInitAdminTable({
-				tableId: 'cred_yelyel_table',
-				searchId: 'cred_yelyel_search',
-				perPageId: 'cred_yelyel_per_page',
-				emptyRowId: 'cred_yelyel_empty',
-				paginationId: 'cred_yelyel_pagination',
-				pageInfoId: 'cred_yelyel_page_info',
-				pageControlsId: 'cred_yelyel_page_controls',
-				pageNumbersId: 'cred_yelyel_page_numbers',
-				prevId: 'cred_yelyel_prev',
-				nextId: 'cred_yelyel_next',
-				itemLabel: 'item'
-			});
 		}
 	});
 })();
@@ -921,23 +835,3 @@ if (($adminComponentMode ?? '') === 'handle') {
 	</div>
 </div>
 
-<!-- Modal Edit Yel-yel UKMI -->
-<div id="cred_yelyel_edit_modal" class="cred-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="cred_yelyel_modal_title" aria-hidden="true">
-	<div class="cred-modal">
-		<div class="cred-modal-head">
-			<h3 id="cred_yelyel_modal_title">Edit Yel-yel UKMI (bio admin)</h3>
-		</div>
-		<form method="post" class="stack-sm"><?php echo ukmi_csrf_field(); ?>
-			<input type="hidden" name="save_yel_yel" value="1">
-			<div>
-				<label for="modal_yel_yel">Yel-yel / tagline UKMI POLMED</label>
-				<textarea id="modal_yel_yel" name="yel_yel" rows="4" placeholder="Yel-yel / tagline UKMI POLMED" style="width:100%; padding:10px 12px; border-radius:10px; border:1px solid rgba(148,163,184,0.3); background: rgba(15,23,42,0.4); color: var(--text);"><?php echo htmlspecialchars((string) ($config['yel_yel'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></textarea>
-			</div>
-			<p class="muted-text" style="margin:4px 0 0; font-size:12px;">Dipakai sebagai bio pada profil admin di artikel blog.</p>
-			<div class="inline-actions" style="margin-top:12px; justify-content:flex-end;">
-				<button type="button" class="btn-secondary" data-close-modal="cred_yelyel_edit_modal" style="width:auto;">Batal</button>
-				<button type="submit" style="width:auto;">Simpan</button>
-			</div>
-		</form>
-	</div>
-</div>

@@ -70,7 +70,7 @@ $computeRecalc = static function (): array {
         }
 
         $state[$id] = [
-            'status_keaktifan' => 'Aktif',
+            'status_keaktifan' => 'Belum Terukur',
             'consecutive_absent' => 0,
             'consecutive_present' => 0,
             'tidak_jelas_kabarnya' => false,
@@ -188,10 +188,10 @@ $computeRecalc = static function (): array {
                 $newFlag = false;
                 if ($previousStatus === 'Tidak Aktif') {
                     $newStatus = 'Peringatan';
-                    $consecutivePresent = 0;
+                    $consecutivePresent = 1;
                 } elseif ($previousStatus === 'Peringatan') {
                     $consecutivePresent++;
-                    if ($consecutivePresent >= 3) {
+                    if ($consecutivePresent >= 2) {
                         $newStatus = 'Aktif';
                         $consecutivePresent = 0;
                     } else {

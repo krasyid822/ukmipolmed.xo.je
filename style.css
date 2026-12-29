@@ -376,6 +376,45 @@ header.header {
 	align-items: center;
 }
 
+.nav-actions .btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 10px;
+	padding: 12px 18px;
+	border-radius: 14px;
+	border: 1px solid var(--stroke);
+	text-decoration: none;
+	color: var(--text);
+	font-weight: 600;
+	font-size: 15px;
+	min-height: 48px;
+	transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+	backdrop-filter: blur(6px);
+	-webkit-tap-highlight-color: transparent;
+}
+
+.nav-actions .btn.primary {
+	background: linear-gradient(120deg, var(--accent), var(--accent-2));
+	color: #061028;
+	box-shadow: 0 12px 32px rgba(108, 247, 197, 0.25);
+	border: none;
+}
+
+.nav-actions .btn:hover {
+	transform: translateY(-2px);
+	box-shadow: 0 14px 32px rgba(0, 0, 0, 0.35);
+}
+
+[data-theme="light"] .nav-actions .btn.primary {
+	background: var(--color-primary);
+	color: var(--color-white);
+	box-shadow: 0 10px 24px rgba(30, 130, 76, 0.25);
+}
+
+[data-theme="light"] .nav-actions .btn.primary:hover {
+	background: #16653A;
+}
+
 .menu-toggle {
 	display: none;
 	background: transparent;

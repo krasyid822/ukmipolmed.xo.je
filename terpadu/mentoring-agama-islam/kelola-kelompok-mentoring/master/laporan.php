@@ -582,7 +582,7 @@ $attendanceRate = ReportRepository::attendanceRate(
     <title>Kelola Laporan — <?= $h($report['nama_tim'] ?? 'Mentoring') ?></title>
     <link rel="icon" type="image/jpeg" href="../public/assets/img/favicon.jpeg">
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/style.css?v=23">
+    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/style.css?v=27">
     <style>
         .catatan-link-info { background: rgba(2, 132, 199, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); color: #bae6fd; padding: 12px 14px; border-radius: 10px; font-size: 0.88rem; margin-bottom: 14px; line-height: 1.55; }
         .catatan-link-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 14px; background: #0b1120; border: 1px solid #334155; border-radius: 10px; color: #38bdf8; text-decoration: none; font-weight: 600; font-size: 0.88rem; }

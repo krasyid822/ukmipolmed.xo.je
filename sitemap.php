@@ -208,6 +208,7 @@ function sitemap_urls($baseUrl = SITEMAP_BASE_URL, $storePath = null)
 
     $urls = [];
     $urls[] = ['loc' => $baseUrl . '/', 'lastmod' => $homeLastmod];
+    $urls[] = ['loc' => $baseUrl . '/biodata', 'lastmod' => sitemap_file_lastmod(__DIR__ . '/biodata.php', $latestPostDate)];
     $urls[] = ['loc' => $baseUrl . '/blog', 'lastmod' => $latestPostDate];
 
     foreach ($postUrls as $pu) {

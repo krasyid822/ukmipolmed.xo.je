@@ -270,7 +270,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'alamat_sekarang' => (string)($row['alamat_sekarang'] ?? ''),
                 'alamat_orang_tua' => (string)($row['alamat_orang_tua'] ?? ''),
                 'amanah_organisasi' => 'Tidak Ada',
-                'status_keaktifan' => 'Aktif',
+                'status_keaktifan' => 'Belum Terukur',
                 'consecutive_absent' => 0,
                 'tidak_jelas_kabarnya' => false,
             ];
@@ -355,7 +355,7 @@ $err = match ((string)($_GET['error'] ?? '')) {
     <title>Kelola Pendaftar: <?= $h($reg['nama_lengkap'] ?? '-') ?> — Data Master Mentoring</title>
     <link rel="icon" type="image/jpeg" href="../public/assets/img/favicon.jpeg">
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/style.css?v=23">
+    <link rel="stylesheet" href="<?= $h($appBase) ?>public/assets/css/style.css?v=27">
     <style>
         .summary-grid {
             display: grid;

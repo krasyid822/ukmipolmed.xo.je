@@ -70,7 +70,7 @@ RewriteCond %{REQUEST_FILENAME} !-f
 RewriteRule ^components/.*$ - [R=404,L]
 
 # Library internal bukan entry point web; tolak akses langsung.
-RewriteRule ^(store|data_store|assessments_store|kotak_saran_store|s3_helper|s3_gc_helper|hosting_storage_helper|seo_cache|seo_corrector_helper|maintenance_guard|security_helper|authors_helper|assessments_helper|shortcut_migration)(?:\.php)?/?$ - [R=404,L]
+RewriteRule ^(store|data_store|assessments_store|kotak_saran_store|s3_helper|s3_gc_helper|hosting_storage_helper|seo_cache|seo_corrector_helper|maintenance_guard|security_helper|authors_helper|assessments_helper|shortcut_migration|biodata_helper)(?:\.php)?/?$ - [R=404,L]
 
 # 1) Permintaan GET langsung ke *.php dialihkan permanen ke URL tanpa ekstensi.
 # Hanya GET: redirect 301 mengubah POST menjadi GET dan menghilangkan body form.
