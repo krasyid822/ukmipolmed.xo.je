@@ -19,15 +19,19 @@ use Mentoring\Biometric;
 
 Biometric::startSession();
 
-$renderError = static function (int $statusCode, string $title, string $message): never {
-    \ukmi_respond_error($statusCode, false, [
+$renderError = static function (int $statusCode, string $title, string $message, string $extraHtml = ''): never {
+    $options = [
         'headline' => $title,
         'message' => $message . ' (' . $statusCode . ')',
         'subdesc' => 'Periksa kembali tautan laporan atau lihat kalender mingguan Mentoring Agama Islam.',
         'actions' => [
             ['label' => 'Lihat Kalender Mingguan', 'href' => \mentoring_base_path(__DIR__) . 'kalender', 'style' => 'primary'],
         ],
-    ]);
+    ];
+    if ($extraHtml !== '') {
+        $options['extra_html'] = $extraHtml;
+    }
+    \ukmi_respond_error($statusCode, false, $options);
 };
 
 $id = trim($_GET['id'] ?? '');
@@ -44,7 +48,14 @@ if (!$pointer) {
 $s3 = new S3Client();
 $encryptedCiphertext = $s3->getObject($pointer['s3_path']);
 if (!$encryptedCiphertext) {
-    $renderError(502, 'Gagal Mengambil Laporan', 'File laporan tidak dapat diambil dari penyimpanan. Silakan coba lagi nanti.');
+    $diagHtml = '<div style="text-align:left;margin:12px auto 0;max-width:600px;padding:12px 14px;border-radius:10px;background:rgba(15,23,42,0.75);border:1px solid rgba(148,163,184,0.28);font-family:monospace;font-size:0.82rem;line-height:1.55;word-break:break-word;">'
+        . '<div><strong>ID Laporan:</strong> ' . htmlspecialchars($id, ENT_QUOTES, 'UTF-8') . '</div>'
+        . '<div><strong>Object Key:</strong> ' . htmlspecialchars((string)($pointer['s3_path'] ?? '-'), ENT_QUOTES, 'UTF-8') . '</div>'
+        . '<div><strong>Gateway Prefix:</strong> ' . htmlspecialchars($s3->getPrefix(), ENT_QUOTES, 'UTF-8') . '</div>'
+        . '<div><strong>Status:</strong> S3Client::getObject() mengembalikan kosong/null</div>'
+        . '<div><strong>Waktu:</strong> ' . htmlspecialchars(date('Y-m-d H:i:s T'), ENT_QUOTES, 'UTF-8') . '</div>'
+        . '</div>';
+    $renderError(502, 'Gagal Mengambil Laporan', 'File laporan tidak dapat diambil dari penyimpanan. Silakan coba lagi nanti.', $diagHtml);
 }
 
 $report = Crypto::decryptData(

@@ -19,9 +19,24 @@ if (!empty($customError['status']) && (int) $customError['status'] >= 400 && (in
 	}
 }
 
+$wireStatus = 0;
+if (!empty($customError['wire_status']) && (int) $customError['wire_status'] >= 200) {
+	$wireStatus = (int) $customError['wire_status'];
+} elseif ($statusCode >= 500 && $statusCode <= 599) {
+	// Kirim HTTP 200 di wire untuk error 5xx agar Cloudflare/InfinityFree/browser
+	// tidak mengganti halaman diagnostik error.php dengan halaman error bawaan.
+	$wireStatus = 200;
+} elseif ($statusCode >= 400 && $statusCode <= 599) {
+	$wireStatus = $statusCode;
+}
+
 if (!headers_sent()) {
-	if ($statusCode >= 400 && $statusCode <= 599) {
-		http_response_code($statusCode);
+	if ($wireStatus >= 200) {
+		http_response_code($wireStatus);
+	}
+	if ($statusCode >= 500 && $statusCode <= 599) {
+		header('X-UKMI-Error-Status: ' . $statusCode);
+		header('X-Robots-Tag: noindex, nofollow');
 	}
 	header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 	header('Pragma: no-cache');

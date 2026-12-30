@@ -281,10 +281,25 @@ if (!function_exists('ukmi_is_browser_document_request')) {
 if (!function_exists('ukmi_respond_error')) {
 	function ukmi_respond_error(int $status, bool $documentOnly = true, string|array $options = ''): never
 	{
-		http_response_code($status);
-		if ((!$documentOnly || ukmi_is_browser_document_request()) && is_file(__DIR__ . '/error.php')) {
+		$isDoc = !$documentOnly || ukmi_is_browser_document_request();
+		$hasErrorPage = is_file(__DIR__ . '/error.php');
+		// Untuk error 5xx pada dokumen HTML, kirim HTTP 200 di wire agar Cloudflare,
+		// InfinityFree (OpenResty), dan browser tidak menimpa halaman error.php kustom.
+		// Error 4xx tetap mempertahankan status asli demi SEO (404/403/410).
+		$isServerDoc = $isDoc && $hasErrorPage && $status >= 500 && $status <= 599;
+		$wireStatus = $isServerDoc ? 200 : $status;
+		if (!headers_sent()) {
+			http_response_code($wireStatus);
+			if ($isServerDoc) {
+				header('X-UKMI-Error-Status: ' . $status);
+				header('X-Robots-Tag: noindex, nofollow');
+				header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+			}
+		}
+		if ($isDoc && $hasErrorPage) {
 			$opts = is_array($options) ? $options : ($options !== '' ? ['message' => $options] : []);
 			$opts['status'] = $status;
+			$opts['wire_status'] = $wireStatus;
 			$GLOBALS['UKMI_ERROR_OPTIONS'] = $opts;
 			require __DIR__ . '/error.php';
 		}
@@ -392,3 +407,70 @@ if (!function_exists('ukmi_audit_notify')) {
 		if (PHP_VERSION_ID < 80000) { curl_close($ch); }
 	}
 }
+
+if (!function_exists('ukmi_register_error_handlers')) {
+	function ukmi_register_error_handlers(): void
+	{
+		static $registered = false;
+		if ($registered || PHP_SAPI === 'cli') {
+			return;
+		}
+		$registered = true;
+
+		set_exception_handler(static function (\Throwable $e): void {
+			$reqUri = htmlspecialchars((string) ($_SERVER['REQUEST_URI'] ?? '-'), ENT_QUOTES, 'UTF-8');
+			$excClass = htmlspecialchars(get_class($e), ENT_QUOTES, 'UTF-8');
+			$excMsg = htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8');
+			$excLoc = htmlspecialchars(basename($e->getFile()) . ':' . $e->getLine(), ENT_QUOTES, 'UTF-8');
+			$timeStr = htmlspecialchars(date('Y-m-d H:i:s T'), ENT_QUOTES, 'UTF-8');
+			$extraHtml = '<div style="text-align:left;margin:12px auto 0;max-width:600px;padding:12px 14px;border-radius:10px;background:rgba(15,23,42,0.75);border:1px solid rgba(148,163,184,0.28);font-family:monospace;font-size:0.82rem;line-height:1.55;word-break:break-word;">'
+				. '<div><strong>Tipe:</strong> ' . $excClass . '</div>'
+				. '<div><strong>Pesan:</strong> ' . ($excMsg !== '' ? $excMsg : '-') . '</div>'
+				. '<div><strong>Lokasi:</strong> ' . $excLoc . '</div>'
+				. '<div><strong>URL:</strong> ' . $reqUri . '</div>'
+				. '<div><strong>Waktu:</strong> ' . $timeStr . '</div>'
+				. '</div>';
+
+			while (ob_get_level() > 0) {
+				@ob_end_clean();
+			}
+			ukmi_respond_error(500, true, [
+				'headline' => 'Kesalahan Aplikasi (Uncaught Exception)',
+				'message' => 'Terjadi exception yang tidak tertangani (500)',
+				'subdesc' => 'Detail diagnostik ditampilkan di bawah agar penyebab error dapat segera dilacak.',
+				'extra_html' => $extraHtml,
+			]);
+		});
+
+		register_shutdown_function(static function (): void {
+			$err = error_get_last();
+			if (!$err || !in_array((int) ($err['type'] ?? 0), [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR], true)) {
+				return;
+			}
+			$reqUri = htmlspecialchars((string) ($_SERVER['REQUEST_URI'] ?? '-'), ENT_QUOTES, 'UTF-8');
+			$errType = (int) ($err['type'] ?? 0);
+			$errMsg = htmlspecialchars((string) ($err['message'] ?? '-'), ENT_QUOTES, 'UTF-8');
+			$errLoc = htmlspecialchars(basename((string) ($err['file'] ?? '-')) . ':' . (int) ($err['line'] ?? 0), ENT_QUOTES, 'UTF-8');
+			$timeStr = htmlspecialchars(date('Y-m-d H:i:s T'), ENT_QUOTES, 'UTF-8');
+			$extraHtml = '<div style="text-align:left;margin:12px auto 0;max-width:600px;padding:12px 14px;border-radius:10px;background:rgba(15,23,42,0.75);border:1px solid rgba(148,163,184,0.28);font-family:monospace;font-size:0.82rem;line-height:1.55;word-break:break-word;">'
+				. '<div><strong>Tipe:</strong> Fatal PHP Error (' . $errType . ')</div>'
+				. '<div><strong>Pesan:</strong> ' . ($errMsg !== '' ? $errMsg : '-') . '</div>'
+				. '<div><strong>Lokasi:</strong> ' . $errLoc . '</div>'
+				. '<div><strong>URL:</strong> ' . $reqUri . '</div>'
+				. '<div><strong>Waktu:</strong> ' . $timeStr . '</div>'
+				. '</div>';
+
+			while (ob_get_level() > 0) {
+				@ob_end_clean();
+			}
+			ukmi_respond_error(500, true, [
+				'headline' => 'Kesalahan Fatal PHP',
+				'message' => 'Eksekusi skrip berhenti karena error fatal (500)',
+				'subdesc' => 'Detail diagnostik ditampilkan di bawah agar penyebab error dapat segera dilacak.',
+				'extra_html' => $extraHtml,
+			]);
+		});
+	}
+}
+
+ukmi_register_error_handlers();

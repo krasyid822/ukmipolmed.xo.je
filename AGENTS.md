@@ -63,6 +63,8 @@ Prinsip ini bersifat **PERMANEN** dan tidak boleh dihapus/direset.
 - Pemanggil diberi keleluasaan mengkustom tampilan `error.php` melalui `$GLOBALS['UKMI_ERROR_OPTIONS']` (`status`, `headline`, `message`, `subdesc`, `brand`, `badge`, `actions`, `extra_html`).
 - Setiap file PHP yang memanggil `ukmi_respond_error()` atau `ukmi_is_browser_document_request()` **WAJIB** memastikan `security_helper.php` sudah di-`require_once` (baik langsung di file tersebut maupun lewat bootstrap/guard-nya).
 - Untuk endpoint media/file/API JSON/maintenance: tetap kirim respons biner/kosong/JSON saat dipanggil oleh `<img>`, `fetch()`, AJAX, atau skrip/CLI, dan tampilkan `error.php` berkustom saat dibuka langsung sebagai dokumen browser (`ukmi_is_browser_document_request()`).
+- **Anti-hijack `5xx` pada dokumen HTML browser**: `ukmi_respond_error()` dan `error.php` wajib mengirim status HTTP `200` di wire disertai header `X-UKMI-Error-Status: <status>`, `X-Robots-Tag: noindex, nofollow`, dan `Cache-Control: no-store, no-cache, must-revalidate, max-age=0` agar Cloudflare, InfinityFree (OpenResty), dan browser tidak mengganti halaman `error.php` dengan halaman error bawaan. Error `4xx` dan request non-dokumen/API/CLI tetap mempertahankan status HTTP aslinya demi SEO dan kontrak API.
+- **Handler global PHP**: `ukmi_register_error_handlers()` di `security_helper.php` (aktif untuk non-CLI) wajib menangkap *uncaught exception* dan *fatal PHP error* lalu mengarahkannya ke `error.php` dengan ringkasan diagnostik (`extra_html`) agar penyebab error mudah dilacak.
 
 ## PRINSIP PERMANEN — CACHE BUSTING & PEMERIKSAAN FILE SERVER UNTUK SETIAP UPDATE BREAKING CHANGES
 
