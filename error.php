@@ -444,7 +444,75 @@ require_once __DIR__ . '/html_helper.php';
 			<p class="error-message"><?php echo $errorText; ?></p>
 			<p class="error-subdesc"><?php echo e($errorSubdesc); ?></p>
 			<?php if ($errorExtraHtml !== ''): ?>
-				<?php echo $errorExtraHtml; ?>
+				<style>
+					.error-detail-wrap { position: relative; max-width: 600px; margin: 12px auto 0; }
+					.error-detail-content > div { padding-right: 44px !important; }
+					.error-copy-btn {
+						position: absolute;
+						top: 8px;
+						right: 8px;
+						z-index: 2;
+						width: 30px;
+						height: 30px;
+						display: inline-flex;
+						align-items: center;
+						justify-content: center;
+						border-radius: 7px;
+						border: 1px solid rgba(148, 163, 184, 0.35);
+						background: rgba(15, 23, 42, 0.72);
+						color: #e2e8f0;
+						cursor: pointer;
+						transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+					}
+					.error-copy-btn:hover { background: rgba(30, 41, 59, 0.92); border-color: rgba(148, 163, 184, 0.6); }
+					.error-copy-btn[data-copied="1"] { background: rgba(16, 185, 129, 0.22); border-color: rgba(16, 185, 129, 0.6); color: #6ee7b7; }
+				</style>
+				<div class="error-detail-wrap">
+					<button type="button" class="error-copy-btn" id="ukmiErrorCopyBtn" title="Salin detail error" aria-label="Salin detail error">
+						<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+					</button>
+					<div class="error-detail-content" id="ukmiErrorDetailContent"><?php echo $errorExtraHtml; ?></div>
+				</div>
+				<script>
+				(function () {
+					var btn = document.getElementById('ukmiErrorCopyBtn');
+					var box = document.getElementById('ukmiErrorDetailContent');
+					if (!btn || !box) return;
+					var copyIcon = btn.innerHTML;
+					var checkIcon = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+					var timer = null;
+					function done() {
+						btn.setAttribute('data-copied', '1');
+						btn.title = 'Tersalin!';
+						btn.innerHTML = checkIcon;
+						if (timer) clearTimeout(timer);
+						timer = setTimeout(function () {
+							btn.removeAttribute('data-copied');
+							btn.title = 'Salin detail error';
+							btn.innerHTML = copyIcon;
+						}, 1800);
+					}
+					btn.addEventListener('click', function () {
+						var text = (box.innerText || box.textContent || '').trim();
+						if (!text) return;
+						if (navigator.clipboard && navigator.clipboard.writeText) {
+							navigator.clipboard.writeText(text).then(done).catch(fallback);
+						} else {
+							fallback();
+						}
+						function fallback() {
+							var ta = document.createElement('textarea');
+							ta.value = text;
+							ta.style.position = 'fixed';
+							ta.style.opacity = '0';
+							document.body.appendChild(ta);
+							ta.select();
+							try { document.execCommand('copy'); done(); } catch (e) {}
+							document.body.removeChild(ta);
+						}
+					});
+				})();
+				</script>
 			<?php endif; ?>
 
 			<div class="error-actions">
