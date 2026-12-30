@@ -923,30 +923,31 @@ function storage_get(string $key, &$debug = null): ?array
     $normKey = storage_normalize_key($key);
     $idx = storage_index_load();
     $meta = $idx['objects'][$normKey] ?? null;
-    if (!is_array($meta)) {
-        $debug = ['error' => 'not_found_in_index'];
-        return null;
-    }
+    $inIndex = is_array($meta);
 
-    storage_mirror_maybe_schedule_auto_sync();
+    if ($inIndex) {
+        storage_mirror_maybe_schedule_auto_sync();
 
-    $tgDebug = null;
-    $fileId = (string) ($meta['tg_file_id'] ?? '');
-    if ($fileId !== '') {
-        $bin = storage_tg_get($fileId, $tgDebug);
-        if (is_string($bin)) {
-            return [
-                'body' => $bin,
-                'mime' => (string) ($meta['mime'] ?? 'application/octet-stream'),
-                'size' => strlen($bin),
-                'source' => 'telegram',
-            ];
+        $tgDebug = null;
+        $fileId = (string) ($meta['tg_file_id'] ?? '');
+        if ($fileId !== '') {
+            $bin = storage_tg_get($fileId, $tgDebug);
+            if (is_string($bin)) {
+                return [
+                    'body' => $bin,
+                    'mime' => (string) ($meta['mime'] ?? 'application/octet-stream'),
+                    'size' => strlen($bin),
+                    'source' => 'telegram',
+                ];
+            }
         }
+    } else {
+        $tgDebug = ['error' => 'not_found_in_index'];
     }
 
-    // Failover ke Google Drive jika Telegram gagal/terblokir
+    // Failover ke Google Drive jika tidak ada di indeks atau Telegram gagal/terblokir
     $gdDebug = null;
-    $gdriveId = (string) ($meta['gdrive_id'] ?? '');
+    $gdriveId = $inIndex ? (string) ($meta['gdrive_id'] ?? '') : '';
     if ($gdriveId === '') {
         $mirrorIdx = storage_mirror_index_load();
         $gdriveId = (string) ($mirrorIdx['objects'][$normKey]['gdrive_id'] ?? '');
@@ -957,9 +958,25 @@ function storage_get(string $key, &$debug = null): ?array
         if (is_array($gdRes) && isset($gdRes['content_b64'])) {
             $decoded = base64_decode((string) $gdRes['content_b64'], true);
             if (is_string($decoded)) {
+                $mime = (string) ($gdRes['mime'] ?? ($inIndex ? ($meta['mime'] ?? 'application/octet-stream') : 'application/octet-stream'));
+                if (!$inIndex) {
+                    $recoveredGdId = (string) ($gdRes['file_id'] ?? $gdriveId);
+                    storage_index_update(function (array $curIdx) use ($normKey, $decoded, $mime, $recoveredGdId): array {
+                        $existing = $curIdx['objects'][$normKey] ?? [];
+                        $curIdx['objects'][$normKey] = array_merge(is_array($existing) ? $existing : [], [
+                            'mime' => $mime,
+                            'size' => strlen($decoded),
+                            'sha256' => hash('sha256', $decoded),
+                            'gdrive_id' => $recoveredGdId,
+                            'gdrive_synced' => true,
+                            'updated_at' => gmdate('c'),
+                        ]);
+                        return $curIdx;
+                    });
+                }
                 return [
                     'body' => $decoded,
-                    'mime' => (string) ($gdRes['mime'] ?? $meta['mime'] ?? 'application/octet-stream'),
+                    'mime' => $mime,
                     'size' => strlen($decoded),
                     'source' => 'gdrive',
                 ];
