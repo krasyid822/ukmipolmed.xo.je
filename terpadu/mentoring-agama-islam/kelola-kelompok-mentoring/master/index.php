@@ -1748,21 +1748,52 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
         $reason = ($rawReason !== '' && stripos($rawReason, 'manual') !== false) ? '' : $rawReason;
         if ($reason === '') {
             $managedCount = 0;
-            $latestTeamDate = null;
+            $overdueTeams = [];
+            $neverReportedTeams = [];
+            $recoveryTeams = [];
+            $otherProblemTeams = [];
             foreach ($master['teams'] as $t) {
-                if ((string)($t['mentor_id'] ?? '') === $mId) {
-                    $managedCount++;
-                    $tDate = $lastReportByTeamId[(string)($t['id'] ?? '')] ?? null;
-                    if ($tDate !== null && ($latestTeamDate === null || strcmp($tDate, $latestTeamDate) > 0)) {
-                        $latestTeamDate = $tDate;
-                    }
+                if ((string)($t['mentor_id'] ?? '') !== $mId) {
+                    continue;
+                }
+                $managedCount++;
+                $tStatus = (string)($t['status'] ?? 'Aktif');
+                if (!in_array($tStatus, ['Peringatan', 'Tidak Aktif', 'Non-aktif'], true)) {
+                    continue;
+                }
+                $tName = (string)($t['nama_tim'] ?? ($t['id'] ?? 'Tanpa Nama'));
+                $tDate = $lastReportByTeamId[(string)($t['id'] ?? '')] ?? null;
+                if ($tDate === null) {
+                    $neverReportedTeams[] = $tName;
+                    continue;
+                }
+                $days = (int)$todayDt->diff(new \DateTimeImmutable($tDate))->days;
+                if ($days >= 21) {
+                    $overdueTeams[] = ['name' => $tName, 'days' => $days, 'date' => $tDate];
+                } elseif (!empty($t['recovery_report_date'])) {
+                    $recoveryTeams[] = ['name' => $tName, 'days' => $days, 'date' => $tDate];
+                } else {
+                    $otherProblemTeams[] = ['name' => $tName, 'days' => $days, 'date' => $tDate, 'status' => $tStatus];
                 }
             }
-            if ($latestTeamDate !== null) {
-                $days = (int)$todayDt->diff(new \DateTimeImmutable($latestTeamDate))->days;
-                $reason = "Tim binaan belum melapor selama {$days} hari (terakhir: {$latestTeamDate})";
+            if ($overdueTeams !== []) {
+                usort($overdueTeams, static fn (array $a, array $b): int => $b['days'] <=> $a['days']);
+                $top = $overdueTeams[0];
+                $extra = count($overdueTeams) > 1 ? ' (+' . (count($overdueTeams) - 1) . ' tim lainnya)' : '';
+                $reason = "Tim binaan ({$top['name']}{$extra}) belum melapor selama {$top['days']} hari (terakhir: {$top['date']})";
+            } elseif ($neverReportedTeams !== []) {
+                $names = implode(', ', $neverReportedTeams);
+                $reason = "Tim binaan ({$names}) belum pernah mengirim laporan";
+            } elseif ($recoveryTeams !== []) {
+                usort($recoveryTeams, static fn (array $a, array $b): int => strcmp($b['date'], $a['date']));
+                $names = implode(', ', array_column($recoveryTeams, 'name'));
+                $reason = "Tim binaan ({$names}) sedang dalam pemulihan dari Tidak Aktif (perlu 1 laporan lagi; terakhir: {$recoveryTeams[0]['date']})";
+            } elseif ($otherProblemTeams !== []) {
+                usort($otherProblemTeams, static fn (array $a, array $b): int => strcmp($b['date'], $a['date']));
+                $names = implode(', ', array_column($otherProblemTeams, 'name'));
+                $reason = "Tim binaan ({$names}) berstatus {$otherProblemTeams[0]['status']} (terakhir melapor: {$otherProblemTeams[0]['date']})";
             } elseif ($managedCount > 0) {
-                $reason = 'Tim binaan belum pernah mengirim laporan / tidak ada tim aktif';
+                $reason = "Status ditetapkan sistem: {$st}";
             } else {
                 $reason = "Status ditetapkan sistem: {$st}";
             }
@@ -1806,7 +1837,13 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
             $tDate = $lastReportByTeamId[$tId] ?? null;
             if ($tDate !== null) {
                 $days = (int)$todayDt->diff(new \DateTimeImmutable($tDate))->days;
-                $reason = "Belum ada laporan selama {$days} hari (terakhir: {$tDate})";
+                if ($days >= 21) {
+                    $reason = "Belum ada laporan selama {$days} hari (terakhir: {$tDate})";
+                } elseif (!empty($t['recovery_report_date'])) {
+                    $reason = "Dalam pemulihan dari Tidak Aktif (perlu 1 laporan lagi untuk kembali Aktif; terakhir: {$tDate})";
+                } else {
+                    $reason = "Status {$st} (terakhir melapor: {$tDate})";
+                }
             } else {
                 $reason = 'Belum pernah mengirim laporan';
             }
