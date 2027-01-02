@@ -326,6 +326,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $report['kultum_judul_inti'] = trim((string)($_POST['kultum_judul_inti'] ?? ''));
         $report['doa_petugas'] = trim((string)($_POST['doa_petugas'] ?? ''));
         $postedCatatanMode = (($_POST['catatan_mode'] ?? 'teks') === 'link') ? 'link' : 'teks';
+        $report['catatan_mentoring'] = mb_substr(trim((string)($_POST['catatan_mentoring'] ?? '')), 0, 50000);
         if ($postedCatatanMode === 'link') {
             $parsedLinks = ReportRepository::normalizeCatatanLinks((string)($_POST['catatan_links'] ?? ''));
             if (empty($parsedLinks['ok'])) {
@@ -344,12 +345,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 exit;
             }
             $report['catatan_poin'] = $parsedPoin['points'];
-            $report['catatan_mentoring'] = '';
         } else {
             $report['catatan_mode'] = 'teks';
             $report['catatan_links'] = [];
             $report['catatan_poin'] = [];
-            $report['catatan_mentoring'] = mb_substr(trim((string)($_POST['catatan_mentoring'] ?? '')), 0, 50000);
         }
         $report['hadir'] = $hadir;
         $report['izin'] = $izin;
@@ -750,13 +749,13 @@ $attendanceRate = ReportRepository::attendanceRate(
     <?php endif; ?>
 
     <div class="card">
-        <h3 class="card-title">Catatan Mentee &amp; Mentor<?= $catatanMode === 'link' ? ' (Mode Link)' : ' &amp; Olah AI' ?></h3>
+        <h3 class="card-title">Catatan Mentee &amp; Mentor &amp; Olah AI<?= $catatanMode === 'link' ? ' (Mode Link Aktif)' : '' ?></h3>
         <?php if ($catatanMode === 'link'): ?>
-            <div class="catatan-link-info">
-                <b>Mode Link Aktif:</b> Catatan tim ini menggunakan tautan platform luar dan <b>langsung tampil di halaman publik laporan</b> tanpa proses prompt/respon AI. Untuk mengganti, menambah link, atau mematikan Mode Link, ubah di bagian <b>Catatan Mentee &amp; Mentor</b> pada form <i>Perbarui Isi Laporan</i> di bawah lalu simpan.
+            <div class="catatan-link-info" style="margin-bottom: 14px;">
+                <b>Mode Link Aktif:</b> Tautan platform luar tim ini <b>langsung tampil di halaman publik laporan</b>. Untuk mengganti, menambah link, atau mematikan Mode Link, ubah di bagian <b>Catatan Mentee &amp; Mentor</b> pada form <i>Perbarui Isi Laporan</i> di bawah lalu simpan.
             </div>
             <?php if ($catatanLinks !== []): ?>
-                <div style="display: flex; flex-direction: column; gap: 8px;">
+                <div style="display: flex; flex-direction: column; gap: 8px; margin-bottom: 18px;">
                     <?php foreach ($catatanLinks as $cl): ?>
                         <?php if (is_array($cl) && !empty($cl['url'])): ?>
                             <a href="<?= $h($cl['url']) ?>" target="_blank" rel="noopener noreferrer"
@@ -768,9 +767,9 @@ $attendanceRate = ReportRepository::attendanceRate(
                     <?php endforeach; ?>
                 </div>
             <?php else: ?>
-                <p style="color: var(--text-muted); font-size: 0.88rem;">Belum ada link aktif yang tersimpan.</p>
+                <p style="color: var(--text-muted); font-size: 0.88rem; margin-bottom: 16px;">Belum ada link aktif yang tersimpan.</p>
             <?php endif; ?>
-        <?php else: ?>
+        <?php endif; ?>
         <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 14px; line-height: 1.5;">
             Salin prompt AI di bawah ini ke AI pilihan admin, lalu tempelkan kembali respon AI (JSON terapit marker) untuk divalidasi oleh guard sistem dan disimpan rapi.
         </p>
@@ -868,7 +867,6 @@ $attendanceRate = ReportRepository::attendanceRate(
                     <button type="button" class="btn-link danger" onclick="confirmSubmit(this.closest('form'), 'Hapus hasil olahan AI dari laporan ini?')">Hapus Hasil Olahan AI</button>
                 </form>
             </div>
-        <?php endif; ?>
         <?php endif; ?>
     </div>
 
@@ -1126,22 +1124,16 @@ $attendanceRate = ReportRepository::attendanceRate(
         <?php endif; ?>
 
         <div class="form-section-label">Catatan Mentee &amp; Mentor (Opsional)</div>
-        <div class="form-group" style="margin-bottom: 12px;">
-            <label style="margin-bottom: 8px; display: block;">Mode Catatan:</label>
-            <div style="display: flex; gap: 16px; flex-wrap: wrap;">
-                <label style="display: inline-flex; align-items: center; gap: 8px; cursor: pointer;">
-                    <input type="radio" form="formUpdateLaporan" name="catatan_mode" value="teks" id="adminCatatanModeTeks" <?= $catatanMode === 'teks' ? 'checked' : '' ?>>
-                    <span>Mode Teks</span>
-                </label>
-                <label style="display: inline-flex; align-items: center; gap: 8px; cursor: pointer;">
-                    <input type="radio" form="formUpdateLaporan" name="catatan_mode" value="link" id="adminCatatanModeLink" <?= $catatanMode === 'link' ? 'checked' : '' ?>>
-                    <span>Mode Link</span>
-                </label>
-            </div>
-        </div>
-        <div class="form-group" id="adminCatatanModeTeksBox" style="<?= $catatanMode === 'link' ? 'display:none;' : '' ?>">
+        <div class="form-group" id="adminCatatanModeTeksBox">
             <label for="catatan_mentoring">Catatan Gabungan (Mentee &amp; Mentor):</label>
             <textarea form="formUpdateLaporan" name="catatan_mentoring" id="catatan_mentoring" class="form-control" rows="6" placeholder="Tempelkan semua catatan mentee dan mentor di sini..."><?= $h($catatanMentoring) ?></textarea>
+        </div>
+        <div class="form-group" style="margin-bottom: 12px;">
+            <input type="hidden" form="formUpdateLaporan" name="catatan_mode" value="teks">
+            <label style="display: inline-flex; align-items: center; gap: 8px; cursor: pointer;">
+                <input type="checkbox" form="formUpdateLaporan" name="catatan_mode" value="link" id="adminCatatanModeLink" <?= $catatanMode === 'link' ? 'checked' : '' ?>>
+                <span>Aktifkan Mode Link (Platform Luar)</span>
+            </label>
         </div>
         <div class="form-group" id="adminCatatanModeLinkBox" style="<?= $catatanMode === 'link' ? '' : 'display:none;' ?>">
             <label for="catatan_links">Daftar Link Catatan (1 link per baris):</label>
@@ -1283,16 +1275,12 @@ async function restoreDocVersion(index) {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-    const adminModeTeks = document.getElementById('adminCatatanModeTeks');
     const adminModeLink = document.getElementById('adminCatatanModeLink');
-    const adminModeTeksBox = document.getElementById('adminCatatanModeTeksBox');
     const adminModeLinkBox = document.getElementById('adminCatatanModeLinkBox');
     const syncAdminCatatanMode = () => {
         const isLink = Boolean(adminModeLink && adminModeLink.checked);
-        if (adminModeTeksBox) adminModeTeksBox.style.display = isLink ? 'none' : '';
         if (adminModeLinkBox) adminModeLinkBox.style.display = isLink ? '' : 'none';
     };
-    if (adminModeTeks) adminModeTeks.addEventListener('change', syncAdminCatatanMode);
     if (adminModeLink) adminModeLink.addEventListener('change', syncAdminCatatanMode);
 
     const startMarker = <?= json_encode(ReportRepository::AI_NOTES_START_MARKER) ?>;

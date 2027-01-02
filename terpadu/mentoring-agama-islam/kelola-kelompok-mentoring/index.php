@@ -389,26 +389,20 @@ $formError = match ((string)($_GET['error'] ?? '')) {
                 5. Catatan Mentee &amp; Mentor
             </h2>
             <p style="font-size: 0.85rem; color: var(--text-muted); margin: -6px 0 14px; line-height: 1.5;">
-                Pilih <b>Mode Teks</b> untuk menempelkan seluruh catatan mentee &amp; mentor agar diolah admin, atau aktifkan <b>Mode Link</b> untuk menautkan platform luar (misalnya NotebookLM, Google Docs, Notion) agar langsung tampil di halaman publik.
+                <b>Catatan Teks</b> selalu tersedia untuk menempelkan catatan mentee &amp; mentor agar diolah admin. Secara opsional, aktifkan <b>Mode Link</b> untuk menautkan platform luar (misalnya NotebookLM, Google Docs, Notion) agar langsung tampil di halaman publik.
             </p>
-
-            <div class="form-group" style="margin-bottom: 14px;">
-                <label style="margin-bottom: 8px; display: block;">Mode Catatan:</label>
-                <div style="display: flex; gap: 16px; flex-wrap: wrap;">
-                    <label style="display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 500;">
-                        <input type="radio" name="catatan_mode" value="teks" id="catatanModeTeks" checked>
-                        <span>Mode Teks</span>
-                    </label>
-                    <label style="display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 500;">
-                        <input type="radio" name="catatan_mode" value="link" id="catatanModeLink">
-                        <span>Mode Link</span>
-                    </label>
-                </div>
-            </div>
 
             <div id="catatanModeTeksBox" class="form-group">
                 <label for="catatan_mentoring">Catatan Gabungan (Mentee &amp; Mentor):</label>
                 <textarea name="catatan_mentoring" id="catatan_mentoring" class="form-control" rows="6" placeholder="Tempelkan semua catatan mentee dan mentor di sini..."></textarea>
+            </div>
+
+            <div class="form-group" style="margin-bottom: 14px;">
+                <input type="hidden" name="catatan_mode" value="teks">
+                <label style="display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 500;">
+                    <input type="checkbox" name="catatan_mode" value="link" id="catatanModeLink">
+                    <span>Aktifkan Mode Link (Platform Luar)</span>
+                </label>
             </div>
 
             <div id="catatanModeLinkBox" class="form-group" style="display: none;">
@@ -1774,24 +1768,19 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    // Toggle Mode Teks vs Mode Link (Poin 5)
-    const catatanModeTeksRadio = document.getElementById('catatanModeTeks');
-    const catatanModeLinkRadio = document.getElementById('catatanModeLink');
-    const catatanModeTeksBox = document.getElementById('catatanModeTeksBox');
+    // Toggle Mode Link opsional (Mode Teks selalu tampil)
+    const catatanModeLinkCheckbox = document.getElementById('catatanModeLink');
     const catatanModeLinkBox = document.getElementById('catatanModeLinkBox');
     const catatanLinksTextarea = document.getElementById('catatan_links');
 
     function syncCatatanModeUI() {
-        const isLink = Boolean(catatanModeLinkRadio && catatanModeLinkRadio.checked);
-        if (catatanModeTeksBox) catatanModeTeksBox.style.display = isLink ? 'none' : '';
+        const isLink = Boolean(catatanModeLinkCheckbox && catatanModeLinkCheckbox.checked);
         if (catatanModeLinkBox) catatanModeLinkBox.style.display = isLink ? '' : 'none';
     }
-    if (catatanModeTeksRadio) catatanModeTeksRadio.addEventListener('change', syncCatatanModeUI);
-    if (catatanModeLinkRadio) catatanModeLinkRadio.addEventListener('change', syncCatatanModeUI);
+    if (catatanModeLinkCheckbox) catatanModeLinkCheckbox.addEventListener('change', syncCatatanModeUI);
     window.applyTeamCatatanMode = (mode, links) => {
         const isLink = mode === 'link';
-        if (catatanModeLinkRadio) catatanModeLinkRadio.checked = isLink;
-        if (catatanModeTeksRadio) catatanModeTeksRadio.checked = !isLink;
+        if (catatanModeLinkCheckbox) catatanModeLinkCheckbox.checked = isLink;
         if (catatanLinksTextarea && Array.isArray(links)) {
             catatanLinksTextarea.value = links
                 .filter(it => it && it.url)
@@ -1804,7 +1793,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (reportFormEl) {
         reportFormEl.addEventListener('submit', (e) => {
-            if (catatanModeLinkRadio && catatanModeLinkRadio.checked) {
+            if (catatanModeLinkCheckbox && catatanModeLinkCheckbox.checked) {
                 const rawLinks = (catatanLinksTextarea ? catatanLinksTextarea.value : '').split(/\r\n|\r|\n/);
                 const nonEmpty = rawLinks.map(s => s.trim()).filter(Boolean);
                 if (nonEmpty.length === 0) {

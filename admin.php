@@ -17,7 +17,7 @@ if (is_readable(__DIR__ . '/default.json')) {
 unset($__adminDefaultRaw);
 
 $__adminSessionRole = (string) ($_SESSION['role'] ?? '');
-$__adminNonPanelRole = in_array($__adminSessionRole, ['writer', 'mentoring_ikhwan', 'mentoring_akhwat'], true);
+$__adminNonPanelRole = in_array($__adminSessionRole, ['writer', 'mentoring_ikhwan', 'mentoring_akhwat', 'lpj'], true);
 $__adminSessionAuth = !empty($_SESSION['admin_logged_in']) && !$__adminNonPanelRole;
 
 // Tampilkan loader lebih awal untuk GET agar terlihat saat bootstrap S3
@@ -126,6 +126,7 @@ $__adminBodyClass = $__adminEarlyLoad
 				$portalCards[] = ['title' => 'Panel Admin Utama', 'desc' => 'Kelola seluruh konten, akun, SEO, dan pengaturan situs.', 'url' => '/admin', 'badge' => 'Admin', 'logo' => '/logo-ukmi.png', 'logo_alt' => 'Logo Panel Admin Utama UKMI POLMED'];
 				$portalCards[] = ['title' => 'UKMI AppStore', 'desc' => 'Unggah, perbarui, dan kelola aplikasi lintas platform OS.', 'url' => '/upload-aplikasi', 'badge' => 'AppStore', 'logo' => '/terpadu/tools/loading-overlay-logo.svg', 'logo_alt' => 'Logo UKMI AppStore'];
 				$portalCards[] = ['title' => 'Panel Mentoring', 'desc' => 'Kelola data master mentor, tim, mentee, dan laporan.', 'url' => admin_mentoring_master_url($projectRoot), 'badge' => 'Mentoring', 'logo' => $mentoringLogoUrl, 'logo_alt' => 'Logo Panel Mentoring UKMI POLMED'];
+				$portalCards[] = ['title' => 'Tool Penyusunan LPJ', 'desc' => 'Susun, hitung, dan ekspor LPJ (DOCX, PDF, Diff).', 'url' => '/terpadu/tools/lpj/', 'badge' => 'LPJ', 'logo' => '/terpadu/tools/loading-overlay-logo.svg', 'logo_alt' => 'Logo Tool LPJ UKMI POLMED'];
 			} elseif ($currentRole === 'writer') {
 				$wAcc = authors_find_by_id($currentAuthorId);
 				if (is_array($wAcc)) {
@@ -135,9 +136,14 @@ $__adminBodyClass = $__adminEarlyLoad
 					if (author_can_appstore($wAcc)) {
 						$portalCards[] = ['title' => 'UKMI AppStore', 'desc' => 'Unggah, perbarui, dan kelola aplikasi Anda.', 'url' => '/upload-aplikasi', 'badge' => 'AppStore', 'logo' => '/terpadu/tools/loading-overlay-logo.svg', 'logo_alt' => 'Logo UKMI AppStore'];
 					}
+					if (author_can_lpj($wAcc)) {
+						$portalCards[] = ['title' => 'Tool Penyusunan LPJ', 'desc' => 'Susun, hitung, dan ekspor LPJ sesuai lingkup akun Anda.', 'url' => '/terpadu/tools/lpj/', 'badge' => 'LPJ', 'logo' => '/terpadu/tools/loading-overlay-logo.svg', 'logo_alt' => 'Logo Tool LPJ UKMI POLMED'];
+					}
 				}
 			} elseif (in_array($currentRole, ['mentoring_ikhwan', 'mentoring_akhwat'], true)) {
 				$portalCards[] = ['title' => 'Panel Mentoring', 'desc' => 'Kelola data master mentoring sesuai cakupan akun Anda.', 'url' => admin_mentoring_master_url($projectRoot), 'badge' => 'Mentoring', 'logo' => $mentoringLogoUrl, 'logo_alt' => 'Logo Panel Mentoring UKMI POLMED'];
+			} elseif ($currentRole === 'lpj') {
+				$portalCards[] = ['title' => 'Tool Penyusunan LPJ', 'desc' => 'Susun, hitung, dan ekspor LPJ sesuai lingkup akun Anda.', 'url' => '/terpadu/tools/lpj/', 'badge' => 'LPJ', 'logo' => '/terpadu/tools/loading-overlay-logo.svg', 'logo_alt' => 'Logo Tool LPJ UKMI POLMED'];
 			}
 			?>
 			<h1>Portal Proyek</h1>

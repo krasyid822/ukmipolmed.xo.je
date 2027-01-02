@@ -4,6 +4,7 @@ Direktori ini berisi alat-alat operasional mandiri di bawah proyek terpadu (`/te
 
 ## Daftar Sub-Alat
 - `appstore/` — Repositori dan toko distribusi aplikasi lintas platform OS (Android, iOS, Windows, macOS, Linux).
+- `lpj/` — Tool penyusunan Laporan Pertanggungjawaban (LPJ) configurable dengan akun berlingkup (*scope*), ekspor DOCX/PDF/Diff, cache server PHP, dan sinkronisasi Telegram Storage.
 
 ## Pewarisan Aturan (`/terpadu/AGENTS.md`)
 Seluruh subproyek di bawah `/terpadu/tools/` wajib mematuhi aturan berikut:

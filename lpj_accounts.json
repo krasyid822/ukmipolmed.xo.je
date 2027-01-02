@@ -1,0 +1,20 @@
+{
+    "version": 1,
+    "accounts": [
+        {
+            "id": "lpj_0f9c2b343efd",
+            "username": "mai-ikwan",
+            "password_hash": "$2y$12$b9PIkeE9WeGioaIxTLxrieEC91swrdhBflxIzPilGL8nnmACNpDni",
+            "display_name": "mai-ikwan",
+            "active": true,
+            "scope": {
+                "jenis": "mubes",
+                "divisi": "MAI",
+                "gender": "ikhwan",
+                "periode": "2025-2026"
+            },
+            "created_at": "2026-12-30T04:41:47+00:00",
+            "updated_at": "2026-12-30T04:41:47+00:00"
+        }
+    ]
+}

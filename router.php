@@ -46,6 +46,9 @@ if (preg_match('#^/upload-aplikasi/?$#', $uri)) {
 if (preg_match('#^/terpadu/tools/appstore(?:/|$)#', $uri)) {
     return (bool) require __DIR__ . '/terpadu/tools/appstore/router.php';
 }
+if (preg_match('#^/terpadu/tools/lpj(?:/|$)#', $uri)) {
+    return (bool) require __DIR__ . '/terpadu/tools/lpj/router.php';
+}
 if (preg_match('#^/asesmen/?$#', $uri)) {
     require __DIR__ . '/asesmen.php';
     return true;

@@ -55,6 +55,17 @@ function author_can_appstore(array $author): bool
     return (bool) ($author['allow_appstore'] ?? false);
 }
 
+function author_can_lpj(array $author): bool
+{
+    return (bool) ($author['allow_lpj'] ?? false);
+}
+
+function author_lpj_scope(array $author): array
+{
+    require_once __DIR__ . '/lpj_accounts_helper.php';
+    return lpj_normalize_scope(is_array($author['lpj_scope'] ?? null) ? $author['lpj_scope'] : []);
+}
+
 /**
  * Sinkronkan daftar akun yang diizinkan mengakses AppStore ke
  * /terpadu/data-gateway.php (ukmipolmed/terpadu/tools/appstore/accounts.json).

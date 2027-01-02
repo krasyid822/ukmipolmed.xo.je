@@ -520,6 +520,7 @@ if (isset($_GET['logout'])) {
 }
 
 require_once __DIR__ . '/../authors_helper.php';
+require_once __DIR__ . '/../lpj_accounts_helper.php';
 require_once __DIR__ . '/../s3_helper.php';
 
 $csrfOk = ($_SERVER['REQUEST_METHOD'] !== 'POST') || ukmi_csrf_valid();
@@ -606,6 +607,7 @@ if ($csrfOk && isset($_POST['user'], $_POST['key'])) {
 		$_SESSION['admin_user'] = (string) ($writer['username'] ?? $user);
 		$canWrite = author_can_write($writer);
 		$canAppstore = author_can_appstore($writer);
+		$canLpj = author_can_lpj($writer);
 		if ($canAppstore) {
 			$_SESSION['appstore_owner'] = [
 				'id' => (string) ($writer['id'] ?? ''),
@@ -616,10 +618,22 @@ if ($csrfOk && isset($_POST['user'], $_POST['key'])) {
 		} else {
 			unset($_SESSION['appstore_owner']);
 		}
-		if ($canWrite && !$canAppstore) {
+		if ($canLpj) {
+			$_SESSION['lpj_user'] = [
+				'id' => (string) ($writer['id'] ?? ''),
+				'username' => (string) ($writer['username'] ?? $user),
+				'display_name' => (string) (($writer['pen_name'] ?? '') !== '' ? $writer['pen_name'] : ($writer['username'] ?? $user)),
+				'scope' => author_lpj_scope($writer),
+			];
+		} else {
+			unset($_SESSION['lpj_user']);
+		}
+		if ($canWrite && !$canAppstore && !$canLpj) {
 			header('Location: /menulis');
-		} elseif (!$canWrite && $canAppstore) {
+		} elseif (!$canWrite && $canAppstore && !$canLpj) {
 			header('Location: /upload-aplikasi');
+		} elseif (!$canWrite && !$canAppstore && $canLpj) {
+			header('Location: /terpadu/tools/lpj/');
 		} else {
 			header('Location: /login');
 		}
@@ -645,6 +659,19 @@ if ($csrfOk && isset($_POST['user'], $_POST['key'])) {
 			exit;
 		}
 	}
+	$__lpjAcc = lpj_account_authenticate($user, $key);
+	if (is_array($__lpjAcc)) {
+		appendLog($config, $configPath, 'login-success-lpj', $maxLogs, $archiveLimitDays);
+		session_regenerate_id(true);
+		$_SESSION['admin_logged_in'] = true;
+		$_SESSION['session_version'] = $sessionVersion;
+		$_SESSION['role'] = 'lpj';
+		$_SESSION['admin_user'] = (string) ($__lpjAcc['username'] ?? $user);
+		$_SESSION['lpj_user'] = $__lpjAcc;
+		unset($_SESSION['author_id'], $_SESSION['appstore_owner']);
+		header('Location: /terpadu/tools/lpj/');
+		exit;
+	}
 	appendLog($config, $configPath, 'login-fail', $maxLogs, $archiveLimitDays);
 	ukmi_audit_notify('login-failed', ['user' => $user], 300);
 	$error = 'User atau key salah.';
@@ -668,6 +695,16 @@ if ($loggedIn && $currentRole === 'writer') {
 	} else {
 		unset($_SESSION['appstore_owner']);
 	}
+	if (is_array($wAcc) && author_can_lpj($wAcc)) {
+		$_SESSION['lpj_user'] = [
+			'id' => (string) ($wAcc['id'] ?? ''),
+			'username' => (string) ($wAcc['username'] ?? ''),
+			'display_name' => (string) (($wAcc['pen_name'] ?? '') !== '' ? $wAcc['pen_name'] : ($wAcc['username'] ?? '')),
+			'scope' => author_lpj_scope($wAcc),
+		];
+	} else {
+		unset($_SESSION['lpj_user']);
+	}
 }
 
 if ($loggedIn && !$isLoginPortalRoute && $currentRole === 'writer') {
@@ -688,6 +725,11 @@ if ($loggedIn && !$isLoginPortalRoute && $currentRole === 'writer') {
 
 if ($loggedIn && !$isLoginPortalRoute && in_array($currentRole, ['mentoring_ikhwan', 'mentoring_akhwat'], true)) {
 	header('Location: ' . admin_mentoring_master_url($projectRoot));
+	exit;
+}
+
+if ($loggedIn && !$isLoginPortalRoute && $currentRole === 'lpj') {
+	header('Location: /terpadu/tools/lpj/');
 	exit;
 }
 

@@ -45,6 +45,7 @@ if (($adminComponentMode ?? '') === 'handle') {
 	}
 
 	if ($loggedIn && isset($_POST['create_author'])) {
+		require_once __DIR__ . '/../lpj_accounts_helper.php';
 		$uname = trim((string) ($_POST['author_username'] ?? ''));
 		$pass = (string) ($_POST['author_password'] ?? '');
 		if ($uname === '' || $pass === '') {
@@ -67,6 +68,13 @@ if (($adminComponentMode ?? '') === 'handle') {
 				)),
 				'allow_write' => isset($_POST['allow_write']),
 				'allow_appstore' => isset($_POST['allow_appstore']),
+				'allow_lpj' => isset($_POST['allow_lpj']),
+				'lpj_scope' => lpj_normalize_scope([
+					'jenis' => (string) ($_POST['lpj_scope_jenis'] ?? 'mubes'),
+					'divisi' => (string) ($_POST['lpj_scope_divisi'] ?? 'MAI'),
+					'gender' => (string) ($_POST['lpj_scope_gender'] ?? 'ikhwan'),
+					'periode' => (string) ($_POST['lpj_scope_periode'] ?? '2025-2026'),
+				]),
 				'status' => 'active',
 				'created_at' => date('c'),
 				'updated_at' => date('c'),
@@ -102,6 +110,7 @@ if (($adminComponentMode ?? '') === 'handle') {
 	}
 
 	if ($loggedIn && isset($_POST['edit_author'])) {
+		require_once __DIR__ . '/../lpj_accounts_helper.php';
 		$eid = trim((string) $_POST['edit_author']);
 		$nu = trim((string) ($_POST['edit_username'] ?? ''));
 		$d = authors_load();
@@ -131,6 +140,13 @@ if (($adminComponentMode ?? '') === 'handle') {
 				));
 				$d['authors'][$idx]['allow_write'] = isset($_POST['edit_allow_write']);
 				$d['authors'][$idx]['allow_appstore'] = isset($_POST['edit_allow_appstore']);
+				$d['authors'][$idx]['allow_lpj'] = isset($_POST['edit_allow_lpj']);
+				$d['authors'][$idx]['lpj_scope'] = lpj_normalize_scope([
+					'jenis' => (string) ($_POST['edit_lpj_scope_jenis'] ?? 'mubes'),
+					'divisi' => (string) ($_POST['edit_lpj_scope_divisi'] ?? 'MAI'),
+					'gender' => (string) ($_POST['edit_lpj_scope_gender'] ?? 'ikhwan'),
+					'periode' => (string) ($_POST['edit_lpj_scope_periode'] ?? '2025-2026'),
+				]);
 				$d['authors'][$idx]['updated_at'] = date('c');
 				if (authors_save($d)) {
 					authors_sync_appstore_accounts($d);
@@ -311,7 +327,7 @@ if (($adminComponentMode ?? '') === 'handle') {
 <div class="section" style="margin-top: 10px;">
 	<?php $authList = authors_load()['authors'] ?? []; ?>
 	<div class="cred-section-head">
-		<h2>Akun Penulis &amp; AppStore</h2>
+		<h2>Akun Penulis, AppStore &amp; LPJ</h2>
 		<span class="cred-badge cred-badge--accent"><?php echo count($authList); ?> Akun</span>
 	</div>
 
@@ -325,6 +341,14 @@ if (($adminComponentMode ?? '') === 'handle') {
 			<div style="grid-column:1/-1; display:flex; gap:16px; flex-wrap:wrap;">
 				<label style="display:flex; align-items:center; gap:8px;"><input type="checkbox" name="allow_write" value="1" checked> Izinkan Menulis (Panel Penulis)</label>
 				<label style="display:flex; align-items:center; gap:8px;"><input type="checkbox" name="allow_appstore" value="1"> Izinkan AppStore (/upload-aplikasi)</label>
+				<span style="display:inline-flex; align-items:center; gap:6px;">
+					<label style="display:flex; align-items:center; gap:8px; margin:0;"><input type="checkbox" id="create_allow_lpj" name="allow_lpj" value="1"> Izinkan LPJ</label>
+					<button type="button" id="create_lpj_scope_btn" class="btn-secondary" title="Atur lingkup LPJ" aria-label="Atur lingkup LPJ" style="width:auto; padding:3px 7px; line-height:1;">&#9881;</button>
+				</span>
+				<input type="hidden" id="create_lpj_scope_jenis" name="lpj_scope_jenis" value="mubes">
+				<input type="hidden" id="create_lpj_scope_divisi" name="lpj_scope_divisi" value="MAI">
+				<input type="hidden" id="create_lpj_scope_gender" name="lpj_scope_gender" value="ikhwan">
+				<input type="hidden" id="create_lpj_scope_periode" name="lpj_scope_periode" value="2025-2026">
 				<label style="display:flex; align-items:center; gap:8px;"><input type="checkbox" name="feat_assessment" value="1"> Asesmen Excel</label>
 				<label style="display:flex; align-items:center; gap:8px;"><input type="checkbox" name="feat_embed" value="1"> Embed Master (GDrive folder + perbaikan IG)</label>
 			</div>
@@ -368,13 +392,16 @@ if (($adminComponentMode ?? '') === 'handle') {
 						$auPenName = (string) (($au['pen_name'] ?? '') !== '' ? $au['pen_name'] : $auUsername);
 						$canWrite = author_can_write($au);
 						$canAppstore = author_can_appstore($au);
+						$canLpj = author_can_lpj($au);
+						$lpjScope = author_lpj_scope($au);
+						$lpjLabel = lpj_scope_label($lpjScope);
 						$f = is_array($au['features'] ?? null) ? $au['features'] : null;
 						$hasAssessment = ($f === null || in_array('assessment', $f, true));
 						$hasEmbed = ($f === null || in_array('embed', $f, true));
 						$updatedRaw = (string) ($au['updated_at'] ?? $au['created_at'] ?? '');
 						$updatedTs = $updatedRaw !== '' ? strtotime($updatedRaw) : false;
 						$updatedLabel = $updatedTs !== false ? date('d M Y H:i', $updatedTs) : '-';
-						$searchTokens = strtolower(trim($auPenName . ' ' . $auUsername . ' ' . ($canWrite ? 'menulis' : '') . ' ' . ($canAppstore ? 'appstore' : '') . ' ' . ($hasAssessment ? 'asesmen' : '') . ' ' . ($hasEmbed ? 'embed' : '')));
+						$searchTokens = strtolower(trim($auPenName . ' ' . $auUsername . ' ' . ($canWrite ? 'menulis' : '') . ' ' . ($canAppstore ? 'appstore' : '') . ' ' . ($canLpj ? 'lpj ' . $lpjLabel : '') . ' ' . ($hasAssessment ? 'asesmen' : '') . ' ' . ($hasEmbed ? 'embed' : '')));
 					?>
 					<tr class="cred-author-row" data-search="<?php echo htmlspecialchars($searchTokens, ENT_QUOTES, 'UTF-8'); ?>">
 						<td class="cred-row-num muted-text"><?php echo $idx + 1; ?></td>
@@ -386,7 +413,8 @@ if (($adminComponentMode ?? '') === 'handle') {
 							<div style="display:flex; gap:4px; flex-wrap:wrap;">
 								<?php if ($canWrite): ?><span class="cred-badge cred-badge--accent">Menulis</span><?php endif; ?>
 								<?php if ($canAppstore): ?><span class="cred-badge cred-badge--active">AppStore</span><?php endif; ?>
-								<?php if (!$canWrite && !$canAppstore): ?><span class="muted-text">-</span><?php endif; ?>
+								<?php if ($canLpj): ?><span class="cred-badge cred-badge--muted" title="<?php echo htmlspecialchars($lpjLabel, ENT_QUOTES, 'UTF-8'); ?>">LPJ (<?php echo htmlspecialchars(strtoupper($lpjScope['jenis']) . ' ' . $lpjScope['divisi'] . ' ' . ucfirst($lpjScope['gender']), ENT_QUOTES, 'UTF-8'); ?>)</span><?php endif; ?>
+								<?php if (!$canWrite && !$canAppstore && !$canLpj): ?><span class="muted-text">-</span><?php endif; ?>
 							</div>
 						</td>
 						<td>
@@ -407,6 +435,11 @@ if (($adminComponentMode ?? '') === 'handle') {
 									data-pen-name="<?php echo htmlspecialchars((string) ($au['pen_name'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>"
 									data-write="<?php echo $canWrite ? '1' : '0'; ?>"
 									data-appstore="<?php echo $canAppstore ? '1' : '0'; ?>"
+									data-lpj="<?php echo $canLpj ? '1' : '0'; ?>"
+									data-lpj-jenis="<?php echo htmlspecialchars((string) ($lpjScope['jenis'] ?? 'mubes'), ENT_QUOTES, 'UTF-8'); ?>"
+									data-lpj-divisi="<?php echo htmlspecialchars((string) ($lpjScope['divisi'] ?? 'MAI'), ENT_QUOTES, 'UTF-8'); ?>"
+									data-lpj-gender="<?php echo htmlspecialchars((string) ($lpjScope['gender'] ?? 'ikhwan'), ENT_QUOTES, 'UTF-8'); ?>"
+									data-lpj-periode="<?php echo htmlspecialchars((string) ($lpjScope['periode'] ?? '2025-2026'), ENT_QUOTES, 'UTF-8'); ?>"
 									data-assessment="<?php echo $hasAssessment ? '1' : '0'; ?>"
 									data-embed="<?php echo $hasEmbed ? '1' : '0'; ?>"
 								>Edit</button>
@@ -536,6 +569,14 @@ if (($adminComponentMode ?? '') === 'handle') {
 			<div style="display:flex; gap:14px; flex-wrap:wrap; margin-top:6px;">
 				<label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" id="modal_edit_allow_write" name="edit_allow_write" value="1"> Izinkan Menulis</label>
 				<label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" id="modal_edit_allow_appstore" name="edit_allow_appstore" value="1"> Izinkan AppStore</label>
+				<span style="display:inline-flex; align-items:center; gap:6px;">
+					<label style="display:flex;align-items:center;gap:8px;margin:0;"><input type="checkbox" id="modal_edit_allow_lpj" name="edit_allow_lpj" value="1"> Izinkan LPJ</label>
+					<button type="button" id="edit_lpj_scope_btn" class="btn-secondary" title="Atur lingkup LPJ" aria-label="Atur lingkup LPJ" style="width:auto; padding:3px 7px; line-height:1;">&#9881;</button>
+				</span>
+				<input type="hidden" id="edit_lpj_scope_jenis" name="edit_lpj_scope_jenis" value="mubes">
+				<input type="hidden" id="edit_lpj_scope_divisi" name="edit_lpj_scope_divisi" value="MAI">
+				<input type="hidden" id="edit_lpj_scope_gender" name="edit_lpj_scope_gender" value="ikhwan">
+				<input type="hidden" id="edit_lpj_scope_periode" name="edit_lpj_scope_periode" value="2025-2026">
 				<label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" id="modal_edit_feat_assessment" name="edit_feat_assessment" value="1"> Asesmen Excel</label>
 				<label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" id="modal_edit_feat_embed" name="edit_feat_embed" value="1"> Embed Master</label>
 			</div>
@@ -569,6 +610,50 @@ if (($adminComponentMode ?? '') === 'handle') {
 				<button type="submit" id="modal_mentoring_submit_btn" style="width:auto;">Simpan</button>
 			</div>
 		</form>
+	</div>
+</div>
+
+<!-- Modal Pengaturan Lingkup (Scope) LPJ -->
+<div id="cred_lpj_scope_modal" class="cred-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="cred_lpj_scope_title" aria-hidden="true">
+	<div class="cred-modal">
+		<div class="cred-modal-head">
+			<h3 id="cred_lpj_scope_title">Pengaturan Lingkup Akses LPJ</h3>
+		</div>
+		<div class="stack-sm">
+			<div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
+				<button type="button" class="btn-secondary" id="lpj_preset_ikhwan" style="width:auto;">Preset MAI Ikhwan</button>
+				<button type="button" class="btn-secondary" id="lpj_preset_akhwat" style="width:auto;">Preset MAI Akhwat</button>
+			</div>
+			<div>
+				<label for="lpj_modal_jenis">Jenis LPJ</label>
+				<select id="lpj_modal_jenis">
+					<option value="mubes">MUBES (Musyawarah Besar)</option>
+					<option value="progja">Progja (Program Kerja)</option>
+					<option value="muker">MUKER (Musyawarah Kerja)</option>
+					<option value="sei">SEI (Seksi Kepanitiaan)</option>
+				</select>
+			</div>
+			<div>
+				<label for="lpj_modal_divisi">Divisi / Biro</label>
+				<input type="text" id="lpj_modal_divisi" value="MAI" placeholder="MAI">
+			</div>
+			<div>
+				<label for="lpj_modal_gender">Gender</label>
+				<select id="lpj_modal_gender">
+					<option value="ikhwan">Ikhwan</option>
+					<option value="akhwat">Akhwat</option>
+					<option value="semua">Ikhwan &amp; Akhwat</option>
+				</select>
+			</div>
+			<div>
+				<label for="lpj_modal_periode">Periode</label>
+				<input type="text" id="lpj_modal_periode" value="2025-2026" placeholder="2025-2026">
+			</div>
+			<div class="inline-actions" style="margin-top:12px; justify-content:flex-end;">
+				<button type="button" class="btn-secondary" data-close-modal="cred_lpj_scope_modal" style="width:auto;">Batal</button>
+				<button type="button" id="lpj_modal_apply_btn" style="width:auto;">Terapkan</button>
+			</div>
+		</div>
 	</div>
 </div>
 
@@ -736,6 +821,11 @@ if (($adminComponentMode ?? '') === 'handle') {
 			document.getElementById('modal_edit_password').value = '';
 			document.getElementById('modal_edit_allow_write').checked = btn.getAttribute('data-write') === '1';
 			document.getElementById('modal_edit_allow_appstore').checked = btn.getAttribute('data-appstore') === '1';
+			document.getElementById('modal_edit_allow_lpj').checked = btn.getAttribute('data-lpj') === '1';
+			document.getElementById('edit_lpj_scope_jenis').value = btn.getAttribute('data-lpj-jenis') || 'mubes';
+			document.getElementById('edit_lpj_scope_divisi').value = btn.getAttribute('data-lpj-divisi') || 'MAI';
+			document.getElementById('edit_lpj_scope_gender').value = btn.getAttribute('data-lpj-gender') || 'ikhwan';
+			document.getElementById('edit_lpj_scope_periode').value = btn.getAttribute('data-lpj-periode') || '2025-2026';
 			document.getElementById('modal_edit_feat_assessment').checked = btn.getAttribute('data-assessment') === '1';
 			document.getElementById('modal_edit_feat_embed').checked = btn.getAttribute('data-embed') === '1';
 			openModal('cred_author_edit_modal');
@@ -802,6 +892,63 @@ if (($adminComponentMode ?? '') === 'handle') {
 				itemLabel: 'item'
 			});
 		}
+	});
+})();
+</script>
+<script>
+(function () {
+	var mode = 'create';
+	var modal = document.getElementById('cred_lpj_scope_modal');
+	function prefix() { return mode === 'edit' ? 'edit_lpj_scope_' : 'create_lpj_scope_'; }
+	function openScopeModal(m) {
+		mode = m;
+		var p = prefix();
+		document.getElementById('lpj_modal_jenis').value = (document.getElementById(p + 'jenis') || {}).value || 'mubes';
+		document.getElementById('lpj_modal_divisi').value = (document.getElementById(p + 'divisi') || {}).value || 'MAI';
+		document.getElementById('lpj_modal_gender').value = (document.getElementById(p + 'gender') || {}).value || 'ikhwan';
+		document.getElementById('lpj_modal_periode').value = (document.getElementById(p + 'periode') || {}).value || '2025-2026';
+		if (modal) {
+			modal.classList.add('is-open');
+			modal.setAttribute('aria-hidden', 'false');
+		}
+	}
+	function closeScopeModal() {
+		if (modal) {
+			modal.classList.remove('is-open');
+			modal.setAttribute('aria-hidden', 'true');
+		}
+	}
+	var createChk = document.getElementById('create_allow_lpj');
+	var editChk = document.getElementById('modal_edit_allow_lpj');
+	var createBtn = document.getElementById('create_lpj_scope_btn');
+	var editBtn = document.getElementById('edit_lpj_scope_btn');
+	if (createChk) createChk.addEventListener('change', function () { if (this.checked) openScopeModal('create'); });
+	if (editChk) editChk.addEventListener('change', function () { if (this.checked) openScopeModal('edit'); });
+	if (createBtn) createBtn.addEventListener('click', function () { openScopeModal('create'); });
+	if (editBtn) editBtn.addEventListener('click', function () { openScopeModal('edit'); });
+
+	var pI = document.getElementById('lpj_preset_ikhwan');
+	var pA = document.getElementById('lpj_preset_akhwat');
+	if (pI) pI.addEventListener('click', function () {
+		document.getElementById('lpj_modal_jenis').value = 'mubes';
+		document.getElementById('lpj_modal_divisi').value = 'MAI';
+		document.getElementById('lpj_modal_gender').value = 'ikhwan';
+	});
+	if (pA) pA.addEventListener('click', function () {
+		document.getElementById('lpj_modal_jenis').value = 'mubes';
+		document.getElementById('lpj_modal_divisi').value = 'MAI';
+		document.getElementById('lpj_modal_gender').value = 'akhwat';
+	});
+	var applyBtn = document.getElementById('lpj_modal_apply_btn');
+	if (applyBtn) applyBtn.addEventListener('click', function () {
+		var p = prefix();
+		document.getElementById(p + 'jenis').value = document.getElementById('lpj_modal_jenis').value || 'mubes';
+		document.getElementById(p + 'divisi').value = document.getElementById('lpj_modal_divisi').value || 'MAI';
+		document.getElementById(p + 'gender').value = document.getElementById('lpj_modal_gender').value || 'ikhwan';
+		document.getElementById(p + 'periode').value = document.getElementById('lpj_modal_periode').value || '2025-2026';
+		var chk = mode === 'edit' ? editChk : createChk;
+		if (chk) chk.checked = true;
+		closeScopeModal();
 	});
 })();
 </script>

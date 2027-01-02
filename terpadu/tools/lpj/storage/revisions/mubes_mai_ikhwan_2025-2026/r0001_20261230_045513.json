@@ -1,0 +1,183 @@
+{
+    "meta": {
+        "schema_version": 1,
+        "profile": "mubes_mai",
+        "scope": {
+            "jenis": "mubes",
+            "divisi": "MAI",
+            "gender": "ikhwan",
+            "periode": "2025-2026"
+        },
+        "revision": 1,
+        "updated_at": "2026-12-30T04:55:13+00:00",
+        "updated_by": "mai-ikwan",
+        "note": "Simpan manual",
+        "synced_at": "2026-12-30T04:55:05+00:00",
+        "sync_status": "cache_only"
+    },
+    "kop": {
+        "organisasi": "UNIT KEGIATAN MAHASISWA ISLAM (UKMI)",
+        "institusi": "POLITEKNIK NEGERI MEDAN",
+        "alamat": "Jl. Almameter No.1 Kampus USU Padang Bulan Medan 20155",
+        "email": "ukmipolmed@gmail.com",
+        "web": "ukmipolmed.xo.je",
+        "judul_sampul": "LAPORAN PERTANGGUNGJAWABAN",
+        "subjudul_sampul": "DIVISI MENTORING AGAMA ISLAM (MAI) (IKHWAN)",
+        "periode": "2025-2026"
+    },
+    "bab1": {
+        "tujuan": "Mengkoordinir berjalannya mentoring agama islam yang diperuntukan bagi seluruh mahasiswa/i muslim POLMED.",
+        "fungsi": [
+            "Membuat database kelompok mentoring",
+            "Menyusun nama-nama anggota kelompok mentoring",
+            "Mengevaluasi keaktifan setiap kelompok mentoring",
+            "Pembinaan dan evaluasi mentor"
+        ],
+        "keanggotaan_awal": {
+            "kepala_divisi": "",
+            "sekretaris_divisi": "",
+            "anggota_ikhwan": [],
+            "anggota_akhwat": []
+        },
+        "keanggotaan_akhir": {
+            "kepala_divisi": "",
+            "sekretaris_divisi": "",
+            "anggota_ikhwan": [],
+            "anggota_akhwat": [],
+            "catatan_perubahan": ""
+        },
+        "sistem_kerja": "",
+        "pendanaan": "Penggunaan dana bersumber dari RAB, Donasi Perorangan, dan Patungan.",
+        "kondisi_eksternal": ""
+    },
+    "bab2": {
+        "progja_utama": [
+            {
+                "no": "I",
+                "nama": "DaMAI (Dahsyatnya Mentoring Agama Islam)",
+                "deskripsi": "Kegiatan bertemu dan berkumpul menjalin silaturahmi antara mentee dengan mentor yang dimulai dengan tilawah Al-Qur'an, tadabbur ayat, materi, dan sharing.",
+                "waktu_justifikasi": "1 kali seminggu kecuali di minggu ujian",
+                "waktu_terealisasi": "1 kali seminggu (kondisional)",
+                "tempat_justifikasi": "Kondisional",
+                "tempat_terealisasi": "WhatsApp Grup, Video Conference, tatap muka (kondisional)",
+                "peserta_target": 80,
+                "peserta_realisasi": 0,
+                "dana_target": 0,
+                "dana_realisasi": 0,
+                "waktu_mode": "mingguan",
+                "waktu_target": 39,
+                "waktu_realisasi": 0,
+                "materi_pemateri": [],
+                "pj_ikhwan": "",
+                "pj_akhwat": "",
+                "kendala": [],
+                "tayang": [],
+                "catatan": "Persentase peserta dicapping maksimal 100%."
+            },
+            {
+                "no": "II",
+                "nama": "E-KOMEN (Evaluasi Kelompok Mentoring)",
+                "deskripsi": "Membuat form evaluasi terpisah untuk mentor dan mentee untuk menjaga kuantitas dan kualitas kelompok mentoring.",
+                "waktu_justifikasi": "1 bulan sekali, 8 kali tayang",
+                "waktu_terealisasi": "",
+                "tempat_justifikasi": "Kondisional",
+                "tempat_terealisasi": "Google Form via WhatsApp",
+                "peserta_target": 90,
+                "peserta_realisasi": 0,
+                "dana_target": 0,
+                "dana_realisasi": 0,
+                "waktu_mode": "tayang",
+                "waktu_target": 8,
+                "waktu_realisasi": 0,
+                "materi_pemateri": [],
+                "pj_ikhwan": "",
+                "pj_akhwat": "",
+                "kendala": [],
+                "tayang": [],
+                "catatan": ""
+            },
+            {
+                "no": "III",
+                "nama": "SEKTOR (Sekolah Mentor)",
+                "deskripsi": "Sekolah mentor yang terdiri dari kelas besar (materi khusus calon mentor) dan kelas kecil (room qudwah).",
+                "waktu_justifikasi": "2 kali tayang",
+                "waktu_terealisasi": "",
+                "tempat_justifikasi": "",
+                "tempat_terealisasi": "",
+                "peserta_target": 15,
+                "peserta_realisasi": 0,
+                "dana_target": 0,
+                "dana_realisasi": 0,
+                "waktu_mode": "tayang",
+                "waktu_target": 2,
+                "waktu_realisasi": 0,
+                "materi_pemateri": [],
+                "pj_ikhwan": "",
+                "pj_akhwat": "",
+                "kendala": [],
+                "tayang": [],
+                "catatan": "Aturan waktu per tayang: H±5=100%, H±10=90%, H±15=80%, H±20=70%, H±25=60%, H±30=50%, >30=30%."
+            }
+        ],
+        "progja_tambahan": []
+    },
+    "bab3": {
+        "problematika": [],
+        "pesan_saran": [],
+        "tim_penyusun": [],
+        "tempat_tanggal": "Medan, 30 December 2026",
+        "jabatan_pengesah": "Kepala Divisi Mentoring Agama Islam",
+        "nama_pengesah": "",
+        "nim_pengesah": ""
+    },
+    "lampiran1": {
+        "pemasukan": [],
+        "pengembalian": [],
+        "pengeluaran_grup": []
+    },
+    "lampiran2": {
+        "arsip_url": "",
+        "items": []
+    },
+    "computed": {
+        "keanggotaan": {
+            "awal_total": 0,
+            "akhir_total": 0
+        },
+        "progja_scores": [
+            {
+                "nama": "DaMAI (Dahsyatnya Mentoring Agama Islam)",
+                "peserta_pct": 0,
+                "waktu_pct": 0,
+                "dana_pct": null,
+                "tayang": []
+            },
+            {
+                "nama": "E-KOMEN (Evaluasi Kelompok Mentoring)",
+                "peserta_pct": 0,
+                "waktu_pct": 0,
+                "dana_pct": null,
+                "tayang": []
+            },
+            {
+                "nama": "SEKTOR (Sekolah Mentor)",
+                "peserta_pct": 0,
+                "waktu_pct": 0,
+                "dana_pct": null,
+                "tayang": []
+            }
+        ],
+        "rekap_progja": {
+            "peserta_avg": 0,
+            "waktu_avg": 0,
+            "dana_avg": null
+        },
+        "keuangan": {
+            "total_pemasukan": 0,
+            "total_pengembalian": 0,
+            "total_pengeluaran": 0,
+            "saldo_akhir": 0,
+            "group_subtotals": []
+        }
+    }
+}

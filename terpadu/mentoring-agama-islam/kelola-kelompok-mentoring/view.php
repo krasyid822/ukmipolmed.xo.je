@@ -118,7 +118,7 @@ if ($catatanMode === 'link' && is_array($report['catatan_poin'] ?? null)) {
         }
     }
 }
-$catatanTerolah = ($catatanMode !== 'link' && is_array($report['catatan_terolah'] ?? null) && trim((string)($report['catatan_terolah']['ringkasan_utama'] ?? '')) !== '')
+$catatanTerolah = (is_array($report['catatan_terolah'] ?? null) && trim((string)($report['catatan_terolah']['ringkasan_utama'] ?? '')) !== '')
     ? $report['catatan_terolah']
     : null;
 $sentStatus = isset($_GET['sent']) ? (bool)$_GET['sent'] : null;
@@ -489,7 +489,8 @@ if ($reportTimId !== '') {
                 <?php endif; ?>
             </div>
         </div>
-    <?php elseif ($catatanTerolah !== null): ?>
+    <?php endif; ?>
+    <?php if ($catatanTerolah !== null): ?>
         <?php
         $esc = static fn($v): string => htmlspecialchars((string)$v, ENT_QUOTES);
         $renderNotesList = static function (string $label, array $items) use ($esc): void {

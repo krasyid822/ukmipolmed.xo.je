@@ -128,9 +128,7 @@ $kultumPetugas = trim($_POST['kultum_petugas'] ?? '');
 $kultumJudulInti = trim($_POST['kultum_judul_inti'] ?? '');
 $doaPetugas = trim($_POST['doa_petugas'] ?? '');
 $catatanMode = (($_POST['catatan_mode'] ?? 'teks') === 'link') ? 'link' : 'teks';
-$catatanMentoring = $catatanMode === 'teks'
-    ? mb_substr(trim((string)($_POST['catatan_mentoring'] ?? '')), 0, 50000)
-    : '';
+$catatanMentoring = mb_substr(trim((string)($_POST['catatan_mentoring'] ?? '')), 0, 50000);
 $catatanLinks = [];
 $catatanPoin = [];
 if ($catatanMode === 'link') {

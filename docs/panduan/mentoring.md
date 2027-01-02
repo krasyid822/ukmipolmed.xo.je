@@ -2,7 +2,7 @@
 title: "Panduan Modul Mentoring (MAI)"
 description: "Panduan penggunaan sistem Mentoring Agama Islam (MAI) untuk peserta dan mentor di website terpadu UKMI Polmed."
 permalink: /panduan/mentoring/
-last_modified_at: 2026-12-23
+last_modified_at: 2027-01-02
 category: "Panduan Pengguna"
 order: 4
 schema_type: TechArticle
@@ -67,12 +67,12 @@ Di halaman detail **Kelola Laporan Mentoring** (`master/laporan`), admin dapat m
 
 ### Mode Link (Platform Luar)
 
-Pada bagian **5. Catatan Mentee & Mentor**, tim juga dapat memilih **Mode Link** untuk menautkan platform luar (misalnya **NotebookLM**, **Google Docs**, atau **Notion**):
+Pada bagian **5. Catatan Mentee & Mentor**, **Mode Teks** selalu aktif dan dapat digunakan setiap saat untuk mengisi catatan mentee & mentor serta mengolahnya dengan AI. Selain itu, tim dapat mengaktifkan atau menonaktifkan **Mode Link** secara opsional untuk menautkan platform luar (misalnya **NotebookLM**, **Google Docs**, atau **Notion**):
 
 - Mendukung satu atau banyak link sekaligus (1 link per baris, format `https://...` atau `Label | https://...`).
 - Hanya menerima URL valid `http://` / `https://`.
-- Saat aktif, link langsung tampil pada kartu terpisah di halaman publik laporan tanpa proses prompt/respon AI.
-- Pengaturan Mode Link otomatis tersimpan per tim sehingga laporan berikutnya tidak perlu menginput ulang sampai mode dimatikan atau link diganti.
+- Saat aktif, link langsung tampil pada kartu di halaman publik laporan, sementara catatan teks dan hasil olah AI tetap dapat digunakan berdampingan.
+- Pengaturan Mode Link otomatis tersimpan per tim sehingga laporan berikutnya tetap menyimpan dan memuat link sebelumnya secara utuh sampai mode dimatikan atau link diganti.
 
 ## Level Kelompok Mentoring (L1 & L2)
 
