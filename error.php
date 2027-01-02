@@ -342,6 +342,7 @@ require_once __DIR__ . '/html_helper.php';
 	<link rel="stylesheet" href="/style.css?v=<?php echo (int) @filemtime(__DIR__ . '/style.css'); ?>">
 </head>
 <body class="page-error">
+<?php require __DIR__ . '/components/loading-overlay.php'; ?>
 	<div class="error-stage" id="error-stage" data-error-code="<?php echo e($themeKey); ?>">
 		<div class="error-backdrop" aria-hidden="true">
 			<div class="error-mesh"></div>
@@ -553,6 +554,26 @@ require_once __DIR__ . '/html_helper.php';
 		</main>
 	</div>
 
+<script>
+(function () {
+	document.querySelectorAll('.error-actions .error-btn').forEach(function (btn) {
+		btn.addEventListener('click', function (event) {
+			if (event.defaultPrevented || event.button !== 0) return;
+			if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+			var target = btn.getAttribute('target');
+			if (target && target !== '_self') return;
+			var href = (btn.getAttribute('href') || '').trim();
+			if (!href || href.charAt(0) === '#' || /^(javascript|mailto|tel|blob|data):/i.test(href)) return;
+			if (typeof window.ukmiShowLoadingOverlay === 'function') {
+				window.ukmiShowLoadingOverlay('Memuat halaman, mohon tunggu...', {
+					kind: 'navigation',
+					target: href
+				});
+			}
+		});
+	});
+})();
+</script>
 <?php require __DIR__ . '/components/bug-report-inject.php'; ?>
 </body>
 </html>
