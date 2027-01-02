@@ -195,6 +195,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         ]);
     }
     $action = (string)($_POST['action'] ?? '');
+    $oldReportSnapshot = $report;
 
     if ($action === 'resend') {
         $botChannel = Watobot::resolveChannelForTeam((string)($report['tim_id'] ?? ''), (string)($report['nama_tim'] ?? ''));
