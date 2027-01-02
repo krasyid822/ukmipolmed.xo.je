@@ -2190,7 +2190,7 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
                         <?php foreach ($sortByStatusPriority($master['mentors'], 'status') as $m): ?>
                             <tr>
                                 <?= $renderAvatar('mentor', $m['id'], $m['foto_profil'] ?? null, $m['nama_lengkap']) ?>
-                                <td><b><?= htmlspecialchars($m['nama_lengkap']) ?></b><br><small><?= htmlspecialchars($m['id']) ?></small></td>
+                                <td><b><?= htmlspecialchars($m['nama_lengkap']) ?></b></td>
                                 <td><?= htmlspecialchars($m['nomor_whatsapp']) ?></td>
                                 <?php
                                 $mStatus = (string)($m['status'] ?? 'Aktif');
@@ -2296,7 +2296,18 @@ $renderActions = function (string $entity, string $editSlug, string $id, bool $h
                                 <?= $renderAvatar('mentee', $me['id'], $me['foto_profil'] ?? null, $me['nama_lengkap']) ?>
                                 <td><b><?= htmlspecialchars($me['nama_lengkap']) ?></b></td>
                                 <?php $kelasTampil = Academic::formatClass($me['kelas'] ?? '', $me['nim'] ?? ''); ?>
-                                <td><?= htmlspecialchars($me['nim'] ?? '-') ?><?= $kelasTampil !== '' ? ' • ' . htmlspecialchars($kelasTampil) : '' ?></td>
+                                <?php
+                                $nimTampil = trim((string)($me['nim'] ?? ''));
+                                $nimAda = ($nimTampil !== '' && $nimTampil !== '-');
+                                $nimKelasParts = [];
+                                if ($nimAda) {
+                                    $nimKelasParts[] = $nimTampil;
+                                }
+                                if ($kelasTampil !== '') {
+                                    $nimKelasParts[] = $kelasTampil;
+                                }
+                                ?>
+                                <td><?= $nimKelasParts !== [] ? htmlspecialchars(implode(' • ', $nimKelasParts)) : '-' ?></td>
                                 <td><?= htmlspecialchars($teamNameById[(string)($me['tim_id'] ?? '')] ?? ($me['tim_id'] ?? '-')) ?></td>
                                 <td><span class="badge-status <?= $statusBadgeClass ?>"><?= htmlspecialchars($me['status_keaktifan'] ?? 'Aktif') ?></span></td>
                                 <td><?= (int)($me['consecutive_absent'] ?? 0) ?>x</td>

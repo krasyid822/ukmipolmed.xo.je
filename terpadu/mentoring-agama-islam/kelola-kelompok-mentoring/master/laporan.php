@@ -750,11 +750,8 @@ $attendanceRate = ReportRepository::attendanceRate(
     <?php endif; ?>
 
     <div class="card">
-        <h3 class="card-title">Catatan Mentee &amp; Mentor &amp; Olah AI<?= $catatanMode === 'link' ? ' (Mode Link Aktif)' : '' ?></h3>
+        <h3 class="card-title">Catatan Mentee &amp; Mentor &amp; Olah AI<?= $catatanMode === 'link' ? '' : '' ?></h3>
         <?php if ($catatanMode === 'link'): ?>
-            <div class="catatan-link-info" style="margin-bottom: 14px;">
-                <b>Mode Link Aktif:</b> Tautan platform luar tim ini <b>langsung tampil di halaman publik laporan</b>. Untuk mengganti, menambah link, atau mematikan Mode Link, ubah di bagian <b>Catatan Mentee &amp; Mentor</b> pada form <i>Perbarui Isi Laporan</i> di bawah lalu simpan.
-            </div>
             <?php if ($catatanLinks !== []): ?>
                 <div style="display: flex; flex-direction: column; gap: 8px; margin-bottom: 18px;">
                     <?php foreach ($catatanLinks as $cl): ?>
@@ -771,6 +768,7 @@ $attendanceRate = ReportRepository::attendanceRate(
                 <p style="color: var(--text-muted); font-size: 0.88rem; margin-bottom: 16px;">Belum ada link aktif yang tersimpan.</p>
             <?php endif; ?>
         <?php endif; ?>
+        <?php if ($catatanTerolah === null): ?>
         <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 14px; line-height: 1.5;">
             Salin prompt AI di bawah ini ke AI pilihan admin, lalu tempelkan kembali respon AI (JSON terapit marker) untuk divalidasi oleh guard sistem dan disimpan rapi.
         </p>
@@ -795,8 +793,7 @@ $attendanceRate = ReportRepository::attendanceRate(
             </div>
             <button type="submit" class="btn-link primary">Proses &amp; Simpan Hasil AI</button>
         </form>
-
-        <?php if ($catatanTerolah !== null): ?>
+        <?php else: ?>
             <?php
             $summaryLines = [
                 'Ringkasan Utama: ' . (string)($catatanTerolah['ringkasan_utama'] ?? ''),
@@ -822,13 +819,22 @@ $attendanceRate = ReportRepository::attendanceRate(
             $appendList('Doa & Harapan', (array)($catatanTerolah['doa_harapan'] ?? []));
             $processedSummaryText = implode("\n", $summaryLines);
             ?>
-            <hr style="border:none; border-top:1px solid #334155; margin:20px 0;">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
                 <h4 style="margin:0; font-size:1rem; color:#34d399;">Hasil Catatan Terolah AI</h4>
                 <?php if (!empty($catatanTerolah['processed_at'])): ?>
                     <span style="font-size:0.78rem; color:var(--text-muted);">Diproses: <?= $h($catatanTerolah['processed_at']) ?></span>
                 <?php endif; ?>
             </div>
+            <?php
+            $latestEditAt = (string)($editHistoryList[0]['edited_at'] ?? ($report['last_edited_at'] ?? ''));
+            $aiProcessedAt = (string)($catatanTerolah['processed_at'] ?? '');
+            $aiNotesOutdated = ($latestEditAt !== '' && ($aiProcessedAt === '' || strtotime($latestEditAt) > strtotime($aiProcessedAt)));
+            ?>
+            <?php if ($aiNotesOutdated): ?>
+                <div style="margin-bottom:12px; padding:12px 14px; border-radius:10px; border:1px solid rgba(245,158,11,0.55); background:rgba(245,158,11,0.12); color:#fbbf24; font-size:0.86rem; line-height:1.5;">
+                    <strong>Laporan Diperbarui Setelah Olah AI:</strong> Isi laporan telah mengalami pembaruan pada <strong><?= $h($latestEditAt) ?></strong>. Segera klik <strong>Hapus Hasil Olahan AI</strong> di bawah lalu proses ulang prompt AI agar ringkasan sesuai dengan data terbaru.
+                </div>
+            <?php endif; ?>
             <div id="aiProcessedText" style="display:none;"><?= $h($processedSummaryText) ?></div>
             <div class="ai-result-box">
                 <p style="margin-bottom:12px;"><b>Ringkasan Utama:</b><br><?= nl2br($h($catatanTerolah['ringkasan_utama'] ?? '')) ?></p>
