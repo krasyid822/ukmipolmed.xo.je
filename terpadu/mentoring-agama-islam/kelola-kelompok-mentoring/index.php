@@ -394,7 +394,7 @@ $formError = match ((string)($_GET['error'] ?? '')) {
 
             <div id="catatanModeTeksBox" class="form-group">
                 <label for="catatan_mentoring">Catatan Gabungan (Mentee &amp; Mentor):</label>
-                <textarea name="catatan_mentoring" id="catatan_mentoring" class="form-control" rows="6" placeholder="Tempelkan semua catatan mentee dan mentor di sini..."></textarea>
+                <textarea name="catatan_mentoring" id="catatan_mentoring" class="form-control" rows="12" style="resize: vertical;" placeholder="Tempelkan semua catatan mentee dan mentor di sini..."></textarea>
             </div>
 
             <div class="form-group" style="margin-bottom: 14px;">
@@ -406,19 +406,24 @@ $formError = match ((string)($_GET['error'] ?? '')) {
             </div>
 
             <div id="catatanModeLinkBox" class="form-group" style="display: none;">
-                <div class="catatan-link-banner">
-                    Mode Link otomatis aktif di laporan berikutnya untuk tim ini hingga mode dimatikan. Anda bisa langsung mengganti atau menambahkan beberapa link sekaligus (1 link per baris).
-                </div>
-                <label for="catatan_links">Daftar Link Catatan (1 link per baris):</label>
-                <textarea name="catatan_links" id="catatan_links" class="form-control" rows="4" placeholder="Tempel 1 atau beberapa link (1 link per baris), contoh:&#10;https://notebooklm.google.com/notebook/...&#10;NotebookLM Sesi 2 | https://notebooklm.google.com/..."></textarea>
-                <small style="color: var(--text-muted); font-size: 0.78rem; display: block; margin-top: 6px; margin-bottom: 12px;">
-                    Hanya menerima URL valid (<code>http://</code> atau <code>https://</code>). Opsional beri label di depan URL dengan pemisah <code>|</code>.
-                </small>
-                <label for="catatan_poin">Poin-Poin Catatan (Opsional, 1 kalimat per baris):</label>
-                <textarea name="catatan_poin" id="catatan_poin" class="form-control" rows="4" placeholder="Contoh:&#10;Pentingnya menjaga niat sebelum memulai amal.&#10;Konsistensi tilawah minimal satu halaman setiap hari."></textarea>
-                <small style="color: var(--text-muted); font-size: 0.78rem; display: block; margin-top: 6px;">
-                    Setiap baris adalah satu poin dan hanya boleh berisi <b>satu kalimat</b> (maks. 20 poin).
-                </small>
+                <details id="catatanModeLinkDetails">
+                    <summary style="cursor: pointer; font-size: 0.88rem; font-weight: 600; color: var(--text-main); margin-bottom: 10px;">
+                        Tampilkan / Sembunyikan Pengaturan Link &amp; Poin Catatan
+                    </summary>
+                    <div class="catatan-link-banner">
+                        Mode Link otomatis aktif di laporan berikutnya untuk tim ini hingga mode dimatikan. Anda bisa langsung mengganti atau menambahkan beberapa link sekaligus (1 link per baris).
+                    </div>
+                    <label for="catatan_links">Daftar Link Catatan (1 link per baris):</label>
+                    <textarea name="catatan_links" id="catatan_links" class="form-control" rows="4" placeholder="Tempel 1 atau beberapa link (1 link per baris), contoh:&#10;https://notebooklm.google.com/notebook/...&#10;NotebookLM Sesi 2 | https://notebooklm.google.com/..."></textarea>
+                    <small style="color: var(--text-muted); font-size: 0.78rem; display: block; margin-top: 6px; margin-bottom: 12px;">
+                        Hanya menerima URL valid (<code>http://</code> atau <code>https://</code>). Opsional beri label di depan URL dengan pemisah <code>|</code>.
+                    </small>
+                    <label for="catatan_poin">Poin-Poin Catatan (Opsional, 1 kalimat per baris):</label>
+                    <textarea name="catatan_poin" id="catatan_poin" class="form-control" rows="4" placeholder="Contoh:&#10;Pentingnya menjaga niat sebelum memulai amal.&#10;Konsistensi tilawah minimal satu halaman setiap hari."></textarea>
+                    <small style="color: var(--text-muted); font-size: 0.78rem; display: block; margin-top: 6px;">
+                        Setiap baris adalah satu poin dan hanya boleh berisi <b>satu kalimat</b> (maks. 20 poin).
+                    </small>
+                </details>
             </div>
         </div>
 
@@ -1771,6 +1776,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // Toggle Mode Link opsional (Mode Teks selalu tampil)
     const catatanModeLinkCheckbox = document.getElementById('catatanModeLink');
     const catatanModeLinkBox = document.getElementById('catatanModeLinkBox');
+    const catatanModeLinkDetails = document.getElementById('catatanModeLinkDetails');
     const catatanLinksTextarea = document.getElementById('catatan_links');
 
     function syncCatatanModeUI() {
@@ -1781,6 +1787,7 @@ document.addEventListener('DOMContentLoaded', () => {
     window.applyTeamCatatanMode = (mode, links) => {
         const isLink = mode === 'link';
         if (catatanModeLinkCheckbox) catatanModeLinkCheckbox.checked = isLink;
+        if (catatanModeLinkDetails) catatanModeLinkDetails.open = false;
         if (catatanLinksTextarea && Array.isArray(links)) {
             catatanLinksTextarea.value = links
                 .filter(it => it && it.url)
@@ -1799,6 +1806,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (nonEmpty.length === 0) {
                     e.preventDefault();
                     e.stopImmediatePropagation();
+                    if (catatanModeLinkDetails) catatanModeLinkDetails.open = true;
                     Modal.warning('Mode Link aktif. Mohon masukkan minimal 1 URL valid (http:// atau https://).', 'Link Belum Diisi');
                     return;
                 }
@@ -1812,6 +1820,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         }
                     } catch (_) {
                         e.preventDefault();
+                        if (catatanModeLinkDetails) catatanModeLinkDetails.open = true;
                         e.stopImmediatePropagation();
                         Modal.warning(`Baris ke-${i + 1} bukan URL http/https yang valid: "${urlPart}".`, 'Format Link Tidak Valid');
                         return;

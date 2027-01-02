@@ -1126,7 +1126,7 @@ $attendanceRate = ReportRepository::attendanceRate(
         <div class="form-section-label">Catatan Mentee &amp; Mentor (Opsional)</div>
         <div class="form-group" id="adminCatatanModeTeksBox">
             <label for="catatan_mentoring">Catatan Gabungan (Mentee &amp; Mentor):</label>
-            <textarea form="formUpdateLaporan" name="catatan_mentoring" id="catatan_mentoring" class="form-control" rows="6" placeholder="Tempelkan semua catatan mentee dan mentor di sini..."><?= $h($catatanMentoring) ?></textarea>
+            <textarea form="formUpdateLaporan" name="catatan_mentoring" id="catatan_mentoring" class="form-control" rows="12" style="resize: vertical;" placeholder="Tempelkan semua catatan mentee dan mentor di sini..."><?= $h($catatanMentoring) ?></textarea>
         </div>
         <div class="form-group" style="margin-bottom: 12px;">
             <input type="hidden" form="formUpdateLaporan" name="catatan_mode" value="teks">
@@ -1136,13 +1136,18 @@ $attendanceRate = ReportRepository::attendanceRate(
             </label>
         </div>
         <div class="form-group" id="adminCatatanModeLinkBox" style="<?= $catatanMode === 'link' ? '' : 'display:none;' ?>">
-            <label for="catatan_links">Daftar Link Catatan (1 link per baris):</label>
-            <textarea form="formUpdateLaporan" name="catatan_links" id="catatan_links" class="form-control" rows="4" placeholder="https://notebooklm.google.com/notebook/...&#10;NotebookLM Sesi 2 | https://notebooklm.google.com/..."><?= $h($catatanLinksText) ?></textarea>
-            <label for="catatan_poin" style="margin-top: 12px; display: block;">Poin-Poin Catatan (Opsional, 1 kalimat per baris):</label>
-            <textarea form="formUpdateLaporan" name="catatan_poin" id="catatan_poin" class="form-control" rows="4" placeholder="Pentingnya menjaga niat sebelum memulai amal."><?= $h($catatanPoinText) ?></textarea>
-            <small style="color: var(--text-muted); font-size: 0.78rem; display: block; margin-top: 6px;">
-                Mode Link langsung tampil di halaman publik tanpa prompt/respon AI dan otomatis aktif di laporan berikutnya untuk tim ini hingga dimatikan.
-            </small>
+            <details id="adminCatatanModeLinkDetails">
+                <summary style="cursor: pointer; font-size: 0.88rem; font-weight: 600; color: var(--text-main); margin-bottom: 10px;">
+                    Tampilkan / Sembunyikan Pengaturan Link &amp; Poin Catatan
+                </summary>
+                <label for="catatan_links">Daftar Link Catatan (1 link per baris):</label>
+                <textarea form="formUpdateLaporan" name="catatan_links" id="catatan_links" class="form-control" rows="4" placeholder="https://notebooklm.google.com/notebook/...&#10;NotebookLM Sesi 2 | https://notebooklm.google.com/..."><?= $h($catatanLinksText) ?></textarea>
+                <label for="catatan_poin" style="margin-top: 12px; display: block;">Poin-Poin Catatan (Opsional, 1 kalimat per baris):</label>
+                <textarea form="formUpdateLaporan" name="catatan_poin" id="catatan_poin" class="form-control" rows="4" placeholder="Pentingnya menjaga niat sebelum memulai amal."><?= $h($catatanPoinText) ?></textarea>
+                <small style="color: var(--text-muted); font-size: 0.78rem; display: block; margin-top: 6px;">
+                    Mode Link langsung tampil di halaman publik tanpa prompt/respon AI dan otomatis aktif di laporan berikutnya untuk tim ini hingga dimatikan.
+                </small>
+            </details>
         </div>
 
         <form method="POST" action="<?= $h($detailUrl()) ?>" id="formDeleteLaporan" hidden>
